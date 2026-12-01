@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Вопросы и обсуждения (Discussions)
+    url: https://github.com/Aramikkk/AVET/discussions
+    about: Задайте вопрос по настройке подписок, маршрутизации или обсудите идею
+  - name: Сообщить об уязвимости безопасности
+    url: https://github.com/Aramikkk/AVET/blob/main/SECURITY.md
+    about: Ознакомьтесь с политикой безопасности перед публикацией уязвимости

@@ -1,0 +1,70 @@
+name: Сообщить об ошибке / Bug Report
+description: Сообщите о баге или сбое в работе AVET
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за репорт! Перед отправкой убедитесь, что вы удалили из логов ссылки подписок, ключи и личные IP-адреса.
+  - type: input
+    id: version
+    attributes:
+      label: Версия AVET
+      placeholder: "например, 2.1.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и версия Android
+      placeholder: "например, Samsung Galaxy S24, Android 15"
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: Тип сети
+      options:
+        - Wi-Fi
+        - Мобильная сеть (LTE / 5G)
+        - Переключение Wi-Fi ↔ LTE
+        - Обе сети
+    validations:
+      required: true
+  - type: dropdown
+    id: style
+    attributes:
+      label: Стиль оформления
+      options:
+        - Atlas
+        - Glass
+        - Mosaic
+        - Studio
+    validations:
+      required: false
+  - type: textarea
+    id: description
+    attributes:
+      label: Описание проблемы
+      description: Что произошло и что вы ожидали увидеть?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть AVET
+        2. Включить VPN на LTE
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи / скриншоты (без личных данных!)
+      description: Приложите обезличенный фрагмент логов или скриншот, если применимо.
+      render: text
+    validations:
+      required: false

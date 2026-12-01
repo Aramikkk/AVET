@@ -2872,6 +2872,14 @@ class Engine extends Notifier<EngineState> {
         'action': 'route',
         'outbound': ConfigBuilder.selectTag,
       });
+      // AVET's own look for an update (GitHub's releases) always through the VPN: with "only the blocked through the
+      // VPN" it went direct, and a mobile network with a whitelist answered with a page of its own (HTTP 618)
+      list.insert(at < 0 ? list.length : at, {
+        'package_name': const ['app.avet'],
+        'domain_suffix': const ['github.com', 'githubusercontent.com'],
+        'action': 'route',
+        'outbound': ConfigBuilder.selectTag,
+      });
       // the geo services asked where the phone itself is: always direct (they must see the phone's own address)
       list.insert(at < 0 ? list.length : at, {
         'domain': Engine.placeServices,

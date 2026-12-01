@@ -1,0 +1,26 @@
+name: Предложить улучшение / Feature Request
+description: Предложите новую функцию или улучшение интерфейса
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу это решает?
+      description: Опишите сценарий использования или проблему, с которой вы сталкиваетесь.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+      description: Как, по вашему мнению, это должно работать в AVET?
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Дополнительно
+      description: Примеры, макеты или ссылки на аналоги (опционально).
+    validations:
+      required: false

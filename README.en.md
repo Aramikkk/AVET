@@ -1,0 +1,130 @@
+<div align="center">
+
+<img src="docs/showcase/hero.jpg" alt="AVET — Android VPN client powered by sing-box" width="100%">
+
+# AVET
+
+**An Android VPN client powered by [sing-box](https://github.com/SagerNet/sing-box) that knows which network you are on.**
+
+Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection, and per-app / per-site multi-server routing.
+
+[![Release](https://img.shields.io/github/v/release/Aramikkk/AVET?label=release&color=2ea44f&style=flat-square)](https://github.com/Aramikkk/AVET/releases/latest)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#installation)
+[![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555?style=flat-square)](#installation)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
+[![Downloads](https://img.shields.io/github/downloads/Aramikkk/AVET/total?label=downloads&color=2f6fed&style=flat-square)](https://github.com/Aramikkk/AVET/releases)
+
+**[Download APK](https://github.com/Aramikkk/AVET/releases/latest)** · **[Features](#key-features)** · **[Screenshots](#interface)** · **[Architecture](#architecture)** · **[Build](#building-from-source)** · **[Discussions](https://github.com/Aramikkk/AVET/discussions)** · **[Русский](README.md)**
+
+<br>
+<img src="docs/home_anim.gif" width="300" alt="AVET Home Screen (Atlas style)">
+
+</div>
+
+---
+
+## Key Features
+
+| Feature | How AVET handles it |
+| :--- | :--- |
+| **Separate Wi-Fi & LTE Pools** | Maintains two independent server/country lists and switches automatically when your network changes. Automatically recognizes mobile whitelist-bypass servers (`LTE Only`, `white-list`, etc.) and applies per-network check intervals and switching thresholds. |
+| **Smart Auto-Selection** | Four modes: Optimal, Fast, Stable, and Smart. Scores servers by speed, stability, and usage habits, avoids polling sleeping nodes to save battery, and detects full internet outages so it never churns servers when the base network is down. |
+| **Per-App / Per-Site Multi-Servers** | Assigns the best dedicated server for YouTube, Telegram, Instagram, AI services, and custom apps/domains—with isolated latency history and separate Wi-Fi/LTE pools. |
+| **Atlas UI** | Route map from your city to the exit country (including bypass entry hops), swipeable country card deck, live ping chart, and automatic VPN vs. direct speed tests. |
+| **Protocols & Subscriptions** | VLESS, VMess, Trojan, Shadowsocks, Hysteria/Hysteria2 (with port hopping), WireGuard, REALITY, XHTTP, ECH, SHA-256 cert pinning, mux, IPv6. Supports multiple subscriptions (`clash://`, `sing-box://`, `v2rayng://`, `hiddify://`, `sub://`), fast TCP pre-checks, and in-tunnel subscription refresh. |
+| **Telemetry & Power Saving** | Background speed/ping/loss history, traffic treemap, live flow topology, ad/phishing/miner blocking, LAN proxy sharing, Superlite & Night modes, core memory cap, and clipboard settings backup. |
+
+---
+
+## Installation
+
+1. Download `AVET-<version>-arm64.apk` from [Releases](https://github.com/Aramikkk/AVET/releases/latest) (optionally verify it against the `.sha256` file).
+2. Install the APK (**Android 7.0+**, **arm64-v8a**).
+3. Import your subscription or server config. **AVET does not bundle any VPN servers.**
+
+> **In-app updates:** AVET checks GitHub Releases once a day (or manually in *Settings → About*) and verifies the SHA-256 checksum before launching the installer.
+
+---
+
+## Interface
+
+The default theme is **Atlas** (dark theme on the left, light theme on the right).
+
+<p align="center">
+  <img src="docs/showcase/atlas_1_home.jpg" width="85%" alt="Atlas Home on Wi-Fi"><br><br>
+  <img src="docs/showcase/atlas_1_home_lte.jpg" width="85%" alt="Atlas Home on LTE">
+</p>
+
+<details>
+<summary><b>Statistics, Connections, Topology & Traffic Map</b></summary>
+<br>
+<p align="center">
+  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics"><br><br>
+  <img src="docs/showcase/atlas_3_connections.jpg" width="85%" alt="Connections"><br><br>
+  <img src="docs/showcase/atlas_4_topology.jpg" width="85%" alt="Topology"><br><br>
+  <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Traffic Map">
+</p>
+</details>
+
+<details>
+<summary><b>Settings & Additional Styles (Glass, Mosaic, Studio, Fallen)</b></summary>
+<br>
+<p align="center">
+  <img src="docs/showcase/settings_subscriptions.jpg" width="90%" alt="Subscriptions & Servers"><br><br>
+  <img src="docs/showcase/settings_auto_routing.jpg" width="90%" alt="Auto-select, Routing & Ping"><br><br>
+  <img src="docs/showcase/settings_general.jpg" width="90%" alt="DNS, Power Saving & General"><br><br>
+  <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Themes"><br><br>
+  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic & Studio"><br><br>
+  <img src="docs/showcase/fallen_1_home.jpg" width="85%" alt="Fallen backdrop">
+</p>
+</details>
+
+---
+
+## Architecture
+
+- **`app/`** — Flutter + Riverpod UI, subscription parsers, routing rules, and native Kotlin `VpnService` / Quick Settings Tile.
+- **`core/`** — Custom `avcore.aar` built on `sing-box` v1.14.4 with targeted patches:
+  - isolated latency history for multi-server groups (`site-*`, `ai-*`);
+  - `smart/` — habit-aware `urltest` with base-network outage detection;
+  - `tcpping/` — fast TCP port pre-check before full proxy handshakes;
+  - `xhttp/` — XHTTP transport (including HTTP/3);
+  - `pin/` & `timeout/` — SHA-256 TLS pinning and granular probe timeouts.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PRIVACY.md](docs/PRIVACY.md) for details.
+
+---
+
+## Building from Source
+
+```bash
+# 1. Build the Go core (requires Go 1.25+, gomobile, Android NDK, Python 3)
+cd core && ./build-android.sh
+cp bin/avcore.aar ../app/android/app/libs/avcore.aar
+
+# 2. Run tests and build release APK (requires Flutter / Dart 3.10+)
+cd ../app
+flutter pub get
+flutter test
+flutter build apk --release --target-platform android-arm64
+```
+
+Full build and signing instructions are in [docs/BUILDING.md](docs/BUILDING.md).
+
+---
+
+## Where it was tested
+
+AVET was made by its developer for himself and every build was tried on his own Samsung Galaxy Z Fold7. All the tests ran on a [Sigma](https://sigmagate.link/) subscription. This is not an ad: AVET is tied to no service and works with any provider's subscription.
+
+---
+
+## License & Credits
+
+Licensed under [GPL-3.0](LICENSE).
+
+- [sing-box](https://github.com/SagerNet/sing-box) (SagerNet), GPL-3.0 — networking core.
+- [Flutter](https://flutter.dev) & [Riverpod](https://riverpod.dev).
+- Fonts: JetBrains Mono, IBM Plex Mono, Roboto Mono, Fira Code, Source Code Pro, Manrope, Golos Text, Unbounded, Noto Color Emoji (SIL OFL); Ubuntu Mono (Ubuntu Font Licence).
+
+<sub>AVET is a general-purpose networking tool. Users are responsible for complying with applicable local laws and service terms. Created by <a href="https://github.com/Aramikkk">Aramikkk</a>.</sub>

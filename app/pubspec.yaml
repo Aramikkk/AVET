@@ -1,7 +1,7 @@
 name: avet
-description: "A new Flutter project."
+description: "Android VPN client on sing-box with separate Wi-Fi/LTE pools, smart auto-select, and per-app multi-servers."
 publish_to: 'none'
-version: 2.1.1+20441
+version: 2.1.2+20442
 
 environment:
   sdk: ^3.10.4

@@ -5,12 +5,24 @@
 # taken as the site's), so Auto jumped from server to server.
 set -euo pipefail
 cd "$(dirname "$0")"
-SRC="${GOMODCACHE:-C:/dev/tools/gopath/pkg/mod}/github.com/sagernet/sing-box@v1.14.4"
+SINGBOX=v1.14.4
+if [[ -d C:/dev/tools/gopath/pkg/mod ]]; then
+  MODCACHE="${GOMODCACHE:-C:/dev/tools/gopath/pkg/mod}"
+else
+  MODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}"
+fi
+SRC="$MODCACHE/github.com/sagernet/sing-box@$SINGBOX"
+# (elsewhere than the author's machine the module may not be fetched yet)
+if [[ ! -d "$SRC" ]]; then
+  go mod download "github.com/sagernet/sing-box@$SINGBOX"
+fi
+PY_BIN=python
+command -v python >/dev/null 2>&1 || PY_BIN=python3
 rm -rf patched
 mkdir -p patched
 cp -r "$SRC" patched/sing-box
 chmod -R u+w patched/sing-box
-python - <<'PY'
+"$PY_BIN" - <<'PY'
 p='patched/sing-box/protocol/group/urltest.go'
 s=open(p,encoding='utf8').read()
 s=s.replace('\t"slices"\n','\t"slices"\n\t"strings"\n',1)
@@ -21,9 +33,9 @@ open(p,'w',encoding='utf8').write(s)
 PY
 cp smart/urltest_smart.go patched/sing-box/protocol/group/urltest_smart.go
 cp smart/urltest_smart_test.go patched/sing-box/protocol/group/urltest_smart_test.go
-python smart/apply.py
-python xhttp/apply.py
-python timeout/apply.py
-python pin/apply.py
-python tcpping/apply.py
+"$PY_BIN" smart/apply.py
+"$PY_BIN" xhttp/apply.py
+"$PY_BIN" timeout/apply.py
+"$PY_BIN" pin/apply.py
+"$PY_BIN" tcpping/apply.py
 echo patched
