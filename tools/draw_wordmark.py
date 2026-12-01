@@ -1,7 +1,7 @@
 """Draws brand/avet_wordmark.svg (white letters, the red stroke and dot) as a PNG without an SVG library: its few shapes
 are drawn by hand (the A-V stroke with mitred corners and its clips, the dot, the slanted E and T).
 
-Usage: python draw_wordmark.py <out.png> [height]"""
+Usage: python draw_wordmark.py <out.png> [height] [accent as RRGGBB, the red by default]"""
 import math
 import sys
 
@@ -49,7 +49,8 @@ def _outline(pts, half):
     return sides[0] + sides[1][::-1]
 
 
-def draw(out, height=560):
+def draw(out, height=560, accent=None):
+    red_col = RED if accent is None else (*bytes.fromhex(accent), 255)
     k = 4
     s = height * k / VIEW[3]
     w = round(VIEW[2] * s)
@@ -73,11 +74,11 @@ def draw(out, height=560):
     ImageDraw.Draw(clip2).rectangle((*at((-50, 0)), *at((16.82, 20))), fill=255)
     red = Image.new('L', (w, h), 0)
     red.paste(white, (0, 0), clip2)
-    img.paste(RED, (0, 0), red)
+    img.paste(red_col, (0, 0), red)
     d = ImageDraw.Draw(img)
     cx, cy = at((16.82, 14.0))
     r = 1.5 * s
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=RED)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=red_col)
     # the E and the T: x' = x + tan(33°)·(20 − y)
     for x, y, rw, rh in RECTS:
         corners = [(x, y), (x + rw, y), (x + rw, y + rh), (x, y + rh)]
@@ -88,4 +89,4 @@ def draw(out, height=560):
 
 
 if __name__ == '__main__':
-    draw(sys.argv[1], *(int(a) for a in sys.argv[2:]))
+    draw(sys.argv[1], *(int(sys.argv[2]),) if len(sys.argv) > 2 else (), *sys.argv[3:4])
