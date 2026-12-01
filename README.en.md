@@ -55,20 +55,15 @@ The default theme is **Atlas** (dark theme on the left, light theme on the right
   <img src="docs/showcase/atlas_1_home_lte.jpg" width="85%" alt="Atlas Home on LTE">
 </p>
 
-<details>
-<summary><b>Statistics, Connections, Topology & Traffic Map</b></summary>
-<br>
+### Statistics, Connections, Topology & Traffic Map
 <p align="center">
   <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics"><br><br>
   <img src="docs/showcase/atlas_3_connections.jpg" width="85%" alt="Connections"><br><br>
   <img src="docs/showcase/atlas_4_topology.jpg" width="85%" alt="Topology"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Traffic Map">
 </p>
-</details>
 
-<details>
-<summary><b>Settings & Additional Styles (Glass, Mosaic, Studio, Fallen)</b></summary>
-<br>
+### Settings & Additional Styles (Glass, Mosaic, Studio, Fallen)
 <p align="center">
   <img src="docs/showcase/settings_subscriptions.jpg" width="90%" alt="Subscriptions & Servers"><br><br>
   <img src="docs/showcase/settings_auto_routing.jpg" width="90%" alt="Auto-select, Routing & Ping"><br><br>
@@ -77,7 +72,6 @@ The default theme is **Atlas** (dark theme on the left, light theme on the right
   <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic & Studio"><br><br>
   <img src="docs/showcase/fallen_1_home.jpg" width="85%" alt="Fallen backdrop">
 </p>
-</details>
 
 ---
 

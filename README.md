@@ -59,9 +59,7 @@
   <img src="docs/showcase/atlas_1_home_lte.jpg" width="85%" alt="Главная на LTE: тёмная и светлая темы">
 </p>
 
-<details>
-<summary><b>Статистика, соединения, топология и карта трафика</b></summary>
-<br>
+### Статистика, соединения, топология и карта трафика
 
 - **Статистика** — график скорости и столбики пинга за выбранный период (от минуты до всего времени наблюдения).
 - **Соединения** — список приложений и сайтов с фильтром *Все / VPN / Напрямую*, странами и объёмом трафика.
@@ -74,11 +72,8 @@
   <img src="docs/showcase/atlas_4_topology.jpg" width="85%" alt="Топология"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Карта трафика">
 </p>
-</details>
 
-<details>
-<summary><b>Настройки: подписки, автовыбор, маршрутизация, DNS и темы</b></summary>
-<br>
+### Настройки: подписки, автовыбор, маршрутизация, DNS и темы
 
 - **Подписки и серверы** — порядок и сроки подписок, отдельные списки стран для Wi-Fi и LTE, цепочки серверов, собственный WireGuard.
 - **Автовыбор, маршрутизация, пинг** — режимы выбора и самообучение, правила маршрутизации, методы и таймауты проверок.
@@ -91,11 +86,8 @@
   <img src="docs/showcase/settings_general.jpg" width="90%" alt="DNS, экономия и общие"><br><br>
   <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Темы в стилях Glass, Mosaic, Studio и Atlas">
 </p>
-</details>
 
-<details>
-<summary><b>Другие стили оформления (Glass, Mosaic, Studio) и фон Fallen</b></summary>
-<br>
+### Другие стили оформления (Glass, Mosaic, Studio) и фон Fallen
 
 Помимо **Atlas** доступны **Glass** (прозрачные блоки), **Mosaic** (крупные плитки и яркий пинг) и **Studio** (наклонные линии и кольцевая кнопка питания), по умолчанию с объёмом **Liquid**. В этих стилях блоки подсвечивают события цветом (высокий пинг, смена страны, переход Wi-Fi/LTE).
 
@@ -103,7 +95,6 @@
   <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic, Studio и Atlas"><br><br>
   <img src="docs/showcase/fallen_1_home.jpg" width="85%" alt="Фон Fallen: тёмная и светлая темы">
 </p>
-</details>
 
 ---
 
