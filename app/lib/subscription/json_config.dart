@@ -38,10 +38,22 @@ abstract final class JsonConfig {
       final outbounds = c['outbounds'];
       if (outbounds is! List) return;
       final remarks = '${c['remarks'] ?? c['remark'] ?? name ?? ''}'.trim();
+      final before = out.length;
       for (final o in outbounds) {
         if (o is! Map) continue;
         final one = o.containsKey('protocol') ? _xray(o, remarks) : _singbox(o);
         if (one != null) out.add(one);
+      }
+      // a config with no server in it is a section header ("━━━━ ОБХОД БС ━━━━"): kept as an entry with no address,
+      // so the servers after it are known to be under it (see Links.sections); the app never connects to such one
+      if (out.length == before && remarks.isNotEmpty) {
+        out.add({
+          'type': 'vless',
+          'tag': remarks,
+          'server': '0.0.0.0',
+          'server_port': 1,
+          'uuid': '00000000-0000-0000-0000-000000000000',
+        });
       }
     }
 

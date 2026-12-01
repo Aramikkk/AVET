@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:avet/config/networks.dart';
 import 'package:avet/subscription/xhttp.dart';
 
 import 'package:avet/subscription/clash.dart';
@@ -17,12 +18,12 @@ abstract final class Links {
     final used = <String>{};
     if (Clash.looksLike(body)) {
       return [
-        for (final o in Clash.parse(body))
+        for (final o in sections(Clash.parse(body)))
           {...o, 'tag': _unique(o['tag']! as String, used)},
       ];
     }
     if (JsonConfig.looksLike(body)) {
-      final json = JsonConfig.parse(body);
+      final json = sections(JsonConfig.parse(body));
       if (json.isNotEmpty) {
         return [
           for (final o in json)
@@ -31,14 +32,46 @@ abstract final class Links {
       }
     }
     final text = _maybeBase64(body.trim());
-    final out = <Map<String, Object?>>[];
+    final read = <Map<String, Object?>>[];
     for (final raw in const LineSplitter().convert(text)) {
       final line = raw.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
       final outbound = parse(line);
-      if (outbound == null) continue;
-      outbound['tag'] = _unique(outbound['tag'] as String, used);
-      out.add(outbound);
+      if (outbound != null) read.add(outbound);
+    }
+    return [
+      for (final o in sections(read))
+        {...o, 'tag': _unique(o['tag']! as String, used)},
+    ];
+  }
+
+  /// The mark a whitelist server gets in its name when the provider tells it another way (a description, a section,
+  /// a group): the networks tell the servers apart by their names (see [Networks.isMobileOnly]).
+  static const whitelistMark = ' · БС';
+
+  /// A section header of a subscription: an entry that is no server (no address, or port 0 or 1), named like
+  /// "━━ ОБХОД ━━" (Remnawave's panels list their servers under such headers).
+  static bool _isHeader(Map<String, Object?> s) {
+    final host = '${s['server']}';
+    final port = s['server_port'] as int? ?? 443;
+    return host == '0.0.0.0' || host == '127.0.0.1' || port < 2;
+  }
+
+  /// The servers under a whitelist section header ("━━ ОБХОД ━━", "Для LTE (белые списки)") marked as whitelist ones,
+  /// until the next header; a header of another kind ("━━ ОСНОВНЫЕ ━━") ends the section.
+  static List<Map<String, Object?>> sections(List<Map<String, Object?>> list) {
+    var whitelist = false;
+    final out = <Map<String, Object?>>[];
+    for (final s in list) {
+      final tag = '${s['tag']}';
+      if (_isHeader(s)) {
+        whitelist = Networks.isMobileOnly(tag);
+        out.add(s);
+      } else if (whitelist && !Networks.isMobileOnly(tag)) {
+        out.add({...s, 'tag': '$tag$whitelistMark'});
+      } else {
+        out.add(s);
+      }
     }
     return out;
   }
@@ -386,7 +419,22 @@ abstract final class Links {
   }
 
   static String _name(Uri uri) {
-    final name = uri.fragment.isEmpty ? '' : Uri.decodeComponent(uri.fragment);
+    var name = uri.fragment.isEmpty ? '' : Uri.decodeComponent(uri.fragment);
+    // Happ's description after the name ("Германия?serverDescription=<base64>"): not part of the name, but a
+    // whitelist one is said in it ("Для LTE (белые списки)")
+    const key = '?serverDescription=';
+    final at = name.indexOf(key);
+    if (at >= 0) {
+      final raw = name.substring(at + key.length).trim();
+      name = name.substring(0, at).trim();
+      var description = raw;
+      try {
+        description = utf8.decode(base64.decode(base64.normalize(raw)));
+      } catch (_) {}
+      if (Networks.isMobileOnly(description) && !Networks.isMobileOnly(name)) {
+        name = '$name$whitelistMark';
+      }
+    }
     return name.isEmpty ? '${uri.host}:${_port(uri)}' : name;
   }
 

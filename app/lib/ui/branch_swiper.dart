@@ -99,7 +99,11 @@ class _BranchSwiperState extends State<BranchSwiper>
     _current = widget.index;
     _return.addListener(() => setState(() => _drag = _return.value));
     _return.addStatusListener((s) {
-      if (s == AnimationStatus.completed) _disarm();
+      if (s != AnimationStatus.completed) return;
+      // the spring stops within a hair of its end, not on it: the tab is put exactly in place, or a drag of 0.0005
+      // left it a still picture of itself (the home screen stood frozen, its ping half way through a roll)
+      if (mounted) setState(() => _drag = 0);
+      _disarm();
     });
   }
 

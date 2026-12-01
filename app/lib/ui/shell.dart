@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:avet/data/server_name.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/home_mosaic.dart';
+import 'package:avet/ui/home_atlas.dart';
 import 'package:avet/ui/home_studio.dart';
 import 'package:avet/ui/home_page.dart';
 import 'package:avet/ui/connect_toggle.dart';
@@ -189,6 +190,7 @@ class _ShellState extends ConsumerState<Shell>
         child: switch (ref.watch(engineProvider.select((e) => e.rules.style))) {
           1 => const MosaicHome(),
           2 => const StudioHome(),
+          3 => const AtlasHome(),
           _ => const HomePage(),
         },
       ),
@@ -406,14 +408,33 @@ class _ShellState extends ConsumerState<Shell>
                           alignment: Alignment.topCenter,
                           heightFactor: _pageOpen ? 0 : 1,
                           child: RepaintBoundary(
-                            child: _Dock(
-                              tab: tab,
-                              tabs: !light,
-                              onTab: (i) {
-                                _nav.currentState?.popUntil((r) => r.isFirst);
-                                setState(() => _tab = i);
-                              },
-                            ),
+                            child:
+                                ref.watch(
+                                          engineProvider.select(
+                                            (e) => e.rules.style,
+                                          ),
+                                        ) ==
+                                        3 &&
+                                    !light
+                                ? _AtlasDock(
+                                    tab: tab,
+                                    onTab: (i) {
+                                      _nav.currentState?.popUntil(
+                                        (r) => r.isFirst,
+                                      );
+                                      setState(() => _tab = i);
+                                    },
+                                  )
+                                : _Dock(
+                                    tab: tab,
+                                    tabs: !light,
+                                    onTab: (i) {
+                                      _nav.currentState?.popUntil(
+                                        (r) => r.isFirst,
+                                      );
+                                      setState(() => _tab = i);
+                                    },
+                                  ),
                           ),
                         ),
                       ),
@@ -453,6 +474,128 @@ class _ShellState extends ConsumerState<Shell>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Atlas's bar: a floating pill in the accent, the tabs at its sides and the home tab in its middle (a pill with its
+/// name and a dot of the VPN's state); the tab shown is white. The switch of the VPN is in the server's card.
+class _AtlasDock extends ConsumerWidget {
+  const _AtlasDock({required this.tab, required this.onTab});
+
+  final int tab;
+  final ValueChanged<int> onTab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(engineProvider);
+    final dark = isDark(context);
+    final bottom = MediaQuery.viewPaddingOf(context).bottom;
+    // a dark bar under the light page: the tab shown in white, its mark in the ink
+    const ink = Color(0xFF14161C);
+    final bar = dark ? const Color(0xFF262A33) : ink;
+    const onAccent = Colors.white;
+    // the tab shown is a white pill with its name (and, home, the dot of the VPN's state); the others are icons
+    Widget item(int i, String paths, String name) {
+      final shown = tab == i;
+      final dot = i == 2
+          ? Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: s.on
+                    ? const Color(0xFF2FCB6E)
+                    : (s.phase == Phase.connecting
+                          ? const Color(0xFFFFB020)
+                          : (shown ? Palette.soft(false) : onAccent).withValues(
+                              alpha: .5,
+                            )),
+              ),
+            )
+          : null;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTab(i),
+        child: AnimatedContainer(
+          duration: reduceMotionNow
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          height: 46,
+          constraints: const BoxConstraints(minWidth: 46),
+          padding: EdgeInsets.symmetric(horizontal: shown ? 16 : 0),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: shown ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(23),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconTheme(
+                data: IconThemeData(
+                  size: shown ? 21 : 23,
+                  color: shown ? ink : onAccent.withValues(alpha: .6),
+                ),
+                child: NavIcon(paths),
+              ),
+              if (shown) ...[
+                const SizedBox(width: 8),
+                Text(
+                  name,
+                  maxLines: 1,
+                  style: mono(
+                    context,
+                    13.5,
+                    weight: FontWeight.w800,
+                    colour: ink,
+                    spacing: 0,
+                  ),
+                ),
+              ],
+              if (dot != null) ...[SizedBox(width: shown ? 8 : 3), dot],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
+      height: 62,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: bar,
+        borderRadius: BorderRadius.circular(31),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? .4 : .22),
+            blurRadius: 24,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final (i, paths, name) in [
+            (0, NavIcons.stats, 'Статистика'),
+            (1, NavIcons.connections, 'Соединения'),
+            (2, NavIcons.home, 'Главная'),
+            (3, NavIcons.topology, 'Топология'),
+            (4, NavIcons.traffic, 'Трафик'),
+          ])
+            tab == i
+                ? Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: item(i, paths, name),
+                    ),
+                  )
+                : item(i, paths, name),
+        ],
       ),
     );
   }
@@ -498,7 +641,7 @@ class _Dock extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          s.rules.style >= 1
+          (s.rules.style == 1 || s.rules.style == 2)
               ? _MosaicTop(s: s, answering: answering, total: total)
               : Row(
                   children: [
@@ -664,7 +807,7 @@ class _Dock extends ConsumerWidget {
                               decoration: BoxDecoration(
                                 color: ink,
                                 borderRadius: BorderRadius.circular(
-                                  Palette.style >= 1 ? 26 : 12,
+                                  Palette.bento ? 26 : 12,
                                 ),
                               ),
                               child: Row(

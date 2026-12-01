@@ -1,3 +1,4 @@
+import 'package:avet/config/networks.dart';
 import 'package:avet/subscription/tls_extras.dart';
 import 'package:avet/subscription/xhttp.dart';
 import 'package:yaml/yaml.dart';
@@ -16,10 +17,29 @@ abstract final class Clash {
     if (doc is! YamlMap) return const [];
     final proxies = doc['proxies'];
     if (proxies is! YamlList) return const [];
-    return [
-      for (final p in proxies)
-        if (p is YamlMap) ?_proxy(p),
-    ];
+    // the proxies of a whitelist group ("Обход БС", "LTE"): marked as whitelist ones in their names
+    final whitelist = <String>{};
+    final groups = doc['proxy-groups'];
+    if (groups is YamlList) {
+      for (final g in groups) {
+        if (g is! YamlMap || !Networks.isMobileOnly('${g['name']}')) continue;
+        final members = g['proxies'];
+        if (members is YamlList) whitelist.addAll(members.map((m) => '$m'));
+      }
+    }
+    final out = <Map<String, Object?>>[];
+    for (final p in proxies) {
+      if (p is! YamlMap) continue;
+      final o = _proxy(p);
+      if (o == null) continue;
+      final tag = '${o['tag']}';
+      out.add(
+        whitelist.contains(tag) && !Networks.isMobileOnly(tag)
+            ? {...o, 'tag': '$tag · БС'}
+            : o,
+      );
+    }
+    return out;
   }
 
   static Map<String, Object?>? _proxy(YamlMap p) {

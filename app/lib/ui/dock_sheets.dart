@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:avet/config/config_builder.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/figures.dart';
+import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
@@ -26,10 +28,56 @@ Future<void> showAnsweringServers(BuildContext context) =>
 Future<void> showSessionServers(BuildContext context) =>
     _sheet(context, const _Panel(session: true));
 
+/// All the servers of the network the phone is on, the fastest first, under a row for Auto: a tap chooses one (a long
+/// press pins it). Atlas's list, in the look of the answering servers', as a small window in the middle of the screen
+/// (it grows in from a little smaller as it shows; a tap beside it or "back" closes it).
+Future<void> showNetworkServers(BuildContext context) =>
+    showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: 'Серверы',
+      barrierColor: Colors.black54,
+      transitionDuration: Duration(milliseconds: reduceMotionNow ? 0 : 220),
+      pageBuilder: (context, _, _) => const _Popup(),
+      transitionBuilder: (context, a, _, child) {
+        final t = Curves.easeOutCubic.transform(a.value);
+        return Opacity(
+          opacity: t,
+          child: Transform.scale(scale: .94 + .06 * t, child: child),
+        );
+      },
+    );
+
+/// The window of [showNetworkServers]: the panel in a rounded card in the middle, a little in from the sides.
+class _Popup extends StatelessWidget {
+  const _Popup();
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 26),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: const Material(
+            type: MaterialType.transparency,
+            child: _Panel(session: false, all: true, popup: true),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _Panel extends ConsumerWidget {
-  const _Panel({required this.session});
+  const _Panel({required this.session, this.all = false, this.popup = false});
 
   final bool session;
+  final bool all;
+
+  /// in the window in the middle: rounded all round, no handle, not pulled down to close
+  final bool popup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,27 +98,57 @@ class _Panel extends ConsumerWidget {
         total += e.value;
       }
       rows.sort((a, b) => b.bytes.compareTo(a.bytes));
+    } else if (all) {
+      int key(int? d) => d == null || d <= 0 || d >= 65000 ? 1 << 30 : d;
+      final list = [...s.shown]
+        ..sort((a, b) => key(a.delay).compareTo(key(b.delay)));
+      for (final e in list) {
+        rows.add((tag: e.tag, delay: e.delay, bytes: 0));
+      }
     } else {
       for (final e in s.answering) {
         rows.add((tag: e.tag, delay: e.delay, bytes: 0));
       }
     }
-    final title = session ? 'Серверы сессии' : 'Активные серверы';
-    final caption = session ? 'через них шёл трафик' : 'отвечают на пинг';
-    return _PullClose(
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .66,
-        ),
-        decoration: BoxDecoration(
-          color: dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(40)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+    final title = session
+        ? 'Серверы сессии'
+        : all
+        ? 'Серверы'
+        : 'Активные серверы';
+    final caption = session
+        ? 'через них шёл трафик'
+        : all
+        ? (s.network == 'mobile' ? 'сеть LTE' : 'сеть Wi-Fi')
+        : 'отвечают на пинг';
+    final auto = ConfigBuilder.autoFor(s.network);
+    final panel = Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * (popup ? .5 : .66),
+      ),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
+        borderRadius: popup
+            ? BorderRadius.circular(30)
+            : const BorderRadius.vertical(top: Radius.circular(40)),
+        boxShadow: popup
+            ? const [
+                BoxShadow(
+                  color: Color(0x40000000),
+                  blurRadius: 40,
+                  offset: Offset(0, 16),
+                ),
+              ]
+            : null,
+      ),
+      child: SafeArea(
+        top: false,
+        bottom: !popup,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (popup)
+              const SizedBox(height: 4)
+            else ...[
               const SizedBox(height: 14),
               Container(
                 width: 52,
@@ -80,47 +158,85 @@ class _Panel extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: mono(context, 17, weight: FontWeight.w800),
+            ],
+            Padding(
+              padding: popup
+                  ? const EdgeInsets.fromLTRB(20, 12, 20, 8)
+                  : const EdgeInsets.fromLTRB(24, 16, 24, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: mono(
+                            context,
+                            popup ? 15 : 17,
+                            weight: FontWeight.w800,
                           ),
-                          Text(caption, style: mono(context, 11, colour: soft)),
-                        ],
-                      ),
+                        ),
+                        Text(
+                          caption,
+                          style: mono(context, popup ? 10 : 11, colour: soft),
+                        ),
+                      ],
                     ),
-                    Text(
-                      '${rows.length}',
-                      style: mono(context, 22, weight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-              ),
-              if (rows.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 36),
-                  child: Text(
-                    session
-                        ? 'трафика через серверы ещё не было'
-                        : 'нет ответов',
-                    style: mono(context, 12, colour: soft),
                   ),
-                )
-              else
-                Flexible(
+                  Text(
+                    '${rows.length}',
+                    style: mono(
+                      context,
+                      popup ? 18 : 22,
+                      weight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (rows.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 36),
+                child: Text(
+                  session ? 'трафика через серверы ещё не было' : 'нет ответов',
+                  style: mono(context, 12, colour: soft),
+                ),
+              )
+            else
+              Flexible(
+                child: _FootFade(
+                  on: popup,
                   child: ListView(
                     shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    padding: popup
+                        ? const EdgeInsets.fromLTRB(12, 0, 12, 22)
+                        : const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      // Auto first: the server it is on now in its line
+                      if (all)
+                        _Row(
+                          compact: popup,
+                          tag: s.autoNow ?? '',
+                          name: 'Авто',
+                          lead: Icons.auto_awesome_rounded,
+                          type: s.autoNow == null
+                              ? 'выбирает лучший сервер'
+                              : 'сейчас ${ServerName.of(s.autoNow!).label}',
+                          delay: s.autoNow == null ? null : delays[s.autoNow],
+                          bytes: null,
+                          share: null,
+                          chosen: s.selected == auto,
+                          now: false,
+                          slowAt: s.slowAt,
+                          onTap: () {
+                            unawaited(engine.choose(auto));
+                            Navigator.of(context).pop();
+                          },
+                        ),
                       for (final r in rows)
                         _Row(
+                          compact: popup,
                           tag: r.tag,
                           type: [
                             if (s.subs.where((x) => x.enabled).length > 1 &&
@@ -131,7 +247,14 @@ class _Panel extends ConsumerWidget {
                           delay: r.delay,
                           bytes: session ? r.bytes : null,
                           share: session && total > 0 ? r.bytes / total : null,
-                          chosen: r.tag == s.current,
+                          chosen: all
+                              ? s.selected == r.tag
+                              : r.tag == s.current,
+                          now: r.tag == s.current,
+                          pinned: all && s.rules.pinned.contains(r.tag),
+                          onLongPress: all
+                              ? () => engine.togglePin(r.tag)
+                              : null,
                           slowAt: s.slowAt,
                           onTap: session
                               ? null
@@ -143,11 +266,14 @@ class _Panel extends ConsumerWidget {
                     ],
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
+    return popup
+        ? ClipRRect(borderRadius: BorderRadius.circular(30), child: panel)
+        : _PullClose(child: panel);
   }
 }
 
@@ -224,7 +350,27 @@ class _Row extends StatelessWidget {
     required this.chosen,
     required this.slowAt,
     required this.onTap,
+    this.now,
+    this.name,
+    this.lead,
+    this.pinned = false,
+    this.onLongPress,
+    this.compact = false,
   });
+
+  /// a fifth smaller (in the window in the middle)
+  final bool compact;
+
+  /// the server traffic goes through now ("сейчас" in its line); [chosen] when not told
+  final bool? now;
+
+  /// a name of its own instead of the server's (Auto's row), with [lead] before its flag
+  final String? name;
+  final IconData? lead;
+
+  /// pinned by a long press: Auto keeps it awake
+  final bool pinned;
+  final VoidCallback? onLongPress;
 
   final String tag;
   final String type;
@@ -240,17 +386,20 @@ class _Row extends StatelessWidget {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
-    final name = ServerName.of(tag);
-    final title = name.title.contains(' - ')
-        ? name.title.split(' - ').last.trim()
-        : name.title;
+    final server = ServerName.of(tag);
+    final title = server.title.contains(' - ')
+        ? server.title.split(' - ').last.trim()
+        : server.title;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: compact ? 6 : 8),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+          padding: compact
+              ? const EdgeInsets.fromLTRB(11, 7, 13, 7)
+              : const EdgeInsets.fromLTRB(14, 10, 16, 10),
           decoration: BoxDecoration(
             color: chosen
                 ? Palette.red.withValues(alpha: .12)
@@ -265,8 +414,16 @@ class _Row extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  flagMark(name.flag, width: 38),
-                  const SizedBox(width: 12),
+                  if (lead != null) ...[
+                    Icon(lead, size: compact ? 19 : 24, color: ink),
+                    SizedBox(width: compact ? 8 : 10),
+                  ],
+                  if (lead == null || tag.isNotEmpty)
+                    flagMark(
+                      server.flag,
+                      width: (lead != null ? 30 : 38) * (compact ? .8 : 1),
+                    ),
+                  SizedBox(width: compact ? 10 : 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -275,22 +432,35 @@ class _Row extends StatelessWidget {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            name.whitelist ? '$title · БС' : title,
+                            name ?? (server.whitelist ? '$title · БС' : title),
                             maxLines: 1,
-                            style: mono(context, 15, weight: FontWeight.w800),
+                            style: mono(
+                              context,
+                              compact ? 12.5 : 15,
+                              weight: FontWeight.w800,
+                            ),
                           ),
                         ),
                         Text(
                           [
                             if (type.isNotEmpty) type,
-                            if (chosen) 'сейчас',
+                            if (now ?? chosen) 'сейчас',
                           ].join(' · '),
-                          style: mono(context, 11, colour: soft, spacing: 1),
+                          style: mono(
+                            context,
+                            compact ? 9.5 : 11,
+                            colour: soft,
+                            spacing: 1,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 10),
+                  if (pinned) ...[
+                    Icon(Icons.push_pin_rounded, size: 16, color: Palette.red),
+                    const SizedBox(width: 6),
+                  ],
                   if (bytes != null)
                     Text(
                       bytesText(bytes!),
@@ -299,9 +469,10 @@ class _Row extends StatelessWidget {
                   else
                     Figure(
                       delay == null ? '—' : '$delay',
-                      size: 22,
+                      size: compact ? 18 : 22,
+                      // (slow in red itself: the accent is blue in some looks)
                       colour: delay != null && delay! >= slowAt
-                          ? Palette.red
+                          ? Palette.alert
                           : ink,
                     ),
                 ],
@@ -338,4 +509,26 @@ class _Row extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The list's foot fading out ([on]): the last row goes soft into the window's edge, not cut straight by it.
+class _FootFade extends StatelessWidget {
+  const _FootFade({required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => !on
+      ? child
+      : ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: const [Colors.black, Colors.black, Colors.transparent],
+            stops: [0, 1 - (28 / r.height).clamp(0.0, .3), 1],
+          ).createShader(r),
+          child: child,
+        );
 }

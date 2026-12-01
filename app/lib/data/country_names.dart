@@ -1,6 +1,7 @@
 /// Russian names of the countries by ISO code: what a list shows for a country the region filter has no name for yet, so
 /// a new country in a subscription reads "Люксембург" and not "LU".
 const countryNamesRu = <String, String>{
+  'EU': 'Евросоюз',
   'AD': 'Андорра',
   'AE': 'ОАЭ',
   'AF': 'Афганистан',

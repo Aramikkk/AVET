@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:avet/ui/connections_page.dart';
+import 'package:avet/ui/home_atlas.dart';
 import 'package:avet/ui/home_mosaic.dart';
 import 'package:avet/ui/home_page.dart';
 import 'package:avet/ui/home_studio.dart';
@@ -29,6 +30,7 @@ void main() {
     ('home', const HomePage()),
     ('mosaic', const MosaicHome()),
     ('studio', const StudioHome()),
+    ('atlas', const AtlasHome()),
     ('stats', const StatsPage()),
     ('connections', const ConnectionsPage()),
     ('topology', const TopologyPage()),

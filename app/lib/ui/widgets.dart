@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:avet/ui/backdrops.dart';
 import 'package:avet/ui/motion.dart';
@@ -144,6 +143,9 @@ abstract final class Palette {
   /// the volume of the blocks: 0 flat, 1 relief (a deep shadow, the accent's glow along the lower edge), 2 glass (translucent)
   static int depth = 0;
 
+  /// Mosaic or Studio (the looks of tiles); Glass (0) and Atlas (3) are not
+  static bool get bento => style == 1 || style == 2;
+
   /// the sheet behind the pages (the Background setting): 2 the look's own
   static int bg = 2;
 
@@ -242,9 +244,7 @@ abstract final class Palette {
                         glowColour,
                         .4,
                       )!.withValues(alpha: .06),
-                      const Color(
-                        0xFF15151A,
-                      ).withValues(alpha: dense ? .66 : .36),
+                      const Color(0xFF15151A).withValues(alpha: .76),
                     ),
                     Color.alphaBlend(
                       Color.lerp(
@@ -252,14 +252,12 @@ abstract final class Palette {
                         glowColour,
                         .4,
                       )!.withValues(alpha: .014),
-                      const Color(
-                        0xFF15151A,
-                      ).withValues(alpha: dense ? .66 : .36),
+                      const Color(0xFF15151A).withValues(alpha: .76),
                     ),
                   ]
                 : [
-                    Colors.white.withValues(alpha: dense ? .74 : .45),
-                    Colors.white.withValues(alpha: dense ? .56 : .21),
+                    Colors.white.withValues(alpha: .81),
+                    Colors.white.withValues(alpha: .70),
                   ],
           ),
           border: Border.all(
@@ -315,7 +313,9 @@ abstract final class Palette {
     );
   }
 
-  static Color paper(bool dark) => style == 2
+  static Color paper(bool dark) => style == 3
+      ? (dark ? const Color(0xFF0F1115) : const Color(0xFFF3F5FA))
+      : style == 2
       ? (dark ? const Color(0xFF1D1D20) : const Color(0xFFEFEDE8))
       : style == 1
       ? (dark ? const Color(0xFF0E0E10) : const Color(0xFFF2F2F5))
@@ -393,7 +393,7 @@ TextStyle mono(
   // (by the place of the text, not by a global: the page under a page of the settings keeps its own face while it slides away,
   // a text that changed its face in the middle of the slide was a flash)
   final page = context.getInheritedWidgetOfExactType<FlatScope>() != null;
-  final proportional = Palette.style >= 1 || page;
+  final proportional = Palette.bento || page;
   // (the face of the home screen and the tabs is the one chosen in Themes)
   final (face, even, grow) = Palette
       .textFonts[Palette.textFont.clamp(0, Palette.textFonts.length - 1)];
@@ -563,12 +563,44 @@ class Paper extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = isDark(context);
     // with volume on: the block is raised (a notice keeps its own plate, a chosen one its frame)
+    // Atlas: the blocks as its own cards (white by day, a graphite by night), round, a soft shadow, no edge
+    if (Palette.style == 3 && fill == null) {
+      final card = Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: highlight
+              ? Color.alphaBlend(
+                  Palette.red.withValues(alpha: .08),
+                  dark ? const Color(0xFF1B1E24) : Colors.white,
+                )
+              : (dark ? const Color(0xFF1B1E24) : Colors.white),
+          borderRadius: BorderRadius.circular(math.max(radius, 22.0)),
+          border: highlight ? Border.all(color: Palette.red, width: 1.5) : null,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? .25 : .05),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: LayoutBuilder(
+          builder: (context, c) =>
+              c.hasTightHeight ? Center(child: child) : child,
+        ),
+      );
+      return onTap == null
+          ? card
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: card,
+            );
+    }
     final volume = Palette.depthAt(context) > 0 && fill == null && !highlight
         ? Palette.volume(
             dark,
-            Palette.style >= 1
-                ? math.max(radius, 22.0)
-                : math.max(radius, 18.0),
+            Palette.bento ? math.max(radius, 22.0) : math.max(radius, 18.0),
             glow: glow,
             dense: Palette.denseAt(context),
             live: SheenLive.of(context),
@@ -594,7 +626,7 @@ class Paper extends StatelessWidget {
                           ? Palette.tile(context, strong: strong)
                           : Palette.plate(dark))),
             borderRadius: BorderRadius.circular(
-              Palette.style >= 1 ? math.max(radius, 22.0) : radius,
+              Palette.bento ? math.max(radius, 22.0) : radius,
             ),
             // the same width of edge as the other plates, so a notice is exactly the size of the block it replaces
             border: fill != null
@@ -778,7 +810,7 @@ class PageTitle extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.only(left: 3),
-        child: Palette.style >= 1
+        child: Palette.bento
             ? Text(
                 text,
                 style: TextStyle(
@@ -1062,8 +1094,8 @@ class _DropPainter extends BoxPainter {
       rr,
       Paint()
         ..color = dark
-            ? Colors.black.withValues(alpha: d.dense ? .38 : .14)
-            : Colors.white.withValues(alpha: d.dense ? .60 : .26),
+            ? Colors.black.withValues(alpha: .63)
+            : Colors.white.withValues(alpha: .72),
     );
     // inside, along the top edge: the shade of a convex surface
     final top = (size.height * .14).clamp(10.0, 22.0);
@@ -1303,7 +1335,7 @@ class Sheen extends CustomPainter {
       _wanted(SheenKind.multi);
 
   /// What the block of [kind] should show now: a colour, or null (nothing: no rim at all).
-  static Color? _wanted(SheenKind kind) {
+  static Color? _wanted(SheenKind kind, {bool dark = true}) {
     final now = DateTime.now();
     // the phone moved to another network: for that moment only its colour is shown, on the ping's block (a slow ping
     // or a new country, which often come with the move, wait until it has gone)
@@ -1316,9 +1348,10 @@ class Sheen extends CustomPainter {
       case SheenKind.ping:
         return alarm ? Palette.alert : null;
       case SheenKind.multi:
-        // (lime: a server of theirs changed; nothing else lights them)
+        // (white: a server of theirs changed; nothing else lights them)
         return now.difference(multiGreenAt) < _flash
-            ? const Color(0xFFB8F02E)
+            // (white: by night the paper's white, by day the ink, so it shows on the light glass too)
+            ? (dark ? const Color(0xFFF2F2EE) : const Color(0xFF2B2B2B))
             : null;
       case SheenKind.server:
         return now.difference(greenAt) < _flash
@@ -1333,7 +1366,7 @@ class Sheen extends CustomPainter {
     if (size.isEmpty || !live) return;
     // no rim of its own at rest: the light comes only while something happens (a slow ping, a new country, another
     // network), flows round the edge and goes again
-    final want = _wanted(kind!);
+    final want = _wanted(kind!, dark: dark);
     if (want != null) _colour[kind!] = want;
     final lit =
         (_tint[kind] ?? 0) +

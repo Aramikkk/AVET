@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:avet/config/networks.dart';
+import 'package:avet/subscription/clash.dart';
 import 'package:avet/subscription/links.dart';
 
 /// Downloads a subscription the way providers' panels accept: some answer only known client names (others get decoy
@@ -83,7 +85,7 @@ abstract final class SubscriptionFetch {
   );
 
   static final _limit = RegExp(
-    r'лимит\s+устройств|device\s+limit|hwid\s+limit',
+    r'лимит\s+устройств|предел\s+(количества\s+)?устройств|device\s+limit|hwid\s+limit',
     caseSensitive: false,
     unicode: true,
   );
@@ -105,9 +107,12 @@ abstract final class SubscriptionFetch {
 
   /// What the provider says through its decoys (the names of the decoy servers of a subscription's text): the device
   /// limit reached, the client not known. Empty when there is nothing of the kind.
+  /// The section headers of a subscription ("━━ ОБХОД БС ━━", "— ОСНОВНЫЕ СЕРВЕРЫ VPN —") are no words to the user.
+  static final _header = RegExp(r'^\s*[━─—–=\-]{1,}.*[━─—–=\-]{1,}\s*$');
+
   static List<String> messages(String body) => [
     for (final s in Links.parseSubscription(body))
-      if (isDecoyServer(s)) '${s['tag']}',
+      if (isDecoyServer(s) && !_header.hasMatch('${s['tag']}')) '${s['tag']}',
   ];
 
   /// The provider's name for the subscription and when it ends (from the answer's headers), if it says.
@@ -122,7 +127,7 @@ abstract final class SubscriptionFetch {
   static ({String? title, DateTime? expire}) info(HttpHeaders h) {
     final ui = h.value('subscription-userinfo') ?? '';
     int num(String k) =>
-        int.tryParse(RegExp('$k=(d+)').firstMatch(ui)?.group(1) ?? '') ?? 0;
+        int.tryParse(RegExp('$k=(\\d+)').firstMatch(ui)?.group(1) ?? '') ?? 0;
     lastUsed = num('upload') + num('download');
     lastTotal = num('total');
     lastWeb = h.value('profile-web-page-url') ?? '';
@@ -212,7 +217,35 @@ abstract final class SubscriptionFetch {
             title: meta.title,
             expire: meta.expire,
           );
-          if (servers.isNotEmpty && !decoy) return got;
+          if (servers.isNotEmpty && !decoy) {
+            // a Clash answer has no word of which servers are the whitelist ones on some panels (Remnawave says it
+            // in the links' descriptions and section headers only): the links are asked too, and taken when they
+            // have the same servers and say which are the whitelist ones
+            if (Clash.looksLike(body) &&
+                !servers.any((s) => Networks.isMobileOnly('${s['tag']}'))) {
+              final links = await _asLinks(url, deviceId, deviceOs, withDevice);
+              if (links != null) {
+                final real = links.servers
+                    .where((s) => !isDecoyServer(s))
+                    .toList();
+                final own = servers.where((s) => !isDecoyServer(s)).length;
+                trace.add(
+                  'links too: servers=${real.length} whitelist=${real.where((s) => Networks.isMobileOnly('${s['tag']}')).length}',
+                );
+                if (real.length >= own &&
+                    real.any((s) => Networks.isMobileOnly('${s['tag']}'))) {
+                  return (
+                    body: links.body,
+                    agent: _linksAgent,
+                    servers: links.servers,
+                    title: meta.title,
+                    expire: meta.expire,
+                  );
+                }
+              }
+            }
+            return got;
+          }
           first ??= got;
           // the device limit is the provider's answer to this device, not to the client name: no other name changes it
           if (decoy && _limit.hasMatch(messages(body).join(' '))) return got;
@@ -224,6 +257,38 @@ abstract final class SubscriptionFetch {
     }
     if (first != null) return first;
     throw lastError ?? const HttpException('no answer');
+  }
+
+  /// the client name the links (with their descriptions) are asked by
+  static const _linksAgent = 'Happ/2.4.5';
+
+  /// The subscription as links (Happ's form, with the servers' descriptions and the section headers); null: no answer.
+  static Future<({String body, List<Map<String, Object?>> servers})?> _asLinks(
+    String url,
+    String deviceId,
+    String deviceOs,
+    bool withDevice,
+  ) async {
+    try {
+      final client = HttpClient()
+        ..userAgent = _linksAgent
+        ..connectionTimeout = const Duration(seconds: 10);
+      final req = await client.getUrl(Uri.parse(url));
+      if (withDevice) {
+        req.headers
+          ..set('x-hwid', deviceId)
+          ..set('x-device-os', deviceOs)
+          ..set('x-ver-os', '14')
+          ..set('x-device-model', 'AVET');
+      }
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      final body = await res.transform(utf8.decoder).join();
+      client.close();
+      if (res.statusCode >= 300) return null;
+      return (body: body, servers: Links.parseSubscription(body));
+    } catch (_) {
+      return null;
+    }
   }
 
   /// A random id for this install (hex, 32 characters).

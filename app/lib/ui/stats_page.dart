@@ -108,15 +108,36 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                           child: Container(
                             height: 36,
                             alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: _range == r
-                                  ? Palette.ink(dark)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: Palette.ink(dark).withValues(alpha: .35),
-                              ),
-                            ),
+                            // (Atlas: white chips, the one chosen in the accent)
+                            decoration: Palette.style == 3
+                                ? BoxDecoration(
+                                    color: _range == r
+                                        ? Palette.red
+                                        : (dark
+                                              ? const Color(0xFF1B1E24)
+                                              : Colors.white),
+                                    borderRadius: BorderRadius.circular(14),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: dark ? .2 : .05,
+                                        ),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  )
+                                : BoxDecoration(
+                                    color: _range == r
+                                        ? Palette.ink(dark)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: Palette.ink(
+                                        dark,
+                                      ).withValues(alpha: .35),
+                                    ),
+                                  ),
                             child: Text(
                               r.label,
                               style: mono(
@@ -124,7 +145,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                                 11,
                                 weight: FontWeight.w800,
                                 colour: _range == r
-                                    ? Palette.paper(dark)
+                                    ? (Palette.style == 3
+                                          ? Palette.onAccent
+                                          : Palette.paper(dark))
                                     : null,
                                 spacing: .5,
                               ),

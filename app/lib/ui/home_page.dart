@@ -209,7 +209,7 @@ class _HeaderPlate extends StatelessWidget {
             final volume = Palette.depthAt(context) > 0
                 ? Palette.volume(isDark(context), 14)
                 : null;
-            final bento = Palette.style >= 1;
+            final bento = Palette.bento;
             final plate = Container(
               width: bento ? 46 : 44,
               height: bento ? 46 : 44,

@@ -584,11 +584,13 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 report(network, listener)
             override fun onLost(network: Network) {
                 if (reported == network) reported = null
+                lastInterface = null
                 listener.updateDefaultInterface("", -1, false, false)
             }
         }
         networkCallback?.let { old -> try { connectivity.unregisterNetworkCallback(old) } catch (_: Exception) {} }
         networkCallback = callback
+        lastInterface = null
         note("I", "network monitor started")
         // the core needs the network at once, not on the first callback: the one the device uses now (not a VPN)
         currentUnderlying()?.let { report(it, listener) }
@@ -611,6 +613,9 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
      */
     @Volatile private var reported: Network? = null
 
+    /** the interface last told to the core ("name/index/metered") */
+    @Volatile private var lastInterface: String? = null
+
     private fun currentUnderlying(): Network? {
         fun ok(n: Network): Boolean {
             val caps = connectivity.getNetworkCapabilities(n) ?: return false
@@ -631,8 +636,13 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         val index = try { java.net.NetworkInterface.getByName(name)?.index ?: -1 } catch (_: Exception) { -1 }
         val caps = connectivity.getNetworkCapabilities(network)
         val metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
-        listener.updateDefaultInterface(name, index, metered, false)
         reported = network
+        // the same interface reported again (on mobile data the system does it every few seconds as the signal
+        // changes): the core is not told again and the log is spared (1400 such lines a day)
+        val key = "$name/$index/$metered"
+        if (key == lastInterface) return
+        lastInterface = key
+        listener.updateDefaultInterface(name, index, metered, false)
         note("I", "network now: $name (${kindOf(network)})")
         onNetwork(kindOf(network))
     }

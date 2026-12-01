@@ -218,6 +218,137 @@ class MainActivity : FlutterActivity() {
                     if (c.isEmpty()) c = java.util.Locale.getDefault().country
                     result.success(c.uppercase())
                 }
+                // the phone's coarse place and its city (in Russian) for Atlas's map; null without the permission or a fix
+                "place" -> {
+                    val granted = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        result.success(null)
+                    } else {
+                        Thread {
+                            try {
+                                val lm = getSystemService(android.location.LocationManager::class.java)
+                                var best: android.location.Location? = null
+                                for (p in lm.getProviders(true)) {
+                                    val l = try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } ?: continue
+                                    if (best == null || l.time > best.time) best = l
+                                }
+                                val l = best
+                                if (l == null) {
+                                    runOnUiThread { result.success(null) }
+                                } else {
+                                    var city = ""
+                                    var country = ""
+                                    try {
+                                        @Suppress("DEPRECATION")
+                                        val a = android.location.Geocoder(this, java.util.Locale("ru"))
+                                            .getFromLocation(l.latitude, l.longitude, 1)?.firstOrNull()
+                                        city = a?.locality ?: a?.subAdminArea ?: a?.adminArea ?: ""
+                                        country = a?.countryCode ?: ""
+                                    } catch (_: Exception) {}
+                                    val out = mapOf("lat" to l.latitude, "lon" to l.longitude, "city" to city, "c" to country)
+                                    runOnUiThread { result.success(out) }
+                                }
+                            } catch (_: Exception) {
+                                runOnUiThread { result.success(null) }
+                            }
+                        }.start()
+                    }
+                }
+                "askPlace" -> {
+                    requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 3)
+                    result.success(true)
+                }
+                // the download speed past the VPN: the same test file by the phone's own network (bound to it, not the
+                // tunnel), three seconds; Mbit/s or null
+                "speedDirect" -> {
+                    Thread {
+                        var mbit: Double? = null
+                        try {
+                            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                            // the network the phone goes out by: Wi-Fi first when it is there (the first of the list was
+                            // mobile data now and then, and the line measured was LTE's while on Wi-Fi)
+                            @Suppress("DEPRECATION")
+                            val all = cm.allNetworks.filter { n ->
+                                val c = cm.getNetworkCapabilities(n) ?: return@filter false
+                                !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                                    c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                                    c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                            }
+                            val net = all.firstOrNull {
+                                cm.getNetworkCapabilities(it)
+                                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+                            } ?: all.firstOrNull()
+                            if (net != null) {
+                                // the line's own speed: to Yandex's mirror (by its CDN) only; Cloudflare is slowed down in
+                                // Russia and measured that, not the line
+                                fun open(u: String): java.net.HttpURLConnection? {
+                                    var target = java.net.URL(u)
+                                    var c = net.openConnection(target) as java.net.HttpURLConnection
+                                    c.instanceFollowRedirects = false
+                                    c.connectTimeout = 8000
+                                    c.readTimeout = 4000
+                                    var hops = 0
+                                    while (c.responseCode in 300..399 && hops < 4) {
+                                        val next = c.getHeaderField("Location") ?: break
+                                        c.disconnect()
+                                        target = java.net.URL(target, next)
+                                        c = net.openConnection(target) as java.net.HttpURLConnection
+                                        c.instanceFollowRedirects = false
+                                        c.connectTimeout = 8000
+                                        c.readTimeout = 4000
+                                        hops++
+                                    }
+                                    if (c.responseCode == 200) return c
+                                    c.disconnect()
+                                    return null
+                                }
+                                // four seconds; the first half second (the connection speeding up) is not counted
+                                fun measure(conn: java.net.HttpURLConnection): Double? {
+                                    val start = System.nanoTime()
+                                    var bytes = 0L
+                                    var from = 0L
+                                    var fromBytes = 0L
+                                    try {
+                                        conn.inputStream.use { input ->
+                                            val buf = ByteArray(64 * 1024)
+                                            while (System.nanoTime() - start < 4_000_000_000L) {
+                                                val n = input.read(buf)
+                                                if (n < 0) break
+                                                bytes += n
+                                                if (from == 0L && System.nanoTime() - start > 500_000_000L) {
+                                                    from = System.nanoTime()
+                                                    fromBytes = bytes
+                                                }
+                                            }
+                                        }
+                                    } finally {
+                                        conn.disconnect()
+                                    }
+                                    val s = (System.nanoTime() - (if (from > 0) from else start)) / 1e9
+                                    val got = bytes - fromBytes
+                                    return if (got > 100_000 && s > 0) got * 8 / s / 1e6 else null
+                                }
+                                val sources = listOf(
+                                    listOf(
+                                        "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.3-live-server-amd64.iso",
+                                        "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-desktop-amd64.iso",
+                                    ),
+                                )
+                                for (urls in sources) {
+                                    for (u in urls) {
+                                        val c = try { open(u) } catch (_: Exception) { null } ?: continue
+                                        val m = try { measure(c) } catch (_: Exception) { null }
+                                        if (m != null && (mbit == null || m > mbit!!)) mbit = m
+                                        break
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                        val out = mbit
+                        runOnUiThread { result.success(out) }
+                    }.start()
+                }
                 "takeConnect" -> {
                     val want = wantConnect
                     wantConnect = false

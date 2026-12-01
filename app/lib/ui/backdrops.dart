@@ -23,7 +23,7 @@ abstract final class Backdrops {
 
   /// What every sheet has (the blocks light up on events, whatever the sheet), said under each one's description.
   static const events =
-      'Когда что-то происходит, вспыхивает только свой блок: пинг высокий — красным, сменилась страна — зелёным, сменился сервер у мульти серверов — лаймовым, переход на Wi-Fi — синим, на мобильную сеть — голубым.';
+      'Когда что-то происходит, вспыхивает только свой блок: пинг высокий — красным, сменилась страна — зелёным, сменился сервер у мульти серверов — белым, переход на Wi-Fi — синим, на мобильную сеть — голубым.';
 
   /// The order the choices are listed in (by their numbers): the standard sheet first, then the sunset and the aurora.
   static const order = [2, 6, 3, 0, 1, 4, 5];
@@ -34,7 +34,7 @@ abstract final class Backdrops {
     'Ровный спокойный фон без рисунка, как у Fallen, только без метеоров. Ничего не двигается: батарею не тратит.',
     'Шар делает полный оборот вокруг экрана, как солнце: поднимается слева, проходит сверху, спускается справа и возвращается снизу. Экран обновляется постоянно: чуть больше батареи.',
     'Шар чуть смещается и дышит, вокруг него слабое гало другого оттенка. Экран обновляется постоянно: чуть больше батареи.',
-    'Мелкие плитки, как мозаика: несколько из них светятся цветом акцента, из угла падает мягкий свет. Рисуется один раз, ничего не двигается: батарею не тратит.',
+    'Мелкие серые плитки, как мозаика, едва заметные; из угла падает мягкий свет. Рисуется один раз, ничего не двигается: батарею не тратит.',
     'Тёмный фон, изредка падают приглушённые метеоры цвета акцента.',
   ];
 
@@ -404,7 +404,8 @@ class _BallPainter extends CustomPainter {
 }
 
 /// A mosaic of small rounded tiles over the sheet: each a little lighter or darker than the sheet (the same ones every time),
-/// a few lit with the accent, and a soft light from the top right corner. Drawn once; nothing moves.
+/// all grey and faint (no accent: it stood out behind the blocks), and a soft grey light from the top right corner. Drawn
+/// once; nothing moves.
 class _Mosaic extends StatelessWidget {
   const _Mosaic(this.colours);
 
@@ -431,7 +432,12 @@ class _MosaicPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           Offset(size.width * .92, size.height * .04),
           size.longestSide * .75,
-          [colours.hue(0, dark ? .34 : .5), colours.hue(0, 0)],
+          [
+            (dark ? Colors.white : Colors.black).withValues(
+              alpha: dark ? .05 : .035,
+            ),
+            (dark ? Colors.white : Colors.black).withValues(alpha: 0),
+          ],
         ),
     );
     const cell = 52.0, gap = 6.0, radius = 11.0;
@@ -455,13 +461,14 @@ class _MosaicPainter extends CustomPainter {
           ),
           const Radius.circular(radius),
         );
-        final lit = r > .94;
+        // (a few a shade deeper than the rest, still grey)
+        final deeper = r > .94;
         canvas.drawRRect(
           rect,
           Paint()
-            ..color = lit
-                ? colours.hue(0, (dark ? .13 : .2) + .1 * ((r - .94) / .06))
-                : ink.withValues(alpha: (dark ? .022 : .028) + .03 * r),
+            ..color = ink.withValues(
+              alpha: (dark ? .014 : .018) + .018 * r + (deeper ? .02 : 0),
+            ),
         );
       }
     }

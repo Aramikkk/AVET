@@ -290,9 +290,9 @@ class _Column extends StatelessWidget {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
     final slow = ms != null && ms! >= slowAt;
-    // five steps of the scale, as the old one: the slower, the fuller
+    // five steps of the scale: the faster, the fuller (a full capsule is a good service, an empty one a slow one)
     // (over HTTPS every answer takes about twice as long: the TLS handshake: so a step of the scale is twice as long)
-    final level = ms == null ? 0.0 : ((ms! / step).round().clamp(1, 5)) / 5;
+    final level = ms == null ? 0.0 : (6 - (ms! / step).round().clamp(1, 5)) / 5;
     return Column(
       children: [
         // the country the service goes through, when it is not the main one: a small round flag above the capsule (the

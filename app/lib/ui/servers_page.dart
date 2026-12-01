@@ -30,7 +30,9 @@ class ServersPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(engineProvider);
+    // (built again only when what the page shows changes: see [EngineState.settled])
+    ref.watch(engineProvider.select((e) => e.settled));
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final soft = Palette.soft(dark);
@@ -46,23 +48,24 @@ class ServersPage extends ConsumerWidget {
       for (final x in s.servers) '${x['tag']}': '${x['type']}'.toUpperCase(),
     };
     return Container(
-      height: MediaQuery.sizeOf(context).height * .6,
+      // (lower on the screen, and all of it 35% smaller than it was: the rows were large for a list of servers)
+      height: MediaQuery.sizeOf(context).height * .5,
       decoration: BoxDecoration(
         color: dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(40)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
         children: [
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Container(
-            width: 52,
-            height: 6,
+            width: 34,
+            height: 4,
             decoration: BoxDecoration(
               color: soft.withValues(alpha: .7),
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           Expanded(
             child: !s.on
                 ? Center(
@@ -71,19 +74,19 @@ class ServersPage extends ConsumerWidget {
                           ? 'Загрузите подписку в настройках'
                           : 'Включите VPN: ${s.servers.length} ${serversWord(s.servers.length).toLowerCase()}',
                       textAlign: TextAlign.center,
-                      style: mono(context, 14, colour: soft),
+                      style: mono(context, 11, colour: soft),
                     ),
                   )
                 : PullPing(
                     local: true,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 18),
                       children: [
                         _Row(
                           lead: const Icon(
                             Icons.auto_awesome_rounded,
-                            size: 40,
+                            size: 26,
                           ),
                           caption: null,
                           title:
@@ -156,7 +159,7 @@ class _Row extends StatelessWidget {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 6),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -167,36 +170,36 @@ class _Row extends StatelessWidget {
                 onLongPress!();
               },
         child: Container(
-          height: 84,
-          padding: const EdgeInsets.fromLTRB(16, 0, 20, 0),
+          height: 55,
+          padding: const EdgeInsets.fromLTRB(10, 0, 13, 0),
           decoration: BoxDecoration(
             color: chosen
                 ? Palette.red.withValues(alpha: .14)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: chosen ? Palette.red : ink.withValues(alpha: .3),
-              width: chosen ? 2.4 : 1.2,
+              width: chosen ? 1.6 : 1,
             ),
           ),
           child: Row(
             children: [
               if (lead != null) ...[
                 SizedBox(
-                  width: 48,
+                  width: 31,
                   child: IconTheme(
                     data: IconThemeData(color: ink),
                     child: lead!,
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 10),
                 if (flag != null) ...[
-                  flagMark(flag, width: 40),
-                  const SizedBox(width: 12),
+                  flagMark(flag, width: 26),
+                  const SizedBox(width: 8),
                 ],
               ] else ...[
-                flagMark(flag, width: 58),
-                const SizedBox(width: 16),
+                flagMark(flag, width: 38),
+                const SizedBox(width: 10),
               ],
               Expanded(
                 child: Column(
@@ -210,9 +213,9 @@ class _Row extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: mono(
                           context,
-                          11,
+                          8,
                           colour: Palette.soft(dark),
-                          spacing: 1.6,
+                          spacing: 1,
                         ),
                       ),
                     FittedBox(
@@ -223,23 +226,23 @@ class _Row extends StatelessWidget {
                         maxLines: 1,
                         style: mono(
                           context,
-                          lead != null ? 16 : 18,
+                          lead != null ? 10.5 : 12,
                           weight: FontWeight.w800,
-                          spacing: 1.2,
+                          spacing: .8,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               if (pinned) ...[
-                Icon(Icons.push_pin_rounded, size: 20, color: Palette.red),
-                const SizedBox(width: 10),
+                Icon(Icons.push_pin_rounded, size: 13, color: Palette.red),
+                const SizedBox(width: 6),
               ],
               Figure(
                 delay == null ? '—' : '$delay',
-                size: 26,
+                size: 17,
                 colour: delay != null && delay! >= 400 ? Palette.alert : ink,
               ),
             ],

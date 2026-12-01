@@ -243,18 +243,55 @@ class _TileView extends StatelessWidget {
             big ? 14 : 11,
             colour: Palette.soft(dark),
           );
-          double widthOf(String text, TextStyle style) => (TextPainter(
-            text: TextSpan(text: text, style: style),
-            textDirection: TextDirection.ltr,
-            maxLines: 1,
-          )..layout()).width;
-          final needHeight = iconSize + 8 + 18 + amountSize * 1.15;
-          final fits =
-              widthOf(name, nameStyle) <= box.maxWidth &&
-              widthOf(parts.first, amountStyle) +
-                      widthOf(' ${parts.last}', unitStyle) <=
-                  box.maxWidth &&
-              needHeight <= box.maxHeight;
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final needHeight = iconSize + 8 + (18 + amountSize * 1.15) * scale;
+          // (a long name is cut with an ellipsis and the amount drawn smaller: only the height decides, a name too long
+          // for the width left the tile with its icon alone)
+          final fits = needHeight <= box.maxHeight && box.maxWidth >= 64;
+          Widget amount(double size) => FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: parts.first,
+                    style: amountStyle.copyWith(fontSize: size),
+                  ),
+                  TextSpan(text: ' ${parts.last}', style: unitStyle),
+                ],
+              ),
+              maxLines: 1,
+            ),
+          );
+          // a low tile: the icon and the amount side by side, the name under them
+          final compact =
+              !fits &&
+              g != null &&
+              box.maxWidth >= 64 &&
+              box.maxHeight >= 26 + 18 * scale + 4;
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    AppIcon(g.key, size: 26),
+                    const SizedBox(width: 8),
+                    Expanded(child: amount(20)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: mono(context, 11, weight: FontWeight.w700),
+                ),
+              ],
+            );
+          }
           if (!fits) {
             final tall = box.maxHeight > box.maxWidth * 1.5;
             final small = math.min(box.maxWidth, box.maxHeight);
@@ -318,16 +355,13 @@ class _TileView extends StatelessWidget {
                 AppIcon(g.key, size: iconSize),
                 const SizedBox(height: 8),
               ],
-              Text(name, maxLines: 1, style: nameStyle),
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: parts.first, style: amountStyle),
-                    TextSpan(text: ' ${parts.last}', style: unitStyle),
-                  ],
-                ),
+              Text(
+                name,
                 maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: nameStyle,
               ),
+              amount(amountSize),
             ],
           );
         },

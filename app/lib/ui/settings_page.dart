@@ -10,6 +10,7 @@ import 'package:avet/data/sub_name.dart';
 import 'package:avet/routing/routing.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/subscription/fetch.dart';
+import 'package:avet/subscription/links.dart';
 import 'package:avet/ui/donate_sheet.dart';
 import 'package:avet/ui/battery_sheet.dart';
 import 'package:avet/ui/figures.dart';
@@ -134,25 +135,37 @@ class _MenuRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 78,
-          padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
+          // (a twentieth smaller than before)
+          height: 74,
+          padding: const EdgeInsets.fromLTRB(11, 0, 13, 0),
           decoration: BoxDecoration(
             color: Palette.plate(dark),
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(28),
             border: Border.all(color: ink.withValues(alpha: .35)),
           ),
           child: Row(
             children: [
+              // the icon: white, its mark in a dark graphite (the same in every theme and accent)
               Container(
-                width: 50,
-                height: 50,
+                width: 47,
+                height: 47,
                 decoration: BoxDecoration(
-                  color: ink,
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.black.withValues(alpha: dark ? 0 : .07),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? .3 : .08),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: Icon(icon, size: 28, color: Palette.paper(dark)),
+                child: Icon(icon, size: 25, color: const Color(0xFF2F333B)),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 15),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -162,7 +175,7 @@ class _MenuRow extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: mono(context, 14.5, weight: FontWeight.w700),
+                      style: mono(context, 14, weight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -171,17 +184,17 @@ class _MenuRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: mono(
                         context,
-                        13,
+                        12.5,
                         colour: Palette.soft(dark),
                         spacing: .6,
-                      ).copyWith(height: 1.45),
+                      ).copyWith(height: 1.4),
                     ),
                   ],
                 ),
               ),
               Icon(
                 Icons.chevron_right_rounded,
-                size: 28,
+                size: 26,
                 color: Palette.soft(dark),
               ),
             ],
@@ -231,7 +244,7 @@ class _BigButton extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Palette.ink(dark),
-            borderRadius: BorderRadius.circular(Palette.style >= 1 ? 22 : 16),
+            borderRadius: BorderRadius.circular(Palette.bento ? 22 : 16),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1858,7 +1871,7 @@ Future<void> _pickCountry(
         (
           icon: Icons.flag_outlined,
           text:
-              '${c.name.title.replaceAll(RegExp(r'\s*\d+$'), '')}${c.subs}${c.delay == null ? '' : '  ·  ${c.delay} мс'}',
+              '${c.name.country}${c.subs}${c.delay == null ? '' : '  ·  ${c.delay} мс'}',
           danger: false,
           onTap: () {
             final now = [
@@ -1878,7 +1891,9 @@ class _AiServer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(engineProvider);
+    // (built again only when what the page shows changes: see [EngineState.settled])
+    ref.watch(engineProvider.select((e) => e.settled));
+    final s = ref.read(engineProvider);
     final r = s.rules;
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
@@ -1918,7 +1933,7 @@ class _AiServer extends ConsumerWidget {
                 child: Text(
                   item == null
                       ? (code ?? 'Авто (по пингу)')
-                      : '${item.name.title.replaceAll(RegExp(r'\s*\d+$'), '')}${item.subs}',
+                      : '${item.name.country}${item.subs}',
                   style: mono(context, 14, weight: FontWeight.w700),
                 ),
               ),
@@ -2739,7 +2754,9 @@ class _HomeServerState extends ConsumerState<_HomeServer> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(engineProvider);
+    // (built again only when what the page shows changes: see [EngineState.settled])
+    ref.watch(engineProvider.select((e) => e.settled));
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final summary = s.homeServers > 0 ? engine.homeServerSummary() : null;
@@ -3101,9 +3118,11 @@ class _ServersSettings extends ConsumerWidget {
         _switch(
           context,
           'Весь мир, кроме России и Беларуси',
-          r.cisOnly,
-          (v) => engine.setRules(r.copyWith(cisOnly: v, europeOnly: false)),
-          hint: 'Серверы России и Беларуси не используются.',
+          ref.watch(engineProvider.select((e) => e.subs.length)) >= 0 &&
+              engine.cisOff,
+          (v) => engine.setWithoutCis(v),
+          hint:
+              'Выключает Россию и Беларусь в странах Wi-Fi и LTE. Включить одну из них для одной сети можно в «Управлении подписками».',
         ),
         _switch(
           context,
@@ -3481,8 +3500,9 @@ class _Themes extends ConsumerWidget {
                     (0, 'Glass'),
                     (1, 'Mosaic'),
                     (3, 'Studio'),
+                    (4, 'Atlas'),
                   ].indexed) ...[
-                    if (i > 0) const SizedBox(width: 10),
+                    if (i > 0) const SizedBox(width: 8),
                     Expanded(child: _stylePick(context, ref, r, e)),
                   ],
                 ],
@@ -3490,6 +3510,8 @@ class _Themes extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
                 child: Text(switch (r.style) {
+                  3 =>
+                    'Atlas: шапка цвета акцента с пингом, карточка сервера поверх неё, мульти серверы плитками, плавающая панель внизу.',
                   2 =>
                     'Studio: белые плитки на фоне из наклонных линий, кнопка-кольцо из пунктира.',
                   1 => 'Mosaic: крупные плитки, яркий пинг, крупные цифры.',
@@ -3507,26 +3529,38 @@ class _Themes extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SegmentedChoice(
-                height: 40,
-                compact: true,
-                labels: const ['Плоско', 'Рельеф', 'Liquid'],
-                icons: const [Icons.circle, Icons.circle, Icons.circle],
-                // (the volumes are 0 flat, 1 relief and 3 Liquid: 2, the glass, is gone)
-                selected: r.depth >= 2 ? 2 : r.depth.clamp(0, 1),
-                onChanged: (i) => ref
-                    .read(engineProvider.notifier)
-                    .setRules(r.copyWith(depth: i == 2 ? 3 : i)),
+              // (Atlas draws its own blocks: the volume changes nothing there, shown grey)
+              IgnorePointer(
+                ignoring: r.style == 3,
+                child: Opacity(
+                  opacity: r.style == 3 ? .4 : 1,
+                  child: SegmentedChoice(
+                    height: 40,
+                    compact: true,
+                    labels: const ['Плоско', 'Рельеф', 'Liquid'],
+                    icons: const [Icons.circle, Icons.circle, Icons.circle],
+                    // (the volumes are 0 flat, 1 relief and 3 Liquid: 2, the glass, is gone)
+                    selected: r.depth >= 2 ? 2 : r.depth.clamp(0, 1),
+                    onChanged: (i) => ref
+                        .read(engineProvider.notifier)
+                        .setRules(r.copyWith(depth: i == 2 ? 3 : i)),
+                  ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
-                child: Text(switch (r.depth) {
-                  1 =>
-                    'Рельеф: глубокая тень, блик и подсветка акцентом по нижнему краю.',
-                  3 =>
-                    'Liquid: прозрачное стекло без заливки: ночью тёмное, днём светлое, цвет блоку даёт фон за ним.',
-                  _ => 'Плоско: блоки без объёма.',
-                }, style: desc(context, 11.5)),
+                child: Text(
+                  r.style == 3
+                      ? 'В стиле Атлас объём не меняется: у него свои блоки.'
+                      : switch (r.depth) {
+                          1 =>
+                            'Рельеф: глубокая тень, блик и подсветка акцентом по нижнему краю.',
+                          3 =>
+                            'Liquid: прозрачное стекло без заливки: ночью тёмное, днём светлое, цвет блоку даёт фон за ним.',
+                          _ => 'Плоско: блоки без объёма.',
+                        },
+                  style: desc(context, 11.5),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
@@ -4129,7 +4163,12 @@ class _Themes extends ConsumerWidget {
   ) {
     final dark = isDark(context);
     final engine = ref.read(engineProvider.notifier);
-    final styleOf = e.$1 == 3 ? 2 : (e.$1 == 1 ? 1 : 0);
+    final styleOf = switch (e.$1) {
+      4 => 3,
+      3 => 2,
+      1 => 1,
+      _ => 0,
+    };
     final on = r.style == styleOf;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -4204,31 +4243,20 @@ class _CountriesState extends ConsumerState<_Countries> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(engineProvider);
+    // (built again only when what the page shows changes: see [EngineState.settled])
+    ref.watch(engineProvider.select((e) => e.settled));
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final soft = Palette.soft(dark);
-    final off = _lte ? s.rules.hiddenLte : s.rules.hidden;
-    void toggle(String c, bool on) {
-      final now = on
-          ? [
-              for (final h in off)
-                if (h != c) h,
-            ]
-          : [...off, c];
-      engine.setRules(
-        _lte ? s.rules.copyWith(hiddenLte: now) : s.rules.copyWith(hidden: now),
-      );
-    }
-
-    // the best delay of a country's servers, from what the core measured
+    // the best delay of a country's servers, from what the core measured (the servers' delays looked up in a map made
+    // once: searched in the list for every server inside the sort, a build took some 35 ms, and the page is built anew
+    // every few seconds as the state changes)
+    final delays = <String, int?>{for (final e in s.states) e.tag: e.delay};
     int? delayOf(Iterable<String> tags) {
       int? best;
       for (final t in tags) {
-        final d = s.states
-            .where((e) => e.tag == t)
-            .map((e) => e.delay)
-            .firstOrNull;
+        final d = delays[t];
         if (d != null && (best == null || d < best)) best = d;
       }
       return best;
@@ -4237,6 +4265,11 @@ class _CountriesState extends ConsumerState<_Countries> {
     final cards = <Widget>[];
     for (final (i, sub) in s.subs.indexed) {
       if (!sub.enabled) continue;
+      // this subscription's own switches (a country off here is not off in another subscription)
+      final off = _lte ? sub.offLteOr(s.rules) : sub.offOr(s.rules);
+      final spareOff = _lte ? sub.offSpareOr(s.rules) : sub.offOr(s.rules);
+      void toggle(String c, bool on, {bool spare = false}) => engine
+          .setSubscriptionCountry(sub.url, c, on, mobile: _lte, spare: spare);
       final tags = [
         for (final x in s.servers)
           // mobile data lists the whitelist servers and, after them, the ordinary countries as the spare ones
@@ -4247,13 +4280,24 @@ class _CountriesState extends ConsumerState<_Countries> {
       final byCountry = <String, List<String>>{};
       final names = <String, ServerName>{};
       final mobileCodes = <String>{};
+      // the countries with ordinary servers (on mobile data: the spare ones), and each kind's servers
+      final plainCodes = <String>{};
+      final whitelistOf = <String, List<String>>{};
+      final plainOf = <String, List<String>>{};
       for (final t in tags) {
         final code = Engine.countryOf(t);
         if (code == null) continue;
-        if (Networks.isMobileOnly(t)) mobileCodes.add(code);
+        if (Networks.isMobileOnly(t)) {
+          mobileCodes.add(code);
+          (whitelistOf[code] ??= []).add(t);
+        } else {
+          plainCodes.add(code);
+          (plainOf[code] ??= []).add(t);
+        }
         (byCountry[code] ??= []).add(t);
         names.putIfAbsent(code, () => ServerName.of(t));
       }
+      final bestOf = {for (final c in byCountry.keys) c: delayOf(byCountry[c]!)};
       final codes = byCountry.keys.toList()
         ..sort((a, b) {
           final m =
@@ -4261,76 +4305,90 @@ class _CountriesState extends ConsumerState<_Countries> {
               (mobileCodes.contains(a) ? 1 : 0);
           if (m != 0) return m;
           // by the ping of the country's best server (those not measured yet last, by name)
-          final da = delayOf(byCountry[a]!);
-          final db = delayOf(byCountry[b]!);
+          final da = bestOf[a];
+          final db = bestOf[b];
           if (da != null && db != null && da != db) return da.compareTo(db);
           if (da != null && db == null) return -1;
           if (da == null && db != null) return 1;
-          return names[a]!.title.compareTo(names[b]!.title);
+          return names[a]!.country.compareTo(names[b]!.country);
         });
       final active = codes.where((c) => !off.contains(c)).length;
-      Widget rowOf(String c) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-          decoration: BoxDecoration(
-            color: Palette.ink(dark).withValues(alpha: .05),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Opacity(
-            opacity: off.contains(c) ? .5 : 1,
-            child: Row(
-              children: [
-                flagMark(names[c]!.flag, width: 34),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        names[c]!.title.replaceAll(RegExp(r'\s*\d+$'), ''),
-                        style: mono(context, 14, weight: FontWeight.w800),
-                      ),
-                      if (_lte && mobileCodes.contains(c))
-                        Text('БС', style: desc(context, 10.5)),
-                    ],
-                  ),
-                ),
-                if (delayOf(byCountry[c]!) case final d?)
-                  Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: (d < 250 ? const Color(0xFF3FB56A) : Palette.red)
-                          .withValues(alpha: .16),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '$d мс',
-                      style: mono(
-                        context,
-                        11,
-                        colour: d < 250 ? const Color(0xFF3FB56A) : Palette.red,
-                        weight: FontWeight.w700,
-                      ),
+      Widget rowOf(String c, {bool spare = false}) {
+        // on mobile data a row is a country's whitelist servers, or (spare) its ordinary ones
+        final list = spare ? spareOff : off;
+        final mine = !_lte
+            ? byCountry[c]!
+            : (spare ? plainOf[c] : whitelistOf[c]) ?? byCountry[c]!;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            decoration: BoxDecoration(
+              color: Palette.ink(dark).withValues(alpha: .05),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Opacity(
+              opacity: list.contains(c) ? .5 : 1,
+              child: Row(
+                children: [
+                  flagMark(names[c]!.flag, width: 34),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          names[c]!.country,
+                          style: mono(context, 14, weight: FontWeight.w800),
+                        ),
+                        if (_lte && !spare && mobileCodes.contains(c))
+                          Text('БС', style: desc(context, 10.5)),
+                      ],
                     ),
                   ),
-                Switch(value: !off.contains(c), onChanged: (v) => toggle(c, v)),
-              ],
+                  if (delayOf(mine) case final d?)
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (d < 250 ? const Color(0xFF3FB56A) : Palette.red)
+                            .withValues(alpha: .16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '$d мс',
+                        style: mono(
+                          context,
+                          11,
+                          colour: d < 250
+                              ? const Color(0xFF3FB56A)
+                              : Palette.red,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  Switch(
+                    value: !list.contains(c),
+                    onChanged: (v) => toggle(c, v, spare: spare),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
+        );
+      }
+
       final mainCodes = [
         for (final c in codes)
           if (!_lte || mobileCodes.contains(c)) c,
       ];
+      // (a country with both kinds is in both parts: its whitelist servers above, its ordinary ones among the spare)
       final spare = [
         for (final c in codes)
-          if (_lte && !mobileCodes.contains(c)) c,
+          if (_lte && plainCodes.contains(c)) c,
       ];
       final open = _open.contains(sub.name);
       cards.add(
@@ -4353,7 +4411,46 @@ class _CountriesState extends ConsumerState<_Countries> {
                 ),
                 const SizedBox(height: 10),
                 for (final c in mainCodes) rowOf(c),
-                if (spare.isNotEmpty) ...[
+                // mobile data: whether this subscription's ordinary servers are spare ones at all (off by itself when
+                // it has whitelist servers, on when it has none)
+                if (_lte &&
+                    spare.isNotEmpty &&
+                    s.servers.any((x) => Networks.isMobileOnly('${x['tag']}')))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 0, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Запасные страны',
+                                style: mono(
+                                  context,
+                                  13,
+                                  weight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                mobileCodes.isEmpty
+                                    ? 'Белых списков в подписке нет: её серверы работают на LTE как запасные.'
+                                    : 'Обычные серверы подписки, если не отвечает ни один сервер БС.',
+                                style: desc(context, 10.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: engine.sparesOf(sub.name),
+                          onChanged: (v) =>
+                              engine.setSubscriptionSpares(sub.url, v),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (spare.isNotEmpty &&
+                    (!_lte || engine.sparesOf(sub.name))) ...[
                   InkWell(
                     borderRadius: BorderRadius.circular(14),
                     onTap: () => setState(
@@ -4365,7 +4462,7 @@ class _CountriesState extends ConsumerState<_Countries> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Запасные страны · ${spare.where((c) => !off.contains(c)).length}/${spare.length}',
+                              'Запасные страны · ${spare.where((c) => !spareOff.contains(c)).length}/${spare.length}',
                               style: mono(
                                 context,
                                 12,
@@ -4393,7 +4490,11 @@ class _CountriesState extends ConsumerState<_Countries> {
                     curve: Curves.easeOutCubic,
                     alignment: Alignment.topCenter,
                     child: open
-                        ? Column(children: [for (final c in spare) rowOf(c)])
+                        ? Column(
+                            children: [
+                              for (final c in spare) rowOf(c, spare: true),
+                            ],
+                          )
                         : const SizedBox(width: double.infinity),
                   ),
                 ],
@@ -4435,10 +4536,95 @@ class _StylePreview extends CustomPainter {
 
   final int kind;
 
+  /// Atlas: a header in the blue with the big figure, a white card over its edge, tiles below (one of them blue)
+  static void _atlas(Canvas canvas, double w, double h) {
+    const blue = Color(0xFF2F5BE0);
+    canvas.drawRect(
+      Offset.zero & Size(w, h),
+      Paint()..color = const Color(0xFF0F1115),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTWH(0, 0, w, h * .46),
+        bottomLeft: Radius.circular(w * .1),
+        bottomRight: Radius.circular(w * .1),
+      ),
+      Paint()..color = blue,
+    );
+    final white = Paint()..color = const Color(0xFFF2F2EE);
+    final faint = Paint()..color = const Color(0x55FFFFFF);
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        w * .1,
+        h * .12,
+        w * .46,
+        h * .22,
+        const Radius.circular(3),
+      ),
+      white,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        w * .68,
+        h * .13,
+        w * .79,
+        h * .24,
+        const Radius.circular(3),
+      ),
+      white,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        w * .82,
+        h * .13,
+        w * .93,
+        h * .24,
+        const Radius.circular(3),
+      ),
+      faint,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        w * .08,
+        h * .32,
+        w * .92,
+        h * .56,
+        Radius.circular(w * .07),
+      ),
+      Paint()..color = const Color(0xFF22252C),
+    );
+    canvas.drawCircle(
+      Offset(w * .79, h * .44),
+      w * .06,
+      Paint()
+        ..color = blue
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * .025,
+    );
+    for (var i = 0; i < 4; i++) {
+      final l = i.isEven ? w * .08 : w * .52;
+      final t = i < 2 ? h * .62 : h * .81;
+      canvas.drawRRect(
+        RRect.fromLTRBR(
+          l,
+          t,
+          l + w * .4,
+          t + h * .16,
+          Radius.circular(w * .05),
+        ),
+        Paint()..color = i == 1 ? blue : const Color(0xFF22252C),
+      );
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
+    if (kind == 4) {
+      _atlas(canvas, w, h);
+      return;
+    }
     final mosaic = kind == 1;
     final studio = kind == 3;
     canvas.drawRect(

@@ -1,7 +1,7 @@
 name: avet
 description: "A new Flutter project."
 publish_to: 'none'
-version: 2.0.8+20251
+version: 2.1.0+20440
 
 environment:
   sdk: ^3.10.4
@@ -23,6 +23,7 @@ flutter:
   assets:
     - assets/emblem.png
     - assets/avet_wordmark.svg
+    - assets/world.json
   fonts:
     - family: JetBrains Mono
       fonts:

@@ -81,6 +81,8 @@ abstract final class ConfigBuilder {
     List<String> priority = const [],
     int priorityWifi = 0,
     int priorityMobile = 0,
+    // mobile data's own preferred servers (the whitelist ones, over the spare ones); null: [priority]
+    List<String>? priorityMobileTags,
     String url = testUrl,
     String? controlSecret,
     int controlPort = 9090,
@@ -120,7 +122,7 @@ abstract final class ConfigBuilder {
       // the servers of the main subscription are preferred: any others have to be faster by the margin to be chosen
       ...priorityFor(
         [for (final s in servers) s['tag']! as String],
-        priority,
+        network == 'mobile' ? (priorityMobileTags ?? priority) : priority,
         network == 'mobile' ? priorityMobile : priorityWifi,
       ),
     };

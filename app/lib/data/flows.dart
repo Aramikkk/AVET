@@ -1,3 +1,5 @@
+import 'dart:io';
+
 /// One connection as the core lists it.
 class Conn {
   const Conn({
@@ -25,6 +27,18 @@ class Conn {
   final int down;
 
   /// Reads the core's `/connections` list.
+  /// this app's own uid (read once from the system's view of this process): its connections are not the user's
+  static final String? ownUid = () {
+    try {
+      final line = File(
+        '/proc/self/status',
+      ).readAsLinesSync().firstWhere((l) => l.startsWith('Uid:'));
+      return RegExp(r'\d+').firstMatch(line)?.group(0);
+    } catch (_) {
+      return null;
+    }
+  }();
+
   static List<Conn> parse(Object? json) {
     final list =
         (json is Map ? json['connections'] : null) as List? ?? const [];
@@ -32,6 +46,9 @@ class Conn {
     for (final c in list) {
       if (c is! Map) continue;
       final meta = (c['metadata'] as Map?) ?? const {};
+      // the app's own requests (its probes, its speed tests, the geo service) are not the user's traffic: not shown
+      final process = '${meta['processPath'] ?? ''}';
+      if (process.startsWith('app.avet') || _app(process) == ownUid) continue;
       final chains = ((c['chains'] as List?) ?? const [])
           .whereType<String>()
           .toList();
@@ -155,6 +172,9 @@ class FlowTracker {
     reset();
     for (final e in (j['flows'] as List? ?? const [])) {
       final l = e as List;
+      // (the app's own lines kept by an older version: dropped)
+      if ('${l[0]}'.startsWith('app.avet') || '${l[0]}' == Conn.ownUid)
+        continue;
       final f = FlowLine(FlowKey('${l[0]}', '${l[1]}', '${l[2]}'))
         ..bytes = (l[3] as num).toInt()
         ..connections = (l[4] as num).toInt()

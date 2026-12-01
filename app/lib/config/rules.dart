@@ -330,6 +330,8 @@ abstract final class Rules {
     List<String> priority = const [],
     int priorityWifi = 0,
     int priorityMobile = 0,
+    // mobile data's own preferred servers (the whitelist ones, over the spare ones); null: [priority]
+    List<String>? priorityMobileTags,
   }) {
     final route = config['route']! as Map<String, Object?>;
     // the lists as they are (not typed views of them): what is put in must fit whatever type the builder gave them
@@ -404,7 +406,7 @@ abstract final class Rules {
       // the servers of the main subscription are preferred: any others have to be faster by the margin
       ...ConfigBuilder.priorityFor(
         servers,
-        priority,
+        tag.endsWith('-mobile') ? (priorityMobileTags ?? priority) : priority,
         tag.endsWith('-mobile') ? priorityMobile : priorityWifi,
       ),
       // the smart choice lets most servers sleep: the best ones (and a few in turn) are tested, the rest rest

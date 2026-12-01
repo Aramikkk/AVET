@@ -81,6 +81,19 @@ type smartState struct {
 
 	pinned     map[string]bool // the servers the user pinned, read from [smartOptions.pins] when it changes
 	pinnedMod  time.Time
+
+	// the network itself is not answering (next to no server answered the last round): the choice holds, and the
+	// servers are not marked down for it (see [networkDown])
+	down      bool
+	downSince time.Time
+}
+
+// networkDown tells a round in which the network failed, not the servers: of at least three servers tested, fewer
+// than one in five answered. Then every server "stopped answering" at once, and taking that as theirs made the choice
+// run from server to server (nine in seven minutes on a Wi-Fi that had lost its internet, where even the direct
+// connections did not open) and took their points away.
+func networkDown(answered, tested int) bool {
+	return tested >= 3 && answered*5 < tested
 }
 
 func newSmartState(logger log.Logger, name string, opt smartOptions) *smartState {
@@ -352,6 +365,11 @@ func (g *URLTestGroup) smartLost(tag string) {
 		return
 	}
 	g.smart.mu.Lock()
+	// (with the network down a failed connection says nothing of the server)
+	if g.smart.down {
+		g.smart.mu.Unlock()
+		return
+	}
 	g.smart.push(tag, 0)
 	g.smart.fails[tag] = append(g.smart.fails[tag], time.Now())
 	g.smart.mu.Unlock()
@@ -366,6 +384,9 @@ func (g *URLTestGroup) smartRound() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
+	// the round's results first: when next to none answered, it is the network, and nothing of it is taken in
+	fresh := map[string]int{}
+	answered := 0
 	for _, detour := range g.outbounds {
 		tag := detour.Tag()
 		if s.tested != nil && !s.tested[tag] {
@@ -374,11 +395,32 @@ func (g *URLTestGroup) smartRound() {
 		h := g.history.LoadURLTestHistory(RealTag(detour, N.NetworkTCP))
 		switch {
 		case h == nil:
-			s.push(tag, 0)
+			fresh[tag] = 0
 		case h.Time.After(s.seen[tag]):
 			s.seen[tag] = h.Time
-			s.push(tag, int(h.Delay))
+			fresh[tag] = int(h.Delay)
+			if h.Delay > 0 {
+				answered++
+			}
 		}
+	}
+	if networkDown(answered, len(fresh)) {
+		if !s.down {
+			s.down, s.downSince = true, now
+			if s.logger != nil {
+				s.logger.Warn(fmt.Sprintf("smart[%s]: %d of %d servers did not answer: the network is down, the choice holds", s.name, len(fresh)-answered, len(fresh)))
+			}
+		}
+		return
+	}
+	if s.down {
+		s.down = false
+		if s.logger != nil {
+			s.logger.Warn(fmt.Sprintf("smart[%s]: the network answers again after %s", s.name, now.Sub(s.downSince).Round(time.Second)))
+		}
+	}
+	for tag, ms := range fresh {
+		s.push(tag, ms)
 	}
 	if s.opt.selects {
 		if s.opt.points {

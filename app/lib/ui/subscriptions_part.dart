@@ -171,7 +171,9 @@ class _Subscription extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(engineProvider);
+    // (built again only when what the page shows changes: see [EngineState.settled])
+    ref.watch(engineProvider.select((e) => e.settled));
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final soft = Palette.soft(dark);
@@ -214,12 +216,20 @@ class _Subscription extends ConsumerWidget {
 
     void menu(SubInfo x, int index) => unawaited(
       _rowsSheet(context, x.name.isEmpty ? 'Подписка' : x.name, [
-        if (index > 0)
+        // the main one can be unmade: then none is preferred over the others
+        if (index > 0 || s.rules.noMain)
           (
             icon: Icons.push_pin_outlined,
             text: 'Сделать главной',
             danger: false,
             onTap: () => engine.pinSubscription(x.url),
+          )
+        else
+          (
+            icon: Icons.push_pin_outlined,
+            text: 'Убрать из главных',
+            danger: false,
+            onTap: engine.unpinSubscriptions,
           ),
         (
           icon: Icons.sync_rounded,
@@ -331,7 +341,7 @@ class _Subscription extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                            if (index == 0) ...[
+                            if (index == 0 && !s.rules.noMain) ...[
                               const SizedBox(width: 8),
                               Icon(
                                 Icons.push_pin_rounded,
@@ -520,16 +530,19 @@ class _Subscription extends ConsumerWidget {
         if (s.subs.length > 1)
           _hint(
             context,
-            'Порядок меняется перетаскиванием: зажмите карточку и ведите. Первая в списке главная, её название на главном экране.',
+            s.rules.noMain
+                ? 'Порядок меняется перетаскиванием: зажмите карточку и ведите. Главной подписки нет: серверы всех подписок равны. Сделать главную можно в меню подписки (⋮).'
+                : 'Порядок меняется перетаскиванием: зажмите карточку и ведите. Первая в списке главная: её серверы предпочитаются. Убрать это можно в меню подписки (⋮).',
           ),
-        if (s.note != null)
+        // (the number of servers is said once, below: the note of the last load is not repeated)
+        if (s.note != null && !s.note!.startsWith('Серверов:'))
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
             child: Text(s.note!, style: desc(context, 12)),
           ),
         if (s.servers.isNotEmpty)
           _hint(context, 'Всего серверов: ${s.servers.length}'),
-        if (s.subs.where((x) => x.enabled).length > 1) ...[
+        if (s.subs.where((x) => x.enabled).length > 1 && !s.rules.noMain) ...[
           const SizedBox(height: 18),
           const _Priority(),
         ],
@@ -552,22 +565,33 @@ class _SubDetails extends ConsumerStatefulWidget {
 
 class _SubDetailsState extends ConsumerState<_SubDetails> {
   TextEditingController? _name;
+  TextEditingController? _link;
+
+  /// the subscription's address now (it changes when the link is edited)
+  late String _url = widget.url;
+  bool _moving = false;
 
   @override
   void dispose() {
     _name?.dispose();
+    _link?.dispose();
     super.dispose();
   }
 
   static const _periods = [1, 3, 6, 12, 24, 48];
 
+  String? _parsedBody;
+  List<Map<String, dynamic>> _parsed = const [];
+
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(engineProvider);
+    // (built again only when what the page shows changes: see [EngineState.settled])
+    ref.watch(engineProvider.select((e) => e.settled));
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final soft = Palette.soft(dark);
-    final i = s.subs.indexWhere((x) => x.url == widget.url);
+    final i = s.subs.indexWhere((x) => x.url == _url);
     if (i < 0) {
       return _Sub(
         title: 'Подписка',
@@ -576,7 +600,59 @@ class _SubDetailsState extends ConsumerState<_SubDetails> {
     }
     final x = s.subs[i];
     _name ??= TextEditingController(text: x.name);
+    _link ??= TextEditingController(text: x.url);
     final servers = s.providers.values.where((t) => t == x.name).length;
+    // the countries of its servers, those the provider marks as whitelist ones, and their names
+    // the subscription's servers in the provider's own parts: the ordinary ones and the whitelist ones ("Обход БС"),
+    // each part by country with the number of its servers
+    final names = <String, ServerName>{};
+    final plain = <String, int>{};
+    final whitelist = <String, int>{};
+    // the countries whose whitelist servers the provider marks itself (the user's mark can be taken off, not these)
+    final byProvider = <String>{};
+    for (final e in s.providers.entries) {
+      if (e.value != x.name) continue;
+      final code = Engine.countryOf(e.key);
+      if (code == null) continue;
+      names.putIfAbsent(code, () => ServerName.of(e.key));
+      if (Networks.isMobileOnly(e.key)) {
+        whitelist[code] = (whitelist[code] ?? 0) + 1;
+        if (!x.bs.contains(code)) byProvider.add(code);
+      } else {
+        plain[code] = (plain[code] ?? 0) + 1;
+      }
+    }
+    int byName(String a, String b) =>
+        names[a]!.country.compareTo(names[b]!.country);
+    final plainCodes = plain.keys.toList()..sort(byName);
+    final whitelistCodes = whitelist.keys.toList()..sort(byName);
+    final countries = [...plainCodes, ...whitelistCodes];
+    // the provider's names of the parts (its section headers: "━━ ОСНОВНЫЕ ━━", "━━━━ ОБХОД БС ━━━━"), as it writes them
+    String? plainTitle;
+    String? whitelistTitle;
+    // (the body parsed once per body: the page is built anew every few seconds as the state changes, and parsing the
+    // whole subscription each time made the scroll stutter)
+    if (!identical(_parsedBody, x.body)) {
+      _parsedBody = x.body;
+      _parsed = Links.parseSubscription(x.body);
+    }
+    for (final h in _parsed) {
+      if (!SubscriptionFetch.isDecoyServer(h)) continue;
+      final raw = '${h['tag']}';
+      if (!RegExp(r'^\s*[━─—–=\-]').hasMatch(raw)) continue;
+      final name = raw.replaceAll(RegExp(r'[━─—–=]+|^\s*-+|-+\s*$'), '').trim();
+      if (name.isEmpty) continue;
+      final nice = name[0].toUpperCase() + name.substring(1).toLowerCase();
+      if (Networks.isMobileOnly(raw)) {
+        whitelistTitle ??= nice.replaceAll(
+          // (\b knows no Cyrillic letters: the word is told by the spaces round it)
+          RegExp(r'(?<=^|\s)бс(?=\s|$)'),
+          'БС',
+        );
+      } else {
+        plainTitle ??= nice.replaceAll('vpn', 'VPN');
+      }
+    }
     final busy = s.updating.contains(x.url);
 
     Widget plate(List<Widget> kids) => Padding(
@@ -674,19 +750,154 @@ class _SubDetailsState extends ConsumerState<_SubDetails> {
         ]),
         plate([
           title('Ссылка'),
-          SelectableText(x.url, style: mono(context, 12, colour: soft)),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              icon: const Icon(Icons.copy_rounded, size: 18),
-              label: const Text('Скопировать'),
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: x.url));
-                toast('Ссылка скопирована');
-              },
+          // the link can be changed (a provider's new domain): the subscription is loaded from there, all its settings kept
+          if (x.url.startsWith('text:'))
+            Text(
+              'Список серверов без ссылки',
+              style: mono(context, 12, colour: soft),
+            )
+          else
+            TextField(
+              controller: _link,
+              style: mono(context, 12.5),
+              keyboardType: TextInputType.url,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(hintText: 'https://…'),
             ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Скопировать'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: x.url));
+                  toast('Ссылка скопирована');
+                },
+              ),
+              if (!x.url.startsWith('text:'))
+                TextButton.icon(
+                  icon: _moving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check_rounded, size: 18),
+                  label: const Text('Сохранить'),
+                  onPressed: _moving
+                      ? null
+                      : () async {
+                          final other = _link!.text.trim();
+                          if (other == x.url) return;
+                          FocusScope.of(context).unfocus();
+                          setState(() => _moving = true);
+                          final ok = await engine.changeSubscriptionUrl(
+                            x.url,
+                            other,
+                          );
+                          if (!mounted) return;
+                          setState(() {
+                            _moving = false;
+                            if (ok) _url = other;
+                          });
+                          toast(
+                            ok
+                                ? 'Ссылка сохранена, подписка обновлена'
+                                : 'Это не ссылка на подписку или она уже добавлена',
+                          );
+                        },
+                ),
+            ],
           ),
         ]),
+        if (countries.isNotEmpty)
+          plate([
+            title('Серверы подписки'),
+            Text(
+              'Как их делит провайдер: обычные и обход белых списков (БС). Обход на мобильной сети идёт первым, на Wi-Fi не используется. Страну из обычных можно перенести в обход, если провайдер её не отметил.',
+              style: desc(context, 11),
+            ),
+            for (final (part, codes, counts) in [
+              (plainTitle ?? 'Основные', plainCodes, plain),
+              (
+                whitelistTitle ?? 'Обход белых списков (БС)',
+                whitelistCodes,
+                whitelist,
+              ),
+            ])
+              if (codes.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(
+                      identical(counts, whitelist)
+                          ? Icons.signal_cellular_alt_rounded
+                          : Icons.wifi_rounded,
+                      size: 16,
+                      color: soft,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '$part · ${codes.length}',
+                        style: mono(context, 12.5, weight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+                for (final c in codes)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        flagMark(names[c]!.flag, width: 30),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                names[c]!.country,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mono(
+                                  context,
+                                  13,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                identical(counts, whitelist) &&
+                                        !byProvider.contains(c)
+                                    ? '${counts[c]} ${serversWord(counts[c]!)} · отмечено вами'
+                                    : '${counts[c]} ${serversWord(counts[c]!)}',
+                                style: desc(context, 10.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // an ordinary country can be moved to the bypass, a moved one back; the provider's own stay
+                        if (!identical(counts, whitelist))
+                          chip(
+                            'В обход',
+                            false,
+                            () =>
+                                engine.markSubscriptionCountry(x.url, c, true),
+                          )
+                        else if (!byProvider.contains(c))
+                          chip(
+                            'Вернуть',
+                            false,
+                            () =>
+                                engine.markSubscriptionCountry(x.url, c, false),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+          ]),
         plate([
           title('Состояние'),
           if (x.total > 0) ...[

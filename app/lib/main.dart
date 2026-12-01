@@ -249,6 +249,8 @@ class AvetApp extends ConsumerWidget {
           e.rules.lightLook || e.rules.superLight,
           e.rules.textWeight,
           e.rules.textFont,
+          // (on mobile data the accent is a lighter shade of itself: the network shows at a glance)
+          e.network == 'mobile' && e.on,
         ),
       ),
     );
@@ -265,6 +267,8 @@ class AvetApp extends ConsumerWidget {
     digitStyleNow =
         DigitStyle.values[look.$4.clamp(0, DigitStyle.values.length - 1)];
     return MaterialApp(
+      // (no stretch at the end of a list: its first frame took ~28 ms to draw, a hitch at every edge)
+      scrollBehavior: const _NoStretch(),
       scaffoldMessengerKey: messengerKey,
       title: 'AVET',
       debugShowCheckedModeBanner: false,
@@ -278,6 +282,15 @@ class AvetApp extends ConsumerWidget {
       builder: (context, child) {
         final dark = Theme.of(context).brightness == Brightness.dark;
         Palette.red = Palette.accentFor(look.$2, look.$6, dark);
+        if (look.$12) {
+          final hsl = HSLColor.fromColor(Palette.red);
+          // (an electric shade: a touch toward cyan, full colour, a little lighter)
+          Palette.red = hsl
+              .withHue((hsl.hue - 8) % 360)
+              .withSaturation(1)
+              .withLightness((hsl.lightness + .06).clamp(0.0, .72))
+              .toColor();
+        }
         final mq = MediaQuery.of(context);
         return MediaQuery(
           data: mq.copyWith(textScaler: TextScaler.linear(look.$5 * _baseText)),
@@ -332,5 +345,17 @@ class _PlainTransition extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
+  ) => child;
+}
+
+/// The app's scrolling without the overscroll's stretch (or glow): a list stops at its end.
+class _NoStretch extends MaterialScrollBehavior {
+  const _NoStretch();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
   ) => child;
 }

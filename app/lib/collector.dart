@@ -44,6 +44,10 @@ class _Collector {
   bool _probeWarm = true;
   StreamSubscription<({int up, int down})>? _traffic;
 
+  /// the probes lost in a row, and when Auto was last made to look again because of them
+  int _lostInRow = 0;
+  DateTime _rescuedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   // what the probes did since the last line of the diagnostic log
   int _probes = 0, _lost = 0, _sum = 0, _max = 0;
   DateTime _noted = DateTime.now();
@@ -236,7 +240,10 @@ class _Collector {
       _probes++;
       if (d == null) {
         _lost++;
+        _lostInRow++;
+        unawaited(_rescueIfSilent());
       } else {
+        _lostInRow = 0;
         _sum += d;
         if (d > _max) _max = d;
       }
@@ -248,5 +255,24 @@ class _Collector {
     } finally {
       _probing = false;
     }
+  }
+
+  /// The server in use stopped answering with the screen away (three probes in a row): Auto compares its servers now,
+  /// not at its next check minutes away, and leaves for one that answers (as the screen does). Not more often than once
+  /// a minute; a server chosen by hand is left as it is.
+  Future<void> _rescueIfSilent() async {
+    if (_lostInRow < 3) return;
+    final now = DateTime.now();
+    if (now.difference(_rescuedAt) < const Duration(minutes: 1)) return;
+    final c = _control;
+    if (c == null) return;
+    _rescuedAt = now;
+    try {
+      final raw = await c.call('GET', '/proxies/select');
+      final chosen = raw is Map ? '${raw['now'] ?? ''}' : '';
+      if (!chosen.startsWith('auto')) return;
+      _say('ping: silent $_lostInRow probes, $chosen compares now');
+      await c.testAll(auto: chosen);
+    } catch (_) {}
   }
 }

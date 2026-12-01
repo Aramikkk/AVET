@@ -62,10 +62,10 @@ class RuleSettings {
     this.slowMs = 400,
     this.slowMsLte = 500,
     this.pingTimeout = 10,
-    this.pingTimeoutLte = 120,
+    this.pingTimeoutLte = 10,
     this.dnsAuto = true,
-    this.aiWifi = const [],
-    this.aiLte = const [],
+    this.aiWifi = const ['SE', 'FI', 'DE'],
+    this.aiLte = const ['SE', 'FI', 'DE'],
     this.appMode = 0,
     this.apps = const [],
     this.europeOnly = false,
@@ -79,10 +79,12 @@ class RuleSettings {
     this.mtu = 0,
     this.dots = true,
     this.hidden = const ['BY', 'RU', 'EU', 'SO'],
-    this.hiddenLte = const ['RU', 'KZ'],
+    this.hiddenLte = const ['RU', 'KZ', 'BY'],
+    this.hiddenSpare = const ['RU', 'BY', 'KZ'],
     this.pinned = const [],
     this.boot = true,
-    this.accent = 0,
+    // (a new install: Atlas in blue; the other looks keep the author's own, Mosaic in mint over its mosaic sheet)
+    this.accent = 18,
     this.paperTone = 2,
     this.dns = 6,
     this.stack = 'mixed',
@@ -97,16 +99,17 @@ class RuleSettings {
     this.sleepWifi = true,
     this.sleepLte = true,
     this.sleepCount = 15,
-    this.sleepCountLte = 10,
+    this.sleepCountLte = 5,
     this.depth = 3,
     this.bg = 2,
     this.looks = const {
-      1: [1, 15, 5],
-      2: [0, 11, 2],
+      0: [3, 0, 2],
+      1: [3, 34, 5],
+      2: [3, 11, 2],
     },
     this.habit = 2,
     this.priorityWifi = 100,
-    this.priorityLte = 100,
+    this.priorityLte = 150,
     this.ipv6 = 0,
     this.mux = false,
     this.muxProtocol = 0,
@@ -118,9 +121,10 @@ class RuleSettings {
     this.homeServer = false,
     this.customApps = const [],
     this.userSites = const [],
-    this.siteGroupsLte = true,
+    this.siteGroupsLte = false,
     this.sitesSeen = false,
     this.fewPolls = false,
+    this.noMain = true,
     this.strategyLte = 3,
     this.pingOnOpen = true,
     this.homeSites = const [
@@ -146,7 +150,7 @@ class RuleSettings {
     this.fontScale = 1.0,
     this.textWeight = 1,
     this.textFont = 7,
-    this.style = 0,
+    this.style = 3,
     this.pingHttp = true,
     this.groupsOff = const [],
     this.restDirect = true,
@@ -231,6 +235,10 @@ class RuleSettings {
   /// the same for mobile data (LTE): countries whose whitelist servers are not used
   final List<String> hiddenLte;
 
+  /// mobile data's spare countries switched off: the ordinary servers of these countries are not taken when no
+  /// whitelist server answers ([hiddenLte] is for the whitelist ones of a country, this for its ordinary ones)
+  final List<String> hiddenSpare;
+
   /// the servers the user pinned (a long press in the list): Auto keeps them awake and tested whatever the others do
   final List<String> pinned;
 
@@ -295,7 +303,56 @@ class RuleSettings {
     0: [3, 0, 2],
     1: [3, 15, 2],
     2: [3, 11, 2],
+    3: [0, 18, 2],
   };
+
+  /// "The world without Russia and Belarus": those two switched off (or back on) in the lists of both networks.
+  RuleSettings withoutCis(bool on) {
+    const cis = ['RU', 'BY'];
+    List<String> set(List<String> list) => on
+        ? [
+            ...list,
+            for (final c in cis)
+              if (!list.contains(c)) c,
+          ]
+        : [
+            for (final c in list)
+              if (!cis.contains(c)) c,
+          ];
+    return copyWith(
+      cisOnly: on,
+      europeOnly: on ? false : null,
+      hidden: set(hidden),
+      hiddenLte: set(hiddenLte),
+      hiddenSpare: set(hiddenSpare),
+    );
+  }
+
+  /// A subscription's lists with Russia and Belarus [on] (switched off) or not, as [withoutCis] makes the general ones.
+  (List<String>, List<String>, List<String>) withoutCisOf(SubInfo sub) {
+    const cis = ['RU', 'BY'];
+    List<String> set(List<String> list) => cisOnly
+        ? [
+            ...list,
+            for (final c in cis)
+              if (!list.contains(c)) c,
+          ]
+        : [
+            for (final c in list)
+              if (!cis.contains(c)) c,
+          ];
+    return (
+      set(sub.offOr(this)),
+      set(sub.offLteOr(this)),
+      set(sub.offSpareOr(this)),
+    );
+  }
+
+  /// Whether Russia and Belarus are off on both networks (whitelist and spare servers alike).
+  bool get cisOff => const ['RU', 'BY'].every(
+    (c) =>
+        hidden.contains(c) && hiddenLte.contains(c) && hiddenSpare.contains(c),
+  );
 
   /// These settings with the look [to] in use: what the look in use has is put away, and the look [to] has what it had, or
   /// what it begins with.
@@ -375,6 +432,9 @@ class RuleSettings {
   /// fewer polls (the simple mode's second switch): the core, the ping, the connections and the multi-servers are
   /// asked half as often or less, the servers are checked twice as rarely
   final bool fewPolls;
+
+  /// no subscription is the main one: none is preferred over the others (the first is only the first in the list)
+  final bool noMain;
 
   /// the polls are rare: [fewPolls] or Superlight
   bool get rarePolls => fewPolls || superLight;
@@ -465,6 +525,7 @@ class RuleSettings {
     bool? dots,
     List<String>? hidden,
     List<String>? hiddenLte,
+    List<String>? hiddenSpare,
     List<String>? pinned,
     bool? boot,
     int? accent,
@@ -503,6 +564,7 @@ class RuleSettings {
     bool? siteGroupsLte,
     bool? sitesSeen,
     bool? fewPolls,
+    bool? noMain,
     int? strategyLte,
     bool? pingOnOpen,
     List<String>? homeSites,
@@ -559,6 +621,7 @@ class RuleSettings {
     dots: dots ?? this.dots,
     hidden: hidden ?? this.hidden,
     hiddenLte: hiddenLte ?? this.hiddenLte,
+    hiddenSpare: hiddenSpare ?? this.hiddenSpare,
     pinned: pinned ?? this.pinned,
     boot: boot ?? this.boot,
     accent: accent ?? this.accent,
@@ -596,6 +659,7 @@ class RuleSettings {
     userSites: userSites ?? this.userSites,
     siteGroupsLte: siteGroupsLte ?? this.siteGroupsLte,
     fewPolls: fewPolls ?? this.fewPolls,
+    noMain: noMain ?? this.noMain,
     sitesSeen:
         sitesSeen ??
         (this.sitesSeen ||
@@ -680,6 +744,8 @@ class RuleSettings {
     'dots': dots,
     'hidden': hidden,
     'hiddenLte': hiddenLte,
+    'hiddenSpare': hiddenSpare,
+    'regionV': 2,
     'pinned': pinned,
     'boot': boot,
     'accent': accent,
@@ -722,6 +788,7 @@ class RuleSettings {
     'sitesLte': siteGroupsLte,
     'sitesSeen': sitesSeen || siteGroups || siteGroupsLte,
     'fewPolls': fewPolls,
+    'noMain': noMain,
     'strategyLte': strategyLte,
     'pingOnOpen': pingOnOpen,
     'homeSites': homeSites,
@@ -784,8 +851,21 @@ class RuleSettings {
     subHours: r['subHours'] as int? ?? 0,
     mtu: r['mtu'] as int? ?? 0,
     dots: r['dots'] != false,
-    hidden: [for (final a in (r['hidden'] as List? ?? const [])) '$a'],
+    // (before 'regionV' 2 "without Russia and Belarus" took them out over the countries' switches, on Wi-Fi and on mobile
+    // data alike: on Wi-Fi it is the switches now, so they are switched off there as they were)
+    hidden: [
+      for (final a in (r['hidden'] as List? ?? const [])) '$a',
+      if (r['regionV'] != 2 && r['cisOnly'] != false)
+        for (final c in const ['RU', 'BY'])
+          if (!(r['hidden'] as List? ?? const []).contains(c)) c,
+    ],
     hiddenLte: [for (final a in (r['hiddenLte'] as List? ?? const [])) '$a'],
+    // (one list was for both kinds before: the spare ones begin as it was)
+    hiddenSpare: [
+      for (final a
+          in (r['hiddenSpare'] as List? ?? r['hiddenLte'] as List? ?? const []))
+        '$a',
+    ],
     pinned: [for (final a in (r['pinned'] as List? ?? const [])) '$a'],
     boot: r['boot'] == true,
     // the palette was changed twice ('accentV' 3 is the list now): a colour of an older list goes to the same or the
@@ -923,6 +1003,7 @@ class RuleSettings {
         ? r['sitesLte'] == true
         : r['sites'] == true,
     fewPolls: r['fewPolls'] == true,
+    noMain: r['noMain'] == true,
     sitesSeen:
         r['sitesSeen'] == true || r['sites'] == true || r['sitesLte'] == true,
     strategyLte: (r['strategyLte'] as int? ?? 1).clamp(0, 3),
@@ -997,7 +1078,26 @@ class SubInfo {
     this.hours = 0,
     this.web = '',
     this.support = '',
-  });
+    List<String>? bs,
+    this.spares,
+    this.off,
+    this.offLte,
+    this.offSpare,
+  }) : bs = bs ?? [];
+
+  /// its countries switched off: on Wi-Fi, mobile data's whitelist ones, mobile data's spare ones (null: as the
+  /// general lists were before the switches became each subscription's own)
+  List<String>? off;
+  List<String>? offLte;
+  List<String>? offSpare;
+
+  /// whether its ordinary servers are spare ones on mobile data (null: as it goes, off when it has whitelist servers
+  /// of its own, on when it has none)
+  bool? spares;
+
+  /// the countries (two letters) the user marked as whitelist ones in this subscription: their servers go to mobile
+  /// data as the whitelist ones, whatever the provider calls them
+  final List<String> bs;
 
   /// how often it is loaded again, in hours (0: as the general setting says)
   int hours;
@@ -1057,6 +1157,11 @@ class SubInfo {
     'hours': hours,
     'web': web,
     'support': support,
+    'bs': bs,
+    'spares': spares,
+    'off': off,
+    'offLte': offLte,
+    'offSpare': offSpare,
   };
 
   static SubInfo fromJson(Map<dynamic, dynamic> j) => SubInfo(
@@ -1074,13 +1179,72 @@ class SubInfo {
     hours: j['hours'] as int? ?? 0,
     web: '${j['web'] ?? ''}',
     support: '${j['support'] ?? ''}',
+    bs: [for (final c in (j['bs'] as List? ?? const [])) '$c'],
+    spares: j['spares'] as bool?,
+    off: (j['off'] as List?)?.map((c) => '$c').toList(),
+    offLte: (j['offLte'] as List?)?.map((c) => '$c').toList(),
+    offSpare: (j['offSpare'] as List?)?.map((c) => '$c').toList(),
   );
+
+  /// The same subscription at another address (the provider moved it): all the rest kept.
+  SubInfo movedTo(String other) => SubInfo(
+    other,
+    title: title,
+    expire: expire,
+    body: body,
+    at: at,
+    custom: custom,
+    enabled: enabled,
+    used: used,
+    total: total,
+    hours: hours,
+    web: web,
+    support: support,
+    bs: [...bs],
+    spares: spares,
+    off: off == null ? null : [...off!],
+    offLte: offLte == null ? null : [...offLte!],
+    offSpare: offSpare == null ? null : [...offSpare!],
+  );
+}
+
+/// A subscription's countries switched off, or the general lists where it has none of its own yet.
+extension SubCountries on SubInfo? {
+  List<String> offOr(RuleSettings r) => this?.off ?? r.hidden;
+  List<String> offLteOr(RuleSettings r) => this?.offLte ?? r.hiddenLte;
+  List<String> offSpareOr(RuleSettings r) => this?.offSpare ?? r.hiddenSpare;
 }
 
 const _keep = Object();
 
 /// Everything the screens show.
 class EngineState {
+  /// What the settings' pages show: the state less what moves every few seconds (the traffic, the pings, the open
+  /// connections, the services' delays). The servers' delays come as a list made anew at every poll, so they are told by
+  /// their values. A page that watches this is built again when something it shows changes, not at every poll: built
+  /// every two or three seconds, the heavier pages made the scroll stutter.
+  Object get settled => (
+    ready,
+    phase,
+    error,
+    network,
+    url,
+    servers,
+    rules,
+    selected,
+    autoNow,
+    subs,
+    providers,
+    updating,
+    subFlash,
+    exitIp,
+    homeCountry,
+    offline,
+    networkTags,
+    homeServers,
+    Object.hashAll([for (final e in states) Object.hash(e.tag, e.delay)]),
+  );
+
   const EngineState({
     this.ready = false,
     this.phase = Phase.off,
@@ -1112,6 +1276,7 @@ class EngineState {
     this.vpnBytes = 0,
     this.directBytes = 0,
     this.sitesMeasured = false,
+    this.networkTags = const {},
     this.homeServers = 0,
     this.homeCountry = '',
     this.siteServers = const {},
@@ -1162,6 +1327,10 @@ class EngineState {
   final Map<String, int?> sites;
   final bool sitesMeasured;
 
+  /// the servers each network's Auto was given at the last start ('wifi', 'mobile'): what the core chooses from there
+  /// (the countries switched off and the spare servers not let in are not among them)
+  final Map<String, Set<String>> networkTags;
+
   /// how many WireGuard servers of the user's own are saved (the Server mode needs one)
   final int homeServers;
 
@@ -1205,13 +1374,31 @@ class EngineState {
       ? 0
       : pings.where((p) => p == null).length * 100 / pings.length;
 
-  /// the servers of the network the phone is on (all of them when it has none of its own)
+  /// the servers of the network the phone is on (all of them when it has none of its own); on mobile data the
+  /// whitelist ones and, after them, the ordinary ones as the spare ones
   List<ServerState> get shown {
     final mobile = network == 'mobile';
+    // on mobile data the whitelist servers only, when there are some: the ordinary ones are only its spares (Auto still
+    // has them), not what the screen lists (they showed in the list and the deck among the whitelist ones)
+    List<ServerState> mobileOnly(List<ServerState> list) {
+      if (!mobile) return list;
+      final whitelist = list
+          .where((s) => Networks.isMobileOnly(s.tag))
+          .toList();
+      return whitelist.isEmpty ? list : whitelist;
+    }
+
+    // the servers the network's Auto was given, when known: only those are the network's own
+    final given = networkTags[mobile ? 'mobile' : 'wifi'];
+    if (given != null && given.isNotEmpty) {
+      final ownGiven = states.where((s) => given.contains(s.tag)).toList();
+      if (ownGiven.isNotEmpty) return mobileOnly(ownGiven);
+    }
     final own = states
         .where((s) => Networks.isMobileOnly(s.tag) == mobile)
         .toList();
-    return own.isEmpty ? states : own;
+    if (own.isEmpty) return states;
+    return own;
   }
 
   /// the ping that counts as slow (red) on the network the phone is on
@@ -1248,6 +1435,7 @@ class EngineState {
     Object? subExpire = _keep,
     Map<String, int?>? sites,
     bool? sitesMeasured,
+    Map<String, Set<String>>? networkTags,
     int? homeServers,
     String? homeCountry,
     Map<String, String>? siteServers,
@@ -1284,6 +1472,7 @@ class EngineState {
     subTitle: identical(subTitle, _keep) ? this.subTitle : subTitle as String?,
     sites: sites ?? this.sites,
     sitesMeasured: sitesMeasured ?? this.sitesMeasured,
+    networkTags: networkTags ?? this.networkTags,
     homeServers: homeServers ?? this.homeServers,
     homeCountry: homeCountry ?? this.homeCountry,
     siteServers: siteServers ?? this.siteServers,
@@ -1345,7 +1534,8 @@ class Engine extends Notifier<EngineState> {
   bool _answered = false;
 
   /// the answers kept: the history the graph shows
-  static const keptPings = 24;
+  // (as many as the pixels of Atlas's ping chart: kept 24, its upper row never filled past four)
+  static const keptPings = 40;
 
   File get _urlFile => File('$_dir/subscription_url.txt');
   File get _bodyFile => File('$_dir/subscription.txt');
@@ -1409,10 +1599,11 @@ class Engine extends Notifier<EngineState> {
     final running = st?['running'] == true;
     state = state.copyWith(ready: true, rules: rules, subs: subs);
     unawaited(syncIcon());
-    unawaited(_loadHomeCountry());
+    unawaited(_loadHomeCountry().then((_) => _locate()));
     _apply(subs);
     state = state.copyWith(phase: running ? Phase.on : Phase.off);
     if (running) {
+      _speedSoon();
       // the service is already up (started at the phone's boot, or again by the system): taken over with the key of
       // its core, so the screen reads the core as after a start made here
       final secret = _runningSecret();
@@ -1653,9 +1844,17 @@ class Engine extends Notifier<EngineState> {
         // a notice of the provider in the shape of a server (the device limit, "download the app") is not a server
         if (SubscriptionFetch.isDecoyServer(server)) continue;
         var tag = '${server['tag']}';
+        // a country the user marked as a whitelist one in this subscription
+        final code = _countryOf(tag);
+        if (code != null &&
+            sub.bs.contains(code) &&
+            !Networks.isMobileOnly(tag)) {
+          tag = '$tag${Links.whitelistMark}';
+        }
+        final base = tag;
         var n = 2;
         while (!used.add(tag)) {
-          tag = '${server['tag']} ($n)';
+          tag = '$base ($n)';
           n++;
         }
         servers.add({...server, 'tag': tag});
@@ -1687,6 +1886,122 @@ class Engine extends Notifier<EngineState> {
     _saveSubs();
   }
 
+  /// Marks (or unmarks) a country of a subscription as a whitelist one: its servers go to mobile data first.
+  void markSubscriptionCountry(String url, String code, bool whitelist) {
+    final subs = [...state.subs];
+    final i = subs.indexWhere((x) => x.url == url);
+    if (i < 0) return;
+    subs[i].bs.remove(code);
+    if (whitelist) subs[i].bs.add(code);
+    _apply(subs);
+    _saveSubs();
+    if (state.on) unawaited(restart());
+  }
+
+  /// Moves a subscription to another address (the provider's new domain) and loads it from there. False: the address
+  /// is no address, or another subscription has it already.
+  Future<bool> changeSubscriptionUrl(String url, String other) async {
+    other = other.trim();
+    if (other == url) return true;
+    if (!SubscriptionFetch.isAddress(other) ||
+        state.subs.any((x) => x.url == other)) {
+      return false;
+    }
+    final subs = [...state.subs];
+    final i = subs.indexWhere((x) => x.url == url);
+    if (i < 0) return false;
+    subs[i] = subs[i].movedTo(other);
+    _apply(subs);
+    _saveSubs();
+    await updateSubscription(other);
+    return true;
+  }
+
+  /// Whether the ordinary servers of the subscription named [name] are spare ones on mobile data: its own switch, else
+  /// on when it has no whitelist servers of its own.
+  bool sparesOf(String? name) {
+    final sub = state.subs.where((x) => x.name == name).firstOrNull;
+    if (sub == null) return true;
+    return sub.spares ?? !hasWhitelist(name);
+  }
+
+  /// Whether the subscription named [name] has whitelist servers.
+  bool hasWhitelist(String? name) => state.providers.entries.any(
+    (e) => e.value == name && Networks.isMobileOnly(e.key),
+  );
+
+  /// Switches a country of a subscription on or off: on Wi-Fi, among mobile data's whitelist servers, or (spare)
+  /// among its spare ones.
+  void setSubscriptionCountry(
+    String url,
+    String code,
+    bool on, {
+    required bool mobile,
+    bool spare = false,
+  }) {
+    final subs = [...state.subs];
+    final i = subs.indexWhere((x) => x.url == url);
+    if (i < 0) return;
+    final sub = subs[i];
+    final r = state.rules;
+    final list = [
+      ...!mobile
+          ? sub.offOr(r)
+          : spare
+          ? sub.offSpareOr(r)
+          : sub.offLteOr(r),
+    ]..remove(code);
+    if (!on) list.add(code);
+    if (!mobile) {
+      sub.off = list;
+    } else if (spare) {
+      sub.offSpare = list;
+    } else {
+      sub.offLte = list;
+    }
+    _apply(subs);
+    _saveSubs();
+  }
+
+  /// "The world without Russia and Belarus": those two off (or back on) everywhere, in every subscription.
+  void setWithoutCis(bool on) {
+    final r = state.rules.withoutCis(on);
+    final subs = [...state.subs];
+    for (final sub in subs) {
+      final o = r.withoutCisOf(sub);
+      sub
+        ..off = o.$1
+        ..offLte = o.$2
+        ..offSpare = o.$3;
+    }
+    setRules(r);
+    _apply(subs);
+    _saveSubs();
+  }
+
+  /// Whether Russia and Belarus are off everywhere.
+  bool get cisOff =>
+      state.rules.cisOff &&
+      state.subs.every(
+        (x) => const ['RU', 'BY'].every(
+          (c) =>
+              x.offOr(state.rules).contains(c) &&
+              x.offLteOr(state.rules).contains(c) &&
+              x.offSpareOr(state.rules).contains(c),
+        ),
+      );
+
+  /// Turns a subscription's spare servers (its ordinary ones, on mobile data) on or off.
+  void setSubscriptionSpares(String url, bool on) {
+    final subs = [...state.subs];
+    final i = subs.indexWhere((x) => x.url == url);
+    if (i < 0) return;
+    subs[i].spares = on;
+    _apply(subs);
+    _saveSubs();
+    if (state.on) unawaited(restart());
+  }
+
   /// Switches a subscription on or off: its servers join or leave the list.
   void enableSubscription(String url, bool on) {
     final subs = [...state.subs];
@@ -1701,11 +2016,16 @@ class Engine extends Notifier<EngineState> {
   void pinSubscription(String url) {
     final subs = [...state.subs];
     final i = subs.indexWhere((x) => x.url == url);
-    if (i <= 0) return;
+    if (i < 0) return;
+    if (state.rules.noMain) setRules(state.rules.copyWith(noMain: false));
+    if (i == 0) return;
     subs.insert(0, subs.removeAt(i));
     _apply(subs);
     _saveSubs();
   }
+
+  /// No subscription the main one: none preferred over the others.
+  void unpinSubscriptions() => setRules(state.rules.copyWith(noMain: true));
 
   /// What the last download of a subscription tried and got, into the log (Logs): to see why a provider answers with
   /// decoys. No address and no keys are in it.
@@ -2026,19 +2346,25 @@ class Engine extends Notifier<EngineState> {
     List<Map<String, Object?>> servers,
     RuleSettings rules, {
     bool mobile = false,
+    SubInfo? Function(String tag)? subOf,
   }) {
-    final off = mobile ? rules.hiddenLte : rules.hidden;
-    if (!rules.europeOnly && !rules.cisOnly && off.isEmpty) return servers;
+    // (the countries' own switches decide, for each network and each subscription on its own: a country off in one
+    // subscription is not off in another)
     bool stays(Map<String, Object?> s) {
       final tag = '${s['tag']}';
+      final sub = subOf?.call(tag);
+      final off = mobile ? sub.offLteOr(rules) : sub.offOr(rules);
+      final spareOff = mobile ? sub.offSpareOr(rules) : off;
       final whitelist = Networks.isMobileOnly(tag);
       final code = _countryOf(tag);
       // the whitelist servers are for mobile data: Wi-Fi's list does not count them, LTE's list does
       if (whitelist && !mobile) return true;
-      if (code != null && off.contains(code)) return false;
+      // mobile data: a country's whitelist servers and its ordinary ones (the spare ones) are switched apart
+      if (code != null && (whitelist ? off : spareOff).contains(code)) {
+        return false;
+      }
       if (whitelist) return true;
-      if (!rules.europeOnly && !rules.cisOnly) return true;
-      if (rules.cisOnly) return code != 'RU' && code != 'BY';
+      if (!rules.europeOnly) return true;
       return code != null && _europe.contains(code);
     }
 
@@ -2445,21 +2771,49 @@ class Engine extends Notifier<EngineState> {
     }
     // the main subscription's servers (the first of those in use), preferred in the choices when there are several
     final used = state.subs.where((x) => x.enabled).toList();
-    final mainTags = used.length > 1
+    final mainTags = used.length > 1 && !rules.noMain
         ? [
             for (final e in state.providers.entries)
               if (e.value == used.first.name) e.key,
           ]
         : const <String>[];
     // one config for both networks: the service points the choice at the network's own group when it changes
-    final chosenWifi = _regionFiltered(state.servers, rules);
-    final chosenLte = _regionFiltered(state.servers, rules, mobile: true);
+    SubInfo? subOf(String tag) =>
+        state.subs.where((x) => x.name == state.providers[tag]).firstOrNull;
+    final chosenWifi = _regionFiltered(state.servers, rules, subOf: subOf);
+    final chosenLte = _regionFiltered(
+      state.servers,
+      rules,
+      mobile: true,
+      subOf: subOf,
+    );
     final wifi = rules.byNetwork
         ? Networks.serversFor(chosenWifi, NetworkKind.wifi)
         : chosenWifi;
+    // (mobile data: the whitelist servers, and the ordinary ones after them as the spare ones, taken when no whitelist
+    // server answers)
     final mobile = rules.byNetwork
-        ? Networks.serversFor(chosenLte, NetworkKind.mobile)
+        ? Networks.mobileWithSpares(
+            chosenLte,
+            spare: (tag) => sparesOf(state.providers[tag]),
+          )
         : chosenLte;
+    final whitelistTags = [
+      for (final s in mobile)
+        if (Networks.isMobileOnly(s['tag']! as String)) s['tag']! as String,
+    ];
+    final spares =
+        rules.byNetwork &&
+        whitelistTags.isNotEmpty &&
+        whitelistTags.length < mobile.length;
+    final lteTags = spares ? whitelistTags : null;
+    state = state.copyWith(
+      networkTags: {
+        'wifi': {for (final s in wifi) s['tag']! as String},
+        'mobile': {for (final s in mobile) s['tag']! as String},
+      },
+    );
+    final lteMargin = spares ? Networks.spareMargin : rules.priorityLte;
     // the block lists: the app's own copies (fetched now if missing or a day old), so the core starts without them
     final localLists = await RuleLists.ensure(
       _dir!,
@@ -2492,7 +2846,8 @@ class Engine extends Notifier<EngineState> {
           ),
           priority: mainTags,
           priorityWifi: rules.priorityWifi,
-          priorityMobile: rules.priorityLte,
+          priorityMobile: lteMargin,
+          priorityMobileTags: lteTags,
         ),
         rules.options,
         wifi: [for (final s in wifi) s['tag']! as String],
@@ -2500,7 +2855,8 @@ class Engine extends Notifier<EngineState> {
         localLists: localLists,
         priority: mainTags,
         priorityWifi: rules.priorityWifi,
-        priorityMobile: rules.priorityLte,
+        priorityMobile: lteMargin,
+        priorityMobileTags: lteTags,
       ),
       list: rules.routingList && !rules.global,
       blockedOnly: rules.blockedOnly && !rules.global,
@@ -2515,6 +2871,12 @@ class Engine extends Notifier<EngineState> {
         'domain': const ['api.country.is', 'ipinfo.io', 'ipwho.is'],
         'action': 'route',
         'outbound': ConfigBuilder.selectTag,
+      });
+      // the geo services asked where the phone itself is: always direct (they must see the phone's own address)
+      list.insert(at < 0 ? list.length : at, {
+        'domain': Engine.placeServices,
+        'action': 'route',
+        'outbound': ConfigBuilder.directTag,
       });
       route['rules'] = list;
     }
@@ -2686,6 +3048,7 @@ class Engine extends Notifier<EngineState> {
     }
     _answered = false;
     flows.reset();
+    serverChanges.value = 0;
     state = state.copyWith(
       phase: Phase.on,
       since: DateTime.now(),
@@ -2695,6 +3058,9 @@ class Engine extends Notifier<EngineState> {
     _saveSession();
     unawaited(testAll());
     unawaited(_retryFailedSubscriptions());
+    // (the phone's place, if it did not come at the launch: the new core sends the geo services direct)
+    unawaited(Future<void>.delayed(const Duration(seconds: 3), _locate));
+    _speedSoon();
   }
 
   /// The subscriptions that did not load without the VPN, loaded again through the tunnel just after it comes up.
@@ -2805,11 +3171,17 @@ class Engine extends Notifier<EngineState> {
 
   /// In front again: the collector saves and stops, the screen reads what it gathered and goes on from there.
   Future<void> _comeBack() async {
-    try {
-      await _vpn.invokeMethod<void>('uiForeground', {'on': true});
-    } catch (_) {}
     if (_foreground) return;
     _foreground = true;
+    // the live look starts at once: it waited for the service's answer (the collector saving and stopping), and when
+    // that answer was late or did not come the screen stood still until the app was opened anew
+    if (state.on) _startLive();
+    try {
+      await _vpn
+          .invokeMethod<void>('uiForeground', {'on': true})
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    if (!_foreground) return;
     if (state.on) {
       final secret = _sessionSecret;
       if (secret != null) {
@@ -2820,11 +3192,11 @@ class Engine extends Notifier<EngineState> {
         }
         _resolveApps();
       }
-      _startLive();
     }
   }
 
   void _startLive() {
+    _watchLive();
     _stopLive();
     if (!_foreground) {
       _poll = Timer.periodic(
@@ -2861,6 +3233,8 @@ class Engine extends Notifier<EngineState> {
     final c = _control;
     if (c != null) {
       _traffic = c.traffic().listen((t) {
+        // (a speed test is the app's own traffic: neither in the history nor on the screen)
+        if (speed.value.running) return;
         if (!state.rules.superLight) {
           history?.traffic.add(t.up, t.down);
           history?.save();
@@ -2872,6 +3246,38 @@ class Engine extends Notifier<EngineState> {
     unawaited(_refresh().then((_) => _probeOnce()));
     unawaited(_connections());
     Timer(const Duration(seconds: 4), () => unawaited(checkIp()));
+  }
+
+  /// when the core last answered the live look (the state or the connections), and the last failure of it
+  DateTime _liveAt = DateTime.now();
+  String? _liveErr;
+  Timer? _liveWatch;
+
+  /// Watches the live look while the screen is in front: when the core has not answered it for a while with the VPN
+  /// on, it is told in the log (which timers run, the last failure) and started again, with the core's key read anew
+  /// (the screen stood still after the app came back, until it was opened anew).
+  void _watchLive() {
+    _liveWatch ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!_foreground || !state.on) {
+        _liveAt = DateTime.now();
+        return;
+      }
+      final quiet = DateTime.now().difference(_liveAt);
+      if (quiet < const Duration(seconds: 12)) return;
+      diag(
+        'live: nothing for ${quiet.inSeconds}s (poll=${_poll != null} probe=${_probe != null} conn=${_conn != null} '
+        'probing=$_probing control=${_control != null}; last: ${_liveErr ?? '-'}): started again',
+      );
+      final secret = _runningSecret();
+      if (secret != null && secret != _control?.secret) {
+        _control = Control(secret);
+        _sessionSecret = secret;
+        diag('live: the core has another key now: taken anew');
+      }
+      _probing = false;
+      _liveAt = DateTime.now();
+      _startLive();
+    });
   }
 
   void _stopLive() {
@@ -2912,7 +3318,11 @@ class Engine extends Notifier<EngineState> {
         unawaited(checkIp());
       }
       final before = state.current;
-      if (network != state.network) unawaited(_loadHomeCountry());
+      if (network != state.network) {
+        unawaited(_loadHomeCountry());
+        // another kind of network: its speed (once the servers have moved to it)
+        if (state.network.isNotEmpty) _speedSoon();
+      }
       state = state.copyWith(
         network: network,
         selected: s.selected,
@@ -2928,6 +3338,11 @@ class Engine extends Notifier<EngineState> {
       );
       // another server now (chosen by hand, or Auto moved): where the traffic leaves from has changed too
       if (before != null && state.current != null && before != state.current) {
+        // another country: its speed, once the server has settled (a minute)
+        if (countryOfTag(before) != countryOfTag(state.current!)) {
+          _speedLater(const Duration(minutes: 1));
+        }
+        serverChanges.value++;
         state = state.copyWith(exitIp: '');
         _ipTimer?.cancel();
         _ipTimer = Timer(
@@ -2935,7 +3350,10 @@ class Engine extends Notifier<EngineState> {
           () => unawaited(checkIp()),
         );
       }
-    } catch (_) {}
+      _liveAt = DateTime.now();
+    } catch (e) {
+      _liveErr = 'refresh: $e';
+    }
   }
 
   /// The services of the home screen.
@@ -2984,7 +3402,7 @@ class Engine extends Notifier<EngineState> {
 
   Future<void> measureSites() async {
     final c = _control;
-    if (c == null || _measuring || !state.on) return;
+    if (c == null || _measuring || !state.on || speed.value.running) return;
     _measuring = true;
     try {
       final out = <String, int?>{};
@@ -3155,7 +3573,7 @@ class Engine extends Notifier<EngineState> {
   Future<void> _probeOnce() async {
     final c = _control;
     final tag = state.current;
-    if (c == null || tag == null || _probing) return;
+    if (c == null || tag == null || _probing || speed.value.running) return;
     _probing = true;
     try {
       // a probe that got no answer is asked once more before it counts as lost (one dropped packet is not a loss)
@@ -3181,7 +3599,10 @@ class Engine extends Notifier<EngineState> {
       var d = await _httpDelay(target);
       d ??= await _httpDelay(target);
       if (d != null) _answered = true;
+      _rescueIfSilent(d);
       if (!_answered) return;
+      // (a probe that began before a speed test and ended in it is not counted)
+      if (speed.value.running) return;
       history?.ping.add(d);
       unawaited(_sendNotice(d));
       final list = [...state.pings, d];
@@ -3190,9 +3611,32 @@ class Engine extends Notifier<EngineState> {
             ? list.sublist(list.length - keptPings)
             : list,
       );
+      _speedIfWorse();
     } finally {
       _probing = false;
     }
+  }
+
+  /// the probes lost in a row, and when Auto was last made to look again because of them
+  int _lostInRow = 0;
+  DateTime _rescuedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The server in use stopped answering (three probes in a row, some ten seconds): Auto compares its servers now, not
+  /// at its next check (minutes away on mobile data), and leaves for one that answers. Not more often than every half
+  /// minute; a server chosen by hand is left as it is.
+  void _rescueIfSilent(int? delay) {
+    if (delay != null) {
+      _lostInRow = 0;
+      return;
+    }
+    _lostInRow++;
+    final auto = state.selected?.startsWith('auto') ?? false;
+    if (_lostInRow < 3 || !auto || !state.on || state.offline) return;
+    final now = DateTime.now();
+    if (now.difference(_rescuedAt) < const Duration(seconds: 30)) return;
+    _rescuedAt = now;
+    diag('ping: ${state.current} silent $_lostInRow probes, Auto compares now');
+    unawaited(testAll());
   }
 
   Future<void> _connections() async {
@@ -3219,7 +3663,10 @@ class Engine extends Notifier<EngineState> {
         totalDown: (m['downloadTotal'] as num?)?.toInt() ?? state.totalDown,
         rev: state.rev + 1,
       );
-    } catch (_) {}
+      _liveAt = DateTime.now();
+    } catch (e) {
+      _liveErr = 'connections: $e';
+    }
   }
 
   /// Measures every server of the network's Auto now.
@@ -3232,6 +3679,388 @@ class Engine extends Notifier<EngineState> {
 
   /// Set while the best server is being looked for (the bolt charges).
   static final bestRunning = ValueNotifier<bool>(false);
+
+  /// the server the bolt chose (the card says "Быстрый" while it is the one chosen); any other choice clears it
+  static final bolted = ValueNotifier<String?>(null);
+
+  /// Where the phone is (its city), asked once a launch of a geo service by the phone's own address (the request goes
+  /// direct, past the VPN): the point "Вы" on Atlas's map. Only the point and the city's name are kept, in memory.
+  static final place = ValueNotifier<({double lat, double lon, String city})?>(
+    null,
+  );
+
+  /// the geo services asked for the phone's place: always direct, in the config too
+  static const placeServices = ['ipapi.co', 'get.geojs.io'];
+
+  bool _placeBusy = false;
+
+  /// The place from the phone itself; true when found. Asks for the coarse location once (the first time).
+  Future<bool> _locateByPhone() async {
+    try {
+      var j = await _vpn.invokeMapMethod<String, Object?>('place');
+      final asked = File('$_dir/place_asked');
+      if (j == null && !asked.existsSync()) {
+        asked.writeAsStringSync('1');
+        final asking = await _vpn.invokeMethod<bool>('askPlace') ?? false;
+        // (the answer comes when the window is closed: asked again a little later)
+        for (var i = 0; asking && i < 10 && j == null; i++) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          j = await _vpn.invokeMapMethod<String, Object?>('place');
+        }
+      }
+      if (j == null) return false;
+      final lat = (j['lat'] as num?)?.toDouble();
+      final lon = (j['lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) return false;
+      var city = '${j['city'] ?? ''}';
+      final file = File('$_dir/place.json');
+      if (city.isNotEmpty) {
+        // the city kept with its point: the system's lookup of a city by the point needs its own service, which a
+        // network with a whitelist does not reach (the phone's point came, its city did not, and the map said "Россия")
+        try {
+          file.writeAsStringSync(
+            jsonEncode({
+              'lat': lat,
+              'lon': lon,
+              'city': city,
+              'c': state.homeCountry.toUpperCase(),
+              'day': _today(),
+            }),
+          );
+        } catch (_) {}
+      } else {
+        // no city for the point: the one kept, when the phone is still near it (60 km)
+        try {
+          final k = jsonDecode(file.readAsStringSync()) as Map;
+          final klat = (k['lat'] as num?)?.toDouble();
+          final klon = (k['lon'] as num?)?.toDouble();
+          final kcity = '${k['city'] ?? ''}';
+          if (klat != null && klon != null && kcity.isNotEmpty) {
+            final dy = (lat - klat) * 111.0;
+            final dx = (lon - klon) * 111.0 * cos(lat * pi / 180);
+            if (sqrt(dx * dx + dy * dy) < 60) city = kcity;
+          }
+        } catch (_) {}
+      }
+      place.value = (lat: lat, lon: lon, city: city);
+      // (without a city it is looked for again later, when the lookup may reach its service)
+      _placeFresh = city.isNotEmpty;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Timer? _speedTimer;
+
+  /// when the speed was last measured, and the usual ping since (a much worse ping measures it again)
+  DateTime _speedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double? _speedBase;
+
+  /// The speed is measured again when the line got much worse: the ping of the last half minute twice the usual and a
+  /// hundred ms more, or a fifth of the probes lost; not more often than every ten minutes.
+  void _speedIfWorse() {
+    if (!state.on || state.rules.superLight || speed.value.running) return;
+    final last = state.pings.length > 10
+        ? state.pings.sublist(state.pings.length - 10)
+        : state.pings;
+    if (last.length < 10) return;
+    final answered = last.whereType<int>().toList();
+    final lost = last.length - answered.length;
+    if (answered.isEmpty) return;
+    final avg = answered.reduce((a, b) => a + b) / answered.length;
+    final base = _speedBase;
+    if (base == null) {
+      _speedBase = avg;
+      return;
+    }
+    final worse = (avg > base * 2 && avg - base > 100) || lost >= 2;
+    if (!worse) {
+      // (the usual follows a better line slowly, a worse one not at all)
+      if (avg < base) _speedBase = base * .9 + avg * .1;
+      return;
+    }
+    if (DateTime.now().difference(_speedAt) < const Duration(minutes: 10)) {
+      return;
+    }
+    diag(
+      'speed: the line got worse (${avg.round()} ms, usual ${base.round()}), measured again',
+    );
+    unawaited(measureSpeed());
+  }
+
+  static String _today() {
+    final d = DateTime.now();
+    return '${d.year}-${d.month}-${d.day}';
+  }
+
+  /// measures the speed a few seconds after the VPN came up (the tunnel settled first)
+  // (twenty seconds: by then the start's own work, the servers' tests, the services, the address, is done and the line
+  // is the user's alone)
+  void _speedSoon() => _speedLater(const Duration(seconds: 20));
+
+  /// One measurement waiting at a time: a later reason (Auto moved to another country just after the start, the network
+  /// changed again) puts the waiting one off instead of adding a second, so a start does not measure twice in a row.
+  void _speedLater(Duration after) {
+    _speedTimer?.cancel();
+    _speedTimer = Timer(after, () {
+      if (state.on && !state.rules.superLight) unawaited(measureSpeed());
+    });
+  }
+
+  /// whether the place was found in this launch (one kept from before is shown, but asked again once)
+  bool _placeFresh = false;
+
+  /// Asks for the phone's place once (again after a start of the VPN if it did not come): an answer from another
+  /// country than the phone's (asked through the tunnel of a core started before the direct rule) is not taken.
+  /// Where the entry of each whitelist server is (its bridge in Russia), by the server's tag: asked once of a geo
+  /// service by the entry's address (the provider's, not the user's), kept for the launch.
+  static final bridges =
+      ValueNotifier<Map<String, ({double lat, double lon, String city})>>({});
+  final _bridgeAsked = <String>{};
+
+  /// Asks where [tag]'s entry is, once; the answer comes into [bridges].
+  Future<void> locateBridge(String tag) async {
+    if (!_bridgeAsked.add(tag)) return;
+    final host = state.servers
+        .where((x) => '${x['tag']}' == tag)
+        .map((x) => '${x['server'] ?? ''}')
+        .firstOrNull;
+    if (host == null || host.isEmpty) return;
+    try {
+      var ip = host;
+      if (InternetAddress.tryParse(host) == null) {
+        final found = await InternetAddress.lookup(
+          host,
+        ).timeout(const Duration(seconds: 6));
+        if (found.isEmpty) return;
+        ip = found.first.address;
+      }
+      for (final url in [
+        'https://ipapi.co/$ip/json/',
+        'https://get.geojs.io/v1/ip/geo/$ip.json',
+      ]) {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 5);
+        try {
+          final req = await client
+              .getUrl(Uri.parse(url))
+              .timeout(const Duration(seconds: 6));
+          req.headers.set('User-Agent', 'avet');
+          final res = await req.close().timeout(const Duration(seconds: 6));
+          final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+          final lat = double.tryParse('${j['latitude']}');
+          final lon = double.tryParse('${j['longitude']}');
+          if (lat == null || lon == null) continue;
+          bridges.value = {
+            ...bridges.value,
+            tag: (lat: lat, lon: lon, city: '${j['city'] ?? ''}'),
+          };
+          return;
+        } catch (_) {
+        } finally {
+          client.close(force: true);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _locate() async {
+    if (_placeFresh || _placeBusy) return;
+    // the phone's own place first (coarse, by the network and the satellites): the address told a city of the
+    // operator's region, not the phone's. The permission is asked once; without it the address is the way
+    if (await _locateByPhone()) return;
+    _placeBusy = true;
+    // the last place found, shown at once (and kept when the services cannot be reached, as on a network with a
+    // whitelist): only the city's point and name are written, never the address
+    final file = File('$_dir/place.json');
+    try {
+      if (file.existsSync()) {
+        final j = jsonDecode(file.readAsStringSync()) as Map;
+        final lat = (j['lat'] as num?)?.toDouble();
+        final lon = (j['lon'] as num?)?.toDouble();
+        final home = state.homeCountry.toUpperCase();
+        if (lat != null &&
+            lon != null &&
+            (home.isEmpty || '${j['c'] ?? ''}' == home)) {
+          place.value = (lat: lat, lon: lon, city: '${j['city'] ?? ''}');
+          // a city found today stays for the day: a mobile operator's addresses are given out over a whole region,
+          // and the city the services tell jumped (Казань, Самара) with every new address
+          if ('${j['day'] ?? ''}' == _today()) {
+            _placeFresh = true;
+            _placeBusy = false;
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+    try {
+      for (final url in const [
+        'https://ipapi.co/json/',
+        'https://get.geojs.io/v1/ip/geo.json',
+      ]) {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 5);
+        try {
+          final req = await client
+              .getUrl(Uri.parse(url))
+              .timeout(const Duration(seconds: 6));
+          req.headers.set('User-Agent', 'avet');
+          final res = await req.close().timeout(const Duration(seconds: 6));
+          final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+          final lat = double.tryParse('${j['latitude']}');
+          final lon = double.tryParse('${j['longitude']}');
+          final country = '${j['country_code'] ?? j['country'] ?? ''}'
+              .toUpperCase();
+          if (lat == null || lon == null) continue;
+          final home = state.homeCountry.toUpperCase();
+          if (home.isNotEmpty && country.isNotEmpty && country != home)
+            continue;
+          place.value = (lat: lat, lon: lon, city: '${j['city'] ?? ''}');
+          _placeFresh = true;
+          try {
+            file.writeAsStringSync(
+              jsonEncode({
+                'lat': lat,
+                'lon': lon,
+                'city': '${j['city'] ?? ''}',
+                'c': country,
+                'day': _today(),
+              }),
+            );
+          } catch (_) {}
+          return;
+        } catch (_) {
+          // the next one
+        } finally {
+          client.close(force: true);
+        }
+      }
+    } finally {
+      _placeBusy = false;
+    }
+  }
+
+  /// How many times the server in use changed in this session (Auto moved, or one chosen by hand).
+  static final serverChanges = ValueNotifier<int>(0);
+
+  /// The last speed test through the VPN: download and upload in Mbit/s, when, and whether one runs now.
+  static final speed =
+      ValueNotifier<
+        ({double? down, double? up, double? direct, DateTime? at, bool running})
+      >((down: null, up: null, direct: null, at: null, running: false));
+
+  /// Measures the speed through the tunnel: a download and an upload to Cloudflare's speed test, six seconds at most
+  /// each (some 15 and 5 MB); nothing of the user is sent.
+  Future<void> measureSpeed() async {
+    if (speed.value.running || !state.on) return;
+    final before = speed.value;
+    speed.value = (
+      down: before.down,
+      up: before.up,
+      direct: before.direct,
+      at: before.at,
+      running: true,
+    );
+    // (the ping and the services are not measured meanwhile: they would share the line with the test)
+    double? direct;
+    double? down;
+    double? up;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8)
+      ..findProxy = ((_) => 'DIRECT');
+    try {
+      // download: four seconds of 25 MB, counted as the direct one is (from the answer on, the first half second
+      // left out: the connection speeding up)
+      try {
+        final req = await client.getUrl(
+          Uri.parse('https://speed.cloudflare.com/__down?bytes=25000000'),
+        );
+        final res = await req.close().timeout(const Duration(seconds: 8));
+        final watch = Stopwatch()..start();
+        var bytes = 0;
+        var fromBytes = -1;
+        var fromUs = 0;
+        final sub = res.listen((chunk) {
+          bytes += chunk.length;
+          if (fromBytes < 0 && watch.elapsedMilliseconds > 500) {
+            fromBytes = bytes;
+            fromUs = watch.elapsedMicroseconds;
+          }
+        });
+        await Future.any([
+          sub.asFuture<void>(),
+          Future<void>.delayed(const Duration(seconds: 4)),
+        ]);
+        final s = (watch.elapsedMicroseconds - fromUs) / 1e6;
+        await sub.cancel();
+        final got = bytes - (fromBytes < 0 ? 0 : fromBytes);
+        if (got > 100000 && s > 0) down = got * 8 / s / 1e6;
+        if (down == null)
+          diag('speed: download ${res.statusCode}, $bytes bytes');
+      } catch (e) {
+        diag('speed: download failed ${e.runtimeType}');
+      }
+      // upload: the time until the server has the whole body and answers. (The phone takes megabytes into its send
+      // buffer at once, so a fixed 5 MB did not reach the server in time on a slow LTE upload and failed every time.)
+      // A quarter megabyte first tells the line's rough speed, then a body of about three seconds of it is timed.
+      try {
+        Future<double> post(int size) async {
+          final watch = Stopwatch()..start();
+          final req = await client.postUrl(
+            Uri.parse('https://speed.cloudflare.com/__up'),
+          );
+          req.headers.contentType = ContentType('application', 'octet-stream');
+          req.contentLength = size;
+          req.add(List<int>.filled(size, 0x61));
+          final res = await req.close().timeout(const Duration(seconds: 12));
+          await res.drain<void>();
+          return watch.elapsedMicroseconds / 1e6;
+        }
+
+        const probe = 256 * 1024;
+        final first = await post(probe);
+        final rough = probe / first; // bytes a second
+        // (the first one also opens the connection, so it reads slow: the second, on the same connection, is what counts,
+        // unless the line is so slow that the first one already took four seconds)
+        if (first > 4) {
+          up = probe * 8 / first / 1e6;
+        } else {
+          final size = (rough * 8)
+              .clamp(probe * 1.0, 12.0 * 1024 * 1024)
+              .round();
+          final s = await post(size);
+          if (s > 0) up = size * 8 / s / 1e6;
+          diag(
+            'speed: upload ${(first * 1000).round()} ms for 256 KB, then ${(s * 1000).round()} ms for ${(size / 1024).round()} KB',
+          );
+        }
+      } catch (e) {
+        diag('speed: upload failed ${e.runtimeType}');
+      }
+    } finally {
+      client.close(force: true);
+      // the same download past the VPN, by the phone's own network (the service binds it to that network)
+      try {
+        direct = (await _vpn.invokeMethod<num>('speedDirect'))?.toDouble();
+      } catch (_) {}
+      diag(
+        'speed: down ${down?.toStringAsFixed(1)} up ${up?.toStringAsFixed(1)} direct ${direct?.toStringAsFixed(1)} Mbit/s',
+      );
+      speed.value = (
+        down: down ?? before.down,
+        up: up ?? before.up,
+        direct: direct ?? before.direct,
+        at: down != null || up != null ? DateTime.now() : before.at,
+        running: false,
+      );
+      _speedBase = null;
+      _speedAt = DateTime.now();
+      if (down == null && up == null)
+        toast('Скорость не замерилась: сервер не ответил');
+    }
+  }
+
   int _boltWatch = 0;
 
   /// The bolt: every server is measured anew and the one with the lowest delay is chosen by hand. After it the choice is
@@ -3245,22 +4074,35 @@ class Engine extends Notifier<EngineState> {
       await _refresh();
       final real = {for (final x in state.servers) '${x['tag']}'};
       final mobile = state.network == 'mobile';
+      // the fastest of the network's own servers; on mobile data, when no whitelist server answers, the fastest
+      // spare one (an ordinary server)
       ServerState? pick;
-      for (final e in state.states) {
-        final d = e.delay;
-        if (!real.contains(e.tag) || d == null || d <= 0 || d >= 65000) {
-          continue;
+      for (final spare in mobile ? [false, true] : [false]) {
+        for (final e in state.states) {
+          final d = e.delay;
+          if (!real.contains(e.tag) || d == null || d <= 0 || d >= 65000) {
+            continue;
+          }
+          if (state.rules.byNetwork &&
+              Networks.isMobileOnly(e.tag) != (mobile && !spare)) {
+            continue;
+          }
+          // (a spare one only from a subscription whose spare servers are on)
+          if (spare && !sparesOf(state.providers[e.tag])) continue;
+          // (only what the network's Auto was given: a country switched off is not taken by the bolt either)
+          final given = state.networkTags[mobile ? 'mobile' : 'wifi'];
+          if (given != null && given.isNotEmpty && !given.contains(e.tag)) {
+            continue;
+          }
+          if (pick == null || d < pick.delay!) pick = e;
         }
-        if (state.rules.byNetwork && Networks.isMobileOnly(e.tag) != mobile) {
-          continue;
-        }
-        if (pick == null || d < pick.delay!) pick = e;
+        if (pick != null) break;
       }
       if (pick == null) {
         toast('Ни один сервер не ответил');
         return;
       }
-      await choose(pick.tag);
+      await choose(pick.tag, bolt: true);
       toast(
         'Самый быстрый: ${ServerName.of(pick.tag).label} · ${pick.delay} мс',
       );
@@ -3272,7 +4114,11 @@ class Engine extends Notifier<EngineState> {
     }
   }
 
-  Future<void> _watchBolt(String tag) async {
+  /// A server taken by a swipe of Atlas's deck is watched too: slow (or much slower than the fastest other one), the
+  /// choice goes back to Auto.
+  void watchSwiped(String tag) => unawaited(_watchBolt(tag, relative: true));
+
+  Future<void> _watchBolt(String tag, {bool relative = false}) async {
     final id = ++_boltWatch;
     var bad = 0;
     var seen = 0;
@@ -3290,15 +4136,27 @@ class Engine extends Notifier<EngineState> {
           ? 0
           : recent.reduce((a, b) => a + b) / recent.length;
       final dead = recent.length <= 2;
-      bad = (dead || average >= state.slowAt) ? bad + 1 : 0;
+      // (against the fastest of the others: twice as slow and by more than a little)
+      final best = state.answering
+          .where((e) => e.tag != tag && e.delay! > 0)
+          .map((e) => e.delay!)
+          .fold<int?>(null, (a, b) => a == null || b < a ? b : a);
+      final lagging =
+          relative && best != null && average > best * 2 && average - best > 80;
+      bad = (dead || average >= state.slowAt || lagging) ? bad + 1 : 0;
       if (bad < 3) continue;
       await choose(ConfigBuilder.autoFor(state.network));
-      toast('Сервер перестал отвечать: вернул автовыбор');
+      toast(
+        dead
+            ? 'Сервер перестал отвечать: вернул автовыбор'
+            : 'Сервер тормозит: вернул автовыбор',
+      );
       return;
     }
   }
 
-  Future<void> choose(String tag) async {
+  Future<void> choose(String tag, {bool bolt = false}) async {
+    bolted.value = bolt ? tag : null;
     await _control?.choose(tag);
     // a server picked by hand is a strong sign of the country the user wants: the smart choice learns from it
     if (!tag.startsWith('auto')) {

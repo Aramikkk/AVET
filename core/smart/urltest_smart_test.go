@@ -174,3 +174,26 @@ func TestDeadServersRestBetweenRetries(t *testing.T) {
 		t.Fatal("a server that answered, or one with too little known, does not rest")
 	}
 }
+
+func TestANetworkDownIsNotTheServers(t *testing.T) {
+	// a Wi-Fi with no internet: none of the servers answered
+	if !networkDown(0, 9) {
+		t.Fatal("nobody answering is the network")
+	}
+	// one of nine is still next to none
+	if !networkDown(1, 9) {
+		t.Fatal("one of nine answering is the network")
+	}
+	// the server in use dead, the others fine: that is the server
+	if networkDown(8, 9) {
+		t.Fatal("most answering is not the network")
+	}
+	// two of nine answer: some servers live, the choice may move to them
+	if networkDown(2, 9) {
+		t.Fatal("two of nine answering is not the network")
+	}
+	// too few tested to tell (a round of the server in use and one more)
+	if networkDown(0, 2) {
+		t.Fatal("two tested is too few to blame the network")
+	}
+}
