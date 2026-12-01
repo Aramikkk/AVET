@@ -48,8 +48,6 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 
 ## Interface
 
-The default theme is **Atlas** (dark theme on the left, light theme on the right).
-
 <p align="center">
   <img src="docs/showcase/atlas_1_home.jpg" width="85%" alt="Atlas Home on Wi-Fi"><br><br>
   <img src="docs/showcase/atlas_1_home_lte.jpg" width="85%" alt="Atlas Home on LTE">
