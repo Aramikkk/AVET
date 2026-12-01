@@ -1,7 +1,7 @@
 name: avet
 description: "A new Flutter project."
 publish_to: 'none'
-version: 2.1.0+20440
+version: 2.1.1+20441
 
 environment:
   sdk: ^3.10.4

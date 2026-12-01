@@ -84,6 +84,8 @@ class _FrozenState extends State<Frozen> {
   @override
   void didUpdateWidget(Frozen old) {
     super.didUpdateWidget(old);
+    // (a new picture every time it is held still: the one of before was kept and shown again, minutes old)
+    if (widget.frozen && !old.frozen) _controller.clear();
     _controller.allowSnapshotting = widget.frozen;
   }
 

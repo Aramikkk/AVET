@@ -98,6 +98,7 @@ class _BranchSwiperState extends State<BranchSwiper>
     // as the old one, and the first swipe on a cold start went the wrong way
     _current = widget.index;
     _return.addListener(() => setState(() => _drag = _return.value));
+    _watchTimer = Timer.periodic(const Duration(seconds: 1), (_) => _watch());
     _return.addStatusListener((s) {
       if (s != AnimationStatus.completed) return;
       // the spring stops within a hair of its end, not on it: the tab is put exactly in place, or a drag of 0.0005
@@ -164,6 +165,48 @@ class _BranchSwiperState extends State<BranchSwiper>
 
   Ticker? _ticker;
   double _virtual = 0;
+
+  /// a finger is on the tabs (a drag under way)
+  bool _finger = false;
+
+  /// when the motion of a change of tab last moved (see [_watch])
+  DateTime _movedAt = DateTime.now();
+  double _lastSlide = 0;
+  Timer? _watchTimer;
+
+  /// Something under way: a change of tab, a spring back, a finger. Only then is a tab a picture of itself.
+  bool get _inMotion =>
+      _previous != null || _ticker != null || _return.isAnimating || _finger;
+
+  /// A change of tab that stands still is finished, a tab left a hair off its place is put in it: a motion's clock can be
+  /// held (a page over the tabs, the app out of sight) and a change of tab left half way stayed a still picture of the
+  /// home screen, its figures and its look of before (a dark map under light blocks), until the app was opened anew.
+  void _watch() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (_slide.value != _lastSlide) {
+      _lastSlide = _slide.value;
+      _movedAt = now;
+      return;
+    }
+    if (now.difference(_movedAt) < const Duration(seconds: 1)) return;
+    if (_previous != null && !_finger) {
+      _stopDrive();
+      _slide.value = 1;
+      _settled();
+    } else if (_previous == null &&
+        !_finger &&
+        !_return.isAnimating &&
+        _drag != 0) {
+      setState(() => _drag = 0);
+      _disarm();
+    }
+    // (and the tab in front is the one the bar shows)
+    if (!_inMotion && _current != widget.index) {
+      setState(() => _current = widget.index);
+    }
+  }
+
   Duration _last = Duration.zero;
 
   /// Runs the change of tab along [sim] (to 1) on a clock that never jumps: a frame that came late (a heavy one) moves
@@ -198,6 +241,7 @@ class _BranchSwiperState extends State<BranchSwiper>
 
   @override
   void dispose() {
+    _watchTimer?.cancel();
     _stopDrive();
     _slide.dispose();
     _return.dispose();
@@ -221,6 +265,7 @@ class _BranchSwiperState extends State<BranchSwiper>
   }
 
   void _dragStarted(DragStartDetails details) {
+    _finger = true;
     _return.stop();
     if (_previous != null) setState(_takeOver);
     _raw = _drag;
@@ -242,6 +287,7 @@ class _BranchSwiperState extends State<BranchSwiper>
   /// let go: where the flick would come to rest decides (the nearer of this tab and the next), and what follows
   /// carries on from the finger's own speed
   void _released(DragEndDetails details) {
+    _finger = false;
     if (_previous != null || _drag == 0) {
       _disarm();
       return;
@@ -321,7 +367,7 @@ class _BranchSwiperState extends State<BranchSwiper>
             // (sliding, both tabs are fully seen: both are pictures while they move, the swipe moves two images
             // and draws nothing)
             child: Frozen(
-              frozen: x != 0 && (i == outgoing || sliding),
+              frozen: _inMotion && x != 0 && (i == outgoing || sliding),
               child: TickerMode(enabled: live || shown, child: content),
             ),
           ),
