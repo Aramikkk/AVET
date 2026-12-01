@@ -36,12 +36,18 @@ void main() {
   );
 
   test(
-    'the first three DNS servers keep their places (a stored choice is the index)',
+    'only Google and Cloudflare with their spare ones; a choice of the old list is read right',
     () {
-      expect(dnsServers[0].ip, '8.8.8.8');
-      expect(dnsServers[1].ip, '1.1.1.1');
-      expect(dnsServers[2].ip, '77.88.8.8');
-      expect(dnsServers.length, greaterThan(3));
+      expect(dnsServers.map((d) => d.ip), [
+        '8.8.8.8',
+        '1.1.1.1',
+        '8.8.4.4',
+        '1.0.0.1',
+      ]);
+      expect(dnsFromOldList(1), 1);
+      expect(dnsFromOldList(2), 0);
+      expect(dnsFromOldList(6), 3);
+      expect(dnsFromOldList(7), dnsServers.length);
     },
   );
 }

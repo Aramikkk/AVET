@@ -1,3 +1,4 @@
+import 'package:avet/state/diag.dart';
 import 'package:flutter/widgets.dart';
 import 'dart:math' as math;
 
@@ -68,8 +69,48 @@ double rubberBand(double overshoot, double dimension, {double constant = .55}) {
 /// While [frozen], [child] is shown as a picture of itself taken once (a fading, scaling page drawn anew at every frame
 /// of its motion cost 12 to 20 ms a frame: the motion ran at 50 frames a second instead of 120). At rest it is the live
 /// child. The wrapping stays the same either way, so nothing is built anew when the motion begins or ends.
+/// Writes every route pushed, popped, removed or replaced to the diagnostic log (which navigator, its kind, opaque or
+/// not): the home screen stood still and was not laid out any more, as under a page lying over it.
+class RouteLog extends NavigatorObserver {
+  RouteLog(this.name);
+
+  final String name;
+
+  static String of(Route<dynamic>? r) {
+    if (r == null) return '-';
+    final opaque = r is ModalRoute ? (r.opaque ? 'opaque' : 'clear') : '';
+    final a = r is ModalRoute ? r.animation : null;
+    return '${r.runtimeType}${r.settings.name == null ? '' : ' ${r.settings.name}'} $opaque ${a?.status.name ?? ''}';
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      diag('route[$name]: push ${of(route)} over ${of(previousRoute)}');
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      diag('route[$name]: pop ${of(route)} back to ${of(previousRoute)}');
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      diag('route[$name]: remove ${of(route)}');
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      diag('route[$name]: replace ${of(oldRoute)} by ${of(newRoute)}');
+}
+
 class Frozen extends StatefulWidget {
   const Frozen({super.key, required this.frozen, required this.child});
+
+  /// bumped: every picture held now is let go (the page under it is drawn live again)
+  static final release = ValueNotifier<int>(0);
+  static final Set<State<Frozen>> _all = {};
+
+  /// how many pictures are held now (for the diagnostics)
+  static int get holding => _all
+      .where((s) => (s as _FrozenState)._controller.allowSnapshotting)
+      .length;
 
   final bool frozen;
   final Widget child;
@@ -82,6 +123,18 @@ class _FrozenState extends State<Frozen> {
   late final _controller = SnapshotController(allowSnapshotting: widget.frozen);
 
   @override
+  void initState() {
+    super.initState();
+    Frozen.release.addListener(_let);
+    Frozen._all.add(this);
+  }
+
+  void _let() {
+    _controller.clear();
+    _controller.allowSnapshotting = false;
+  }
+
+  @override
   void didUpdateWidget(Frozen old) {
     super.didUpdateWidget(old);
     // (a new picture every time it is held still: the one of before was kept and shown again, minutes old)
@@ -91,6 +144,8 @@ class _FrozenState extends State<Frozen> {
 
   @override
   void dispose() {
+    Frozen.release.removeListener(_let);
+    Frozen._all.remove(this);
     _controller.dispose();
     super.dispose();
   }

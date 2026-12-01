@@ -7,6 +7,7 @@ import 'package:avet/state/diag.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/figures.dart';
 import 'package:avet/ui/launch_screen.dart';
+import 'package:avet/ui/motion.dart' show RouteLog;
 import 'package:avet/ui/shell.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/toast.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// A build made with --dart-define=FRAMELOG=true prints, every few seconds, how long the frames took (for measuring).
+final _rootLog = RouteLog('root');
 const _frameLog = bool.fromEnvironment('FRAMELOG');
 const _frameDump = bool.fromEnvironment('FRAMEDUMP');
 
@@ -267,6 +269,7 @@ class AvetApp extends ConsumerWidget {
     digitStyleNow =
         DigitStyle.values[look.$4.clamp(0, DigitStyle.values.length - 1)];
     return MaterialApp(
+      navigatorObservers: [_rootLog],
       // (no stretch at the end of a list: its first frame took ~28 ms to draw, a hitch at every edge)
       scrollBehavior: const _NoStretch(),
       scaffoldMessengerKey: messengerKey,

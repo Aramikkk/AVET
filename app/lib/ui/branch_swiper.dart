@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:avet/state/diag.dart';
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/slow_clock.dart';
 import 'package:flutter/material.dart';
@@ -64,24 +65,6 @@ class _BranchSwiperState extends State<BranchSwiper>
   /// stood still for it and then jumped.
   bool _armed = false;
 
-  /// For one frame the tabs that may come next are drawn too, all but unseen: the first frame a page is shown it is
-  /// drawn for the first time (its pictures, its images, its letters), and that frame took 35 ms in the middle of the
-  /// motion. Done when the finger comes down (or a tab is chosen), when nothing moves yet.
-  bool _warm = false;
-
-  void _warmUp() {
-    // (off: drawing the next tabs as well made every frame heavier and the stall stayed)
-    return;
-    // ignore: dead_code
-    _warm = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _warm) setState(() => _warm = false);
-    });
-  }
-
-  /// the place of a tab drawn for [_warm]: so far that it is all but transparent (an opacity of .001), yet drawn
-  static const _warmPlace = .4995;
-
   void _disarm() {
     if (!_armed || !mounted) return;
     if (_previous != null || _drag != 0 || _return.isAnimating) return;
@@ -124,9 +107,8 @@ class _BranchSwiperState extends State<BranchSwiper>
       _current = index;
       _drag = 0;
       _slide.value = 0;
-      // one frame in place with the layer made and the new tab drawn, then the motion (see [_armed], [_warm])
+      // one frame in place with the layer made and the new tab drawn, then the motion (see [_armed])
       _armed = true;
-      _warmUp();
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _previous == null) return;
         _drive(
@@ -169,6 +151,12 @@ class _BranchSwiperState extends State<BranchSwiper>
   /// a finger is on the tabs (a drag under way)
   bool _finger = false;
 
+  /// the fingers on the tabs, counted from the touches themselves (a drag's end can be missed: a page opened or the
+  /// tabs built anew in the middle of one left [_finger] set for good, and the watch waited on it for ever while the
+  /// home screen stood a still picture that took no touch)
+  int _pointers = 0;
+  DateTime _touchedAt = DateTime.now();
+
   /// when the motion of a change of tab last moved (see [_watch])
   DateTime _movedAt = DateTime.now();
   double _lastSlide = 0;
@@ -176,7 +164,10 @@ class _BranchSwiperState extends State<BranchSwiper>
 
   /// Something under way: a change of tab, a spring back, a finger. Only then is a tab a picture of itself.
   bool get _inMotion =>
-      _previous != null || _ticker != null || _return.isAnimating || _finger;
+      _previous != null ||
+      _ticker != null ||
+      _return.isAnimating ||
+      _pointers > 0;
 
   /// A change of tab that stands still is finished, a tab left a hair off its place is put in it: a motion's clock can be
   /// held (a page over the tabs, the app out of sight) and a change of tab left half way stayed a still picture of the
@@ -190,19 +181,39 @@ class _BranchSwiperState extends State<BranchSwiper>
       return;
     }
     if (now.difference(_movedAt) < const Duration(seconds: 1)) return;
-    if (_previous != null && !_finger) {
+    // (a finger's lift can be missed as well: five seconds with no touch at all, none is down)
+    if (_pointers > 0 &&
+        now.difference(_touchedAt) > const Duration(seconds: 5)) {
+      diag(
+        'tabs: $_pointers finger(s) counted but no touch for 5 s, none taken',
+      );
+      _pointers = 0;
+    }
+    // (no finger left on the tabs: a drag whose end was missed is over)
+    if (_pointers == 0 && _finger) {
+      diag('tabs: a drag without its end, ended');
+      _released(DragEndDetails());
+    }
+    if (_previous != null && _pointers == 0) {
+      diag('tabs: a change to tab $_current stood still, finished');
       _stopDrive();
       _slide.value = 1;
       _settled();
     } else if (_previous == null &&
-        !_finger &&
+        _pointers == 0 &&
         !_return.isAnimating &&
         _drag != 0) {
+      diag(
+        'tabs: tab $_current left ${_drag.toStringAsFixed(4)} off its place, put back',
+      );
       setState(() => _drag = 0);
       _disarm();
     }
     // (and the tab in front is the one the bar shows)
     if (!_inMotion && _current != widget.index) {
+      diag(
+        'tabs: tab $_current in front, the bar shows ${widget.index}: set right',
+      );
       setState(() => _current = widget.index);
     }
   }
@@ -381,24 +392,12 @@ class _BranchSwiperState extends State<BranchSwiper>
       for (var i = 0; i < widget.children.length; i++) {
         if (i == _current) {
           final x = _previous == null ? _drag : _direction * (1 - t);
-          pages.add((
-            i,
-            _warm && x.abs() >= .5 ? _warmPlace * x.sign : x,
-            true,
-            true,
-          ));
+          pages.add((i, x, true, true));
         } else if (i == _previous) {
           pages.add((i, -_direction * t, true, false));
         } else if (i == neighbour) {
           final x = _drag + (_drag < 0 ? 1 : -1);
-          pages.add((
-            i,
-            _warm && x.abs() >= .5 ? _warmPlace * x.sign : x,
-            true,
-            false,
-          ));
-        } else if (_warm && _previous == null && (i - _current).abs() == 1) {
-          pages.add((i, _warmPlace * (i - _current), true, false));
+          pages.add((i, x, true, false));
         } else {
           pages.add((i, 0, false, false));
         }
@@ -425,13 +424,23 @@ class _BranchSwiperState extends State<BranchSwiper>
       ),
     );
     if (!widget.swipes) return pages;
-    return GestureDetector(
+    return Listener(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: _dragStarted,
-      onHorizontalDragUpdate: _dragged,
-      onHorizontalDragEnd: _released,
-      onHorizontalDragCancel: () => _released(DragEndDetails()),
-      child: pages,
+      onPointerDown: (_) {
+        _pointers++;
+        _touchedAt = DateTime.now();
+      },
+      onPointerMove: (_) => _touchedAt = DateTime.now(),
+      onPointerUp: (_) => _pointers = (_pointers - 1).clamp(0, 20),
+      onPointerCancel: (_) => _pointers = (_pointers - 1).clamp(0, 20),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: _dragStarted,
+        onHorizontalDragUpdate: _dragged,
+        onHorizontalDragEnd: _released,
+        onHorizontalDragCancel: () => _released(DragEndDetails()),
+        child: pages,
+      ),
     );
   }
 }

@@ -1,7 +1,7 @@
 name: avet
 description: "Android VPN client on sing-box with separate Wi-Fi/LTE pools, smart auto-select, and per-app multi-servers."
 publish_to: 'none'
-version: 2.1.2+20442
+version: 2.3.0+20480
 
 environment:
   sdk: ^3.10.4
@@ -12,6 +12,7 @@ dependencies:
   yaml: ^3.1.4
   flutter_riverpod: ^2.6.1
   flutter_svg: ^2.0.10+1
+  mobile_scanner: ^7.5.0
 
 dev_dependencies:
   flutter_test:

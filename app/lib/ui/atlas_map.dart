@@ -94,6 +94,7 @@ class AtlasMap extends StatefulWidget {
     this.bridge = false,
     this.bridgePlace,
     this.bridgeCity,
+    this.topReserve = 0,
     required this.server,
     required this.serverFlag,
     required this.serverTitle,
@@ -120,6 +121,9 @@ class AtlasMap extends StatefulWidget {
   /// where the bridge stands (longitude, latitude) and its city, when known; else Moscow
   final Offset? bridgePlace;
   final String? bridgeCity;
+
+  /// the height at the top that the page's own line (the subscriptions) takes: no name is put there
+  final double topReserve;
 
   static final _moscow = WorldShapes.project(37.62, 55.75);
 
@@ -282,6 +286,84 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
       final you = toScreen(home);
       final same = (pin - you).distance < 12;
       final drawn = Curves.easeOutCubic.transform(_draw.value);
+      // --- where the three names stand: each under its point (or above it, or aside) so that none runs into another,
+      // into the edge or out of the map; and as wide as its words (a long name was cut to 96 pixels: "LTE-Антиглушил…")
+      final nameStyle = mono(
+        context,
+        10.5,
+        weight: FontWeight.w800,
+        colour: const Color(0xFF14161C),
+        spacing: 0,
+      );
+      final maxText = size.width * .62;
+      double textW(String s) => (TextPainter(
+        text: TextSpan(text: s, style: nameStyle),
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+      )..layout()).width.clamp(0.0, maxText);
+      const nameH = 24.0;
+      const margin = 12.0;
+      final taken = <Rect>[];
+      Rect place(Offset at, double w) {
+        final x = (at.dx - 14)
+            .clamp(margin, math.max(margin, size.width - margin - w))
+            .toDouble();
+        Rect box(double left, double top) => Rect.fromLTWH(left, top, w, nameH);
+        bool free(Rect r) =>
+            r.top >= math.max(6, widget.topReserve) &&
+            r.bottom <= size.height - 6 &&
+            taken.every((o) => !o.inflate(6).overlaps(r));
+        final below = box(x, at.dy + 16);
+        var pick = below;
+        if (!free(below)) {
+          final above = box(x, at.dy - 16 - nameH);
+          // (under the point still, but ending at it: to its left)
+          final beside = box(
+            (at.dx + 14 - w)
+                .clamp(margin, math.max(margin, size.width - margin - w))
+                .toDouble(),
+            below.top,
+          );
+          final right = box(size.width - margin - w, below.top);
+          final left = box(margin, below.top);
+          pick = free(beside)
+              ? beside
+              : free(above)
+              ? above
+              : free(right)
+              ? right
+              : free(left)
+              ? left
+              : below;
+        }
+        taken.add(pick);
+        return pick;
+      }
+
+      final serverBox = widget.serverTitle == null
+          ? null
+          : place(pin, 6 + 14 + 5 + textW(widget.serverTitle!) + 8);
+      final homeBox = (!same && drawn > .95)
+          ? place(
+              you,
+              widget.homeLabel == null
+                  ? textW('Вы')
+                  : 6 +
+                        (widget.homeFlag != null ? 14 + 5 : 0) +
+                        textW(widget.homeLabel!) +
+                        8,
+            )
+          : null;
+      final bridgeBox = (widget.bridge && drawn > .45 && old == null)
+          ? place(
+              toScreen(widget.bridgeAt),
+              7 +
+                  textW(
+                    'БС${widget.bridgeCity == null ? '' : ' ${widget.bridgeCity}'}',
+                  ) +
+                  8,
+            )
+          : null;
       return Stack(
         clipBehavior: Clip.hardEdge,
         children: [
@@ -310,18 +392,10 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
             ),
           ),
           // the phone's place: its country's flag and its city on a chip under the point
-          if (!same && drawn > .95)
+          if (homeBox != null)
             Positioned(
-              // (to the right of the point when the bridge's name stands under the bridge close by: the line from
-              // the bridge goes the other way)
-              // (under the point as every name; with the bridge close it hangs from the point to the right, the
-              // bridge's to the left, and they do not meet)
-              left:
-                  widget.bridge &&
-                      (toScreen(widget.bridgeAt) - you).distance < 170
-                  ? math.max(8.0, math.min(you.dx - 12, size.width - 8 - 104))
-                  : math.max(8.0, math.min(you.dx - 14, size.width - 8 - 104)),
-              top: you.dy + 16,
+              left: homeBox.left,
+              top: homeBox.top,
               child: widget.homeLabel == null
                   ? Text(
                       'Вы',
@@ -354,7 +428,7 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
                             const SizedBox(width: 5),
                           ],
                           ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 96),
+                            constraints: BoxConstraints(maxWidth: maxText),
                             child: Text(
                               widget.homeLabel!,
                               maxLines: 1,
@@ -373,28 +447,10 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
                     ),
             ),
           // the bridge's name under its point
-          if (widget.bridge && drawn > .45 && old == null)
+          if (bridgeBox != null)
             Positioned(
-              left: (toScreen(widget.bridgeAt) - you).distance < 170
-                  ? null
-                  : (toScreen(widget.bridgeAt).dx - 55).clamp(
-                      8.0,
-                      math.max(8.0, size.width - 140),
-                    ),
-              // (its right edge short of where the phone's name begins)
-              right: (toScreen(widget.bridgeAt) - you).distance < 170
-                  ? (size.width -
-                            math.min(
-                              toScreen(widget.bridgeAt).dx + 14,
-                              math.max(
-                                    8.0,
-                                    math.min(you.dx - 12, size.width - 8 - 104),
-                                  ) -
-                                  6,
-                            ))
-                        .clamp(8.0, size.width - 60)
-                  : null,
-              top: toScreen(widget.bridgeAt).dy + 16,
+              left: bridgeBox.left,
+              top: bridgeBox.top,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(7, 3, 8, 3),
                 decoration: BoxDecoration(
@@ -412,10 +468,12 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
                   TextSpan(
                     children: [
                       TextSpan(
-                        text: 'БС ',
+                        text: widget.bridgeCity == null ? 'БС' : 'БС ',
                         style: TextStyle(color: widget.glow),
                       ),
-                      TextSpan(text: widget.bridgeCity ?? 'Москва'),
+                      // (no city of a guess: only the point is where the bridges usually are)
+                      if (widget.bridgeCity != null)
+                        TextSpan(text: widget.bridgeCity),
                     ],
                   ),
                   style: mono(
@@ -428,10 +486,10 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
                 ),
               ),
             ),
-          if (widget.serverTitle != null)
+          if (serverBox != null)
             Positioned(
-              left: math.max(8.0, math.min(pin.dx - 14, size.width - 8 - 120)),
-              top: pin.dy + 16,
+              left: serverBox.left,
+              top: serverBox.top,
               child: Opacity(
                 opacity: old != null ? 0 : (same ? 1 : drawn),
                 child: Container(
@@ -453,7 +511,7 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
                       flagMark(widget.serverFlag, width: 14),
                       const SizedBox(width: 5),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 96),
+                        constraints: BoxConstraints(maxWidth: maxText),
                         child: Text(
                           widget.serverTitle!,
                           maxLines: 1,

@@ -87,7 +87,12 @@ class ServerName {
               String.fromCharCodes([a + 65, b + 65]) == 'RU' &&
               !rest.toLowerCase().contains('росси') &&
               _wayOut(rest, 'RU') == null) {
+            // (a provider's marks that its variants are told apart by — snowflake, fire, tree — are not in the font
+            // of the figures and showed as nothing: "Обход 1" three times in a list; they are said in words)
             final own = rest
+                .replaceAll(RegExp('❄️?'), 'Снег')
+                .replaceAll('🔥', 'Огонь')
+                .replaceAll('🎄', 'Ёлка')
                 .replaceAll(RegExp(r'\s*·\s*БС\s*$'), '')
                 .replaceAll(RegExp(r'\s{2,}'), ' ')
                 .trim();

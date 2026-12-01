@@ -69,6 +69,74 @@ abstract final class ConfigBuilder {
   }
 
   /// points the choice at the network's automatic one when the network changes.
+  /// The names that go direct (Yandex, the banks, the Russian zones) are asked of the phone's own DNS, not through the
+  /// VPN: asked of a foreign DNS through a server abroad they got the address of a foreign edge, farther and slower, or
+  /// none at all. Only what the route rules send direct whatever the network, by name.
+  static void localDnsForDirect(Map<String, Object?> config) {
+    final route = config['route'];
+    final dns = config['dns'];
+    if (route is! Map || dns is! Map || route['rules'] is! List) return;
+    final names = <String>[];
+    final suffixes = <String>{};
+    for (final r in route['rules'] as List) {
+      if (r is! Map || r['outbound'] != directTag) continue;
+      // (a rule with another condition than the name — the network, an address, a protocol, an app — is left alone)
+      if (r.keys.any(
+        (k) => !const {
+          'domain',
+          'domain_suffix',
+          'outbound',
+          'action',
+        }.contains(k),
+      )) {
+        continue;
+      }
+      for (final d in (r['domain_suffix'] as List?) ?? const []) {
+        suffixes.add('$d');
+      }
+      for (final d in (r['domain'] as List?) ?? const []) {
+        names.add('$d');
+      }
+    }
+    if (suffixes.isEmpty && names.isEmpty) return;
+    final rules = [...(dns['rules'] as List? ?? const [])];
+    // (after the clash-mode rule, before the final server)
+    rules.add({
+      if (names.isNotEmpty) 'domain': names,
+      if (suffixes.isNotEmpty) 'domain_suffix': suffixes.toList(),
+      'server': 'local',
+    });
+    dns['rules'] = rules;
+  }
+
+  /// The mark of a server that only carries another one (a bridge a fallback is reached through): it is in the config,
+  /// but in no group, no list and no choice.
+  static const hiddenMark = '§hide§';
+
+  static bool isHidden(String tag) => tag.startsWith(hiddenMark);
+
+  /// A server reached through another (a bridge) carries that one under this key: it becomes an outbound of its own,
+  /// hidden ([hiddenMark]), and the server's `detour` to it.
+  static const hopKey = 'avet_hop';
+
+  /// The servers as outbounds: each one's bridge ([hopKey]) taken out and put beside it.
+  static List<Map<String, Object?>> expandHops(
+    List<Map<String, Object?>> servers,
+  ) => [
+    for (final s in servers)
+      if (s[hopKey] is Map) ...[
+        {
+          ...(s[hopKey]! as Map).cast<String, Object?>(),
+          'tag': '$hiddenMark${s['tag']} · мост',
+        },
+        {
+          ...Map.of(s)..remove(hopKey),
+          'detour': '$hiddenMark${s['tag']} · мост',
+        },
+      ] else
+        s,
+  ];
+
   static Map<String, Object?> buildForNetworks({
     required List<Map<String, Object?>> wifi,
     required List<Map<String, Object?>> mobile,
@@ -109,7 +177,10 @@ abstract final class ConfigBuilder {
     ) => {
       'type': 'urltest',
       'tag': autoFor(network),
-      'outbounds': [for (final s in servers) s['tag']! as String],
+      'outbounds': [
+        for (final s in servers)
+          if (!isHidden(s['tag']! as String)) s['tag']! as String,
+      ],
       'url': url,
       'interval': network == 'mobile' ? (mobileInterval ?? interval) : interval,
       'tolerance': network == 'mobile'
@@ -121,7 +192,10 @@ abstract final class ConfigBuilder {
       ...?(network == 'mobile' ? smartMobile : smartWifi),
       // the servers of the main subscription are preferred: any others have to be faster by the margin to be chosen
       ...priorityFor(
-        [for (final s in servers) s['tag']! as String],
+        [
+          for (final s in servers)
+            if (!isHidden(s['tag']! as String)) s['tag']! as String,
+        ],
         network == 'mobile' ? (priorityMobileTags ?? priority) : priority,
         network == 'mobile' ? priorityMobile : priorityWifi,
       ),
@@ -129,7 +203,11 @@ abstract final class ConfigBuilder {
     final outbounds = (config['outbounds']! as List)
         .cast<Map<String, Object?>>();
     final select = outbounds.firstWhere((o) => o['tag'] == selectTag);
-    select['outbounds'] = [autoFor('wifi'), autoFor('mobile'), ...all.keys];
+    select['outbounds'] = [
+      autoFor('wifi'),
+      autoFor('mobile'),
+      ...all.keys.where((t) => !isHidden(t)),
+    ];
     select['default'] = autoFor('wifi');
     outbounds
       ..removeWhere((o) => o['tag'] == autoTag)
@@ -154,7 +232,10 @@ abstract final class ConfigBuilder {
     String logLevel = 'warn',
   }) {
     if (servers.isEmpty) throw ArgumentError('no servers');
-    final tags = [for (final s in servers) s['tag']! as String];
+    final tags = [
+      for (final s in servers)
+        if (!isHidden(s['tag']! as String)) s['tag']! as String,
+    ];
     return {
       'log': {'level': logLevel, 'timestamp': true, 'output': ?logFile},
       'dns': {
@@ -213,7 +294,7 @@ abstract final class ConfigBuilder {
           'tolerance': tolerance,
           'interrupt_exist_connections': false,
         },
-        ...servers,
+        ...expandHops(servers),
         {'type': 'direct', 'tag': directTag},
       ],
       'route': {

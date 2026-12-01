@@ -140,7 +140,7 @@ void main() {
           ),
         );
         final list = Links.parseSubscription(body);
-        expect(list.map((o) => o['tag']), ['Germany', 'Germany (2)']);
+        expect(list.map((o) => o['tag']), ['Germany', 'Germany · Trojan']);
         expect(list.map((o) => o['type']), ['vless', 'trojan']);
       },
     );

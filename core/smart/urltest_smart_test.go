@@ -180,9 +180,9 @@ func TestANetworkDownIsNotTheServers(t *testing.T) {
 	if !networkDown(0, 9) {
 		t.Fatal("nobody answering is the network")
 	}
-	// one of nine is still next to none
-	if !networkDown(1, 9) {
-		t.Fatal("one of nine answering is the network")
+	// one of nine answering: a server is alive, it is not the network (a provider's servers down together)
+	if networkDown(1, 9) {
+		t.Fatal("one of nine answering is not the network")
 	}
 	// the server in use dead, the others fine: that is the server
 	if networkDown(8, 9) {
@@ -195,5 +195,34 @@ func TestANetworkDownIsNotTheServers(t *testing.T) {
 	// too few tested to tell (a round of the server in use and one more)
 	if networkDown(0, 2) {
 		t.Fatal("two tested is too few to blame the network")
+	}
+}
+
+func TestBrokenServersLoseTheirPlace(t *testing.T) {
+	s := newPointsState(t, 0)
+	s.samples[tagDE] = windowOf(40, 6)
+	s.samples[tagNL] = windowOf(200, 6)
+	now := time.Now()
+	path := filepath.Join(filepath.Dir(s.opt.memory), "broken.json")
+	data, _ := json.Marshal(map[string]int64{tagDE: now.Add(30 * time.Minute).Unix()})
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !s.broken(tagDE, now) || s.broken(tagNL, now) {
+		t.Fatal("broken.json not read")
+	}
+	a, _ := s.points(tagDE, now, 40)
+	b, _ := s.points(tagNL, now, 40)
+	if a.total >= b.total {
+		t.Fatalf("a fast server that carries nothing must lose to a slow one that does: %v vs %v", a, b)
+	}
+	// its time over, it counts again
+	if s.broken(tagDE, now.Add(31*time.Minute)) {
+		t.Fatal("broken for longer than written")
+	}
+	sc, _ := s.score(tagDE, now)
+	sn, _ := s.score(tagNL, now)
+	if sc <= sn {
+		t.Fatalf("the ms score must also put it behind: %v vs %v", sc, sn)
 	}
 }

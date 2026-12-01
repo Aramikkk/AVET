@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:avet/config/config_builder.dart';
@@ -8,6 +9,7 @@ import 'package:avet/data/country_names.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/ui/atlas_map.dart';
 import 'package:avet/data/sub_name.dart';
+import 'package:avet/state/diag.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/best_bolt.dart';
 import 'package:avet/ui/dock_sheets.dart';
@@ -19,6 +21,8 @@ import 'package:avet/ui/sites_block.dart' show serviceNames;
 import 'package:avet/ui/toast.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -58,6 +62,9 @@ class AtlasHome extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(engineProvider);
+    _AtlasWatch.outer = DateTime.now();
+    _AtlasWatch.context = context;
+    _AtlasWatch.ensure();
     final dark = isDark(context);
     final top = MediaQuery.viewPaddingOf(context).top;
     final (light, _) = shades(dark);
@@ -85,39 +92,48 @@ class AtlasHome extends ConsumerWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text.rich(
-              TextSpan(
-                // every subscription on: its name and the days left, one after another
-                children: subs.isEmpty
-                    ? [const TextSpan(text: 'Нет подписки')]
-                    : [
-                        for (final (i, x) in subs.indexed) ...[
-                          if (i > 0)
-                            TextSpan(
-                              text: '   ',
-                              style: TextStyle(color: soft),
-                            ),
-                          TextSpan(text: shortSub(x.name)),
-                          if (x.expire != null)
-                            TextSpan(
-                              text:
-                                  ' · ${math.max(x.expire!.difference(DateTime.now()).inDays, 0)} дн.',
-                              style: TextStyle(
-                                color: soft,
-                                fontWeight: FontWeight.w600,
+            // (all of them in one line: the line grows smaller to fit, the last one was cut off with "…")
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text.rich(
+                TextSpan(
+                  // every subscription on: its name and the days left; under a week left, in red
+                  children: subs.isEmpty
+                      ? [const TextSpan(text: 'Нет подписки')]
+                      : [
+                          for (final (i, x) in subs.indexed) ...[
+                            if (i > 0)
+                              TextSpan(
+                                text: '   ',
+                                style: TextStyle(color: soft),
                               ),
-                            ),
+                            TextSpan(text: shortSub(x.name)),
+                            if (x.expire != null)
+                              () {
+                                final days = math.max(
+                                  x.expire!.difference(DateTime.now()).inDays,
+                                  0,
+                                );
+                                return TextSpan(
+                                  text: ' · $days дн.',
+                                  style: TextStyle(
+                                    color: days < 7 ? Palette.alert : soft,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                );
+                              }(),
+                          ],
                         ],
-                      ],
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: mono(
-                context,
-                14,
-                weight: FontWeight.w800,
-                colour: ink,
-                spacing: 0,
+                ),
+                maxLines: 1,
+                style: mono(
+                  context,
+                  14,
+                  weight: FontWeight.w800,
+                  colour: ink,
+                  spacing: 0,
+                ),
               ),
             ),
           ),
@@ -200,6 +216,7 @@ class AtlasHome extends ConsumerWidget {
                     bridgePlace: bridgeAt == null
                         ? null
                         : Offset(bridgeAt.lon, bridgeAt.lat),
+                    topReserve: top + 62,
                     bridgeCity: bridgeAt == null || bridgeAt.city.isEmpty
                         ? null
                         : (cityNamesRu[bridgeAt.city] ?? bridgeAt.city),
@@ -334,12 +351,14 @@ class AtlasHome extends ConsumerWidget {
           builder: (context) => Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              tile(
-                'В сети',
-                s.on && s.since != null
-                    ? clockText(DateTime.now().difference(s.since!))
-                    : '—',
-                s.on ? bytesText(s.vpnBytes + s.directBytes) : 'VPN выключен',
+              SecondTick(
+                builder: (context) => tile(
+                  'В сети',
+                  s.on && s.since != null
+                      ? clockText(DateTime.now().difference(s.since!))
+                      : '—',
+                  s.on ? bytesText(s.vpnBytes + s.directBytes) : 'VPN выключен',
+                ),
               ),
               const SizedBox(width: 8),
               tile(
@@ -355,7 +374,11 @@ class AtlasHome extends ConsumerWidget {
               tile(
                 'Активные',
                 s.on ? '${s.answering.length}' : '—',
-                s.on ? 'из ${s.shown.length} серверов' : 'серверов',
+                s.on
+                    ? (s.sleeping.isEmpty
+                          ? 'из ${s.shown.length} серверов'
+                          : 'из ${s.shown.length} · спят ${s.sleeping.length}')
+                    : 'серверов',
                 // (a tap lists the servers answering, as the other looks' "активных" does)
                 onTap: s.on && s.answering.isNotEmpty
                     ? () => unawaited(showAnsweringServers(context))
@@ -388,10 +411,17 @@ class AtlasHome extends ConsumerWidget {
                 children: [for (final (i, k) in sites.indexed) site(i, k)],
               ),
             ),
+            // (the line between the multi-servers and the modes: in the accent when they are on for the network the phone
+            // is on, grey as before when they are not)
             Container(
-              height: 1,
+              height: multiOn ? 1.5 : 1,
               margin: const EdgeInsets.fromLTRB(10, 14, 10, 2),
-              color: ink.withValues(alpha: dark ? .1 : .06),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(1),
+                color: multiOn
+                    ? Palette.red.withValues(alpha: dark ? .6 : .5)
+                    : ink.withValues(alpha: dark ? .1 : .06),
+              ),
             ),
           ],
           const SizedBox(height: 40, child: _AtlasModes()),
@@ -406,103 +436,238 @@ class AtlasHome extends ConsumerWidget {
       duration: reduceMotionNow
           ? Duration.zero
           : const Duration(milliseconds: 300),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          // the deck's least height (larger letters take more room)
-          // the deck as tall as its card and the small edge of the next one above (the map takes what is left)
-          final deckHeight = 36 + 390 * scale + 14;
-          // the map down to where its card ended before: the line, the modes' room and a quarter of the screen
-          // (the map gives the deck and the widgets their room)
-          final mapHeight =
-              top +
-              56 +
-              (box.maxHeight.isFinite
-                  ? (box.maxHeight * .1).clamp(70.0, 160.0)
-                  : 160.0);
-          final bareFoot = 52.0 * scale + 84 * scale + 10;
-          final fullFoot =
-              (sites.isEmpty ? 52.0 : 160.0) * scale + 84 * scale + 10;
-          bool fits(double footHeight) =>
-              box.maxHeight.isFinite &&
-              box.maxHeight >= mapHeight + deckHeight + footHeight + 30;
-          // the multi-servers only when all fits with them (a page that does not fit even without them scrolls)
-          final sitesRow = sites.isNotEmpty && fits(fullFoot);
-          final small = !fits(bareFoot);
-          final foot = footWith(sitesRow: sitesRow);
-          final mapBox = SizedBox(
-            height: mapHeight,
-            child: Stack(
-              children: [
-                Positioned.fill(child: map(mapHeight)),
-                Positioned(left: 0, right: 0, top: 0, child: header),
-              ],
-            ),
-          );
-          final lower = [
-            SizedBox(height: deckHeight, child: const _Deck()),
-            const SizedBox(height: 10),
-            tiles,
-            const SizedBox(height: 12),
-            foot,
-            const SizedBox(height: 14),
-          ];
-          final body = [
-            if (small)
-              mapBox
-            else ...[
-              // (no LayoutBuilder here: one whose constraints did not change kept its old map when Auto moved)
-              Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(child: map(double.infinity)),
-                    Positioned(left: 0, right: 0, top: 0, child: header),
-                  ],
-                ),
-              ),
-              // a pull down to measure again moves what is under the map down a little; the map stays and fills the
-              // room (the page went down whole before, and the top was left empty)
-              ValueListenableBuilder(
-                valueListenable: PullPing.shift,
-                builder: (context, v, child) => AnimatedContainer(
-                  duration: v.$2 || reduceMotionNow
-                      ? Duration.zero
-                      : const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  transform: Matrix4.translationValues(0, v.$1, 0),
-                  child: child,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: lower,
-                ),
-              ),
-            ],
-            if (small) ...lower,
-          ];
-          // (a pull down over the page measures every server again, as on the other looks; the deck's own swipes
-          // stay the deck's)
-          if (!small) {
-            return PullPing(
-              still: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: body,
+      // the page's height measured as it is laid out and given to an ordinary build, not a LayoutBuilder: after the app
+      // came back from the background Atlas's LayoutBuilder stopped building (the page stood still, every number and the
+      // map as they were, while the state went on: see [_AtlasWatch])
+      child: _HeightProbe(
+        size: MediaQuery.sizeOf(context),
+        child: ValueListenableBuilder<({double height, Size window})?>(
+          key: ValueKey(_AtlasWatch.epoch),
+          valueListenable: _AtlasWatch.measured,
+          builder: (context, measured, _) {
+            // (the first frame of a cold start is left empty: the page's height is not known yet, and built with a guess
+            // the foot ran off the screen for a moment, only the map was seen, and the rest came in with a jerk)
+            // (a height measured for another window — turned, folded, unfolded — is not the height of this one: the page
+            // was built for it for a frame, and ran off the screen)
+            if (measured == null ||
+                measured.window != MediaQuery.sizeOf(context)) {
+              return const SizedBox.expand();
+            }
+            final h = measured.height;
+            final box = BoxConstraints(
+              maxHeight: h.isFinite
+                  ? h
+                  : MediaQuery.sizeOf(context).height - 150,
+            );
+            _AtlasWatch.inner = DateTime.now();
+            final scale = MediaQuery.textScalerOf(context).scale(1);
+            // the deck's least height (larger letters take more room)
+            // the deck as tall as its card and the small edge of the next one above (the map takes what is left)
+            final deckHeight = 36 + 390 * scale + 14;
+            // the map down to where its card ended before: the line, the modes' room and a quarter of the screen
+            // (the map gives the deck and the widgets their room)
+            final mapHeight =
+                top +
+                56 +
+                (box.maxHeight.isFinite
+                    ? (box.maxHeight * .1).clamp(70.0, 160.0)
+                    : 160.0);
+            final bareFoot = 52.0 * scale + 84 * scale + 10;
+            final fullFoot =
+                (sites.isEmpty ? 52.0 : 160.0) * scale + 84 * scale + 10;
+            bool fits(double footHeight) =>
+                box.maxHeight.isFinite &&
+                box.maxHeight >= mapHeight + deckHeight + footHeight + 30;
+            // the multi-servers only when all fits with them (a page that does not fit even without them scrolls)
+            final sitesRow = sites.isNotEmpty && fits(fullFoot);
+            final small = !fits(bareFoot);
+            final foot = footWith(sitesRow: sitesRow);
+            final mapBox = SizedBox(
+              height: mapHeight,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: map(mapHeight)),
+                  Positioned(left: 0, right: 0, top: 0, child: header),
+                ],
               ),
             );
-          }
-          return PullPing(
-            local: true,
-            child: ListView(
-              padding: EdgeInsets.zero,
-              physics: const ClampingScrollPhysics(),
-              children: body,
-            ),
-          );
-        },
+            final lower = [
+              SizedBox(height: deckHeight, child: const _Deck()),
+              const SizedBox(height: 10),
+              tiles,
+              const SizedBox(height: 12),
+              foot,
+              const SizedBox(height: 14),
+            ];
+            final body = [
+              if (small)
+                mapBox
+              else ...[
+                // (no LayoutBuilder here: one whose constraints did not change kept its old map when Auto moved)
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: map(double.infinity)),
+                      Positioned(left: 0, right: 0, top: 0, child: header),
+                    ],
+                  ),
+                ),
+                // a pull down to measure again moves what is under the map down a little; the map stays and fills the
+                // room (the page went down whole before, and the top was left empty)
+                ValueListenableBuilder(
+                  valueListenable: PullPing.shift,
+                  builder: (context, v, child) => AnimatedContainer(
+                    duration: v.$2 || reduceMotionNow
+                        ? Duration.zero
+                        : const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    transform: Matrix4.translationValues(0, v.$1, 0),
+                    child: child,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: lower,
+                  ),
+                ),
+              ],
+              if (small) ...lower,
+            ];
+            // (a pull down over the page measures every server again, as on the other looks; the deck's own swipes
+            // stay the deck's)
+            if (!small) {
+              return CustomPaint(
+                foregroundPainter: _PaintMark(),
+                child: PullPing(
+                  still: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: body,
+                  ),
+                ),
+              );
+            }
+            return CustomPaint(
+              foregroundPainter: _PaintMark(),
+              child: PullPing(
+                local: true,
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  physics: const ClampingScrollPhysics(),
+                  children: body,
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
+}
+
+/// Atlas's home stood still (the numbers, the map and the deck as a picture, minutes old) while the tabs still slid:
+/// this tells which step stopped — the page not built again though the state changed, built but its inside (under
+/// the LayoutBuilder) not, or built and not drawn — writes it to the log, and starts the page anew.
+class _AtlasWatch {
+  static DateTime outer = DateTime.now();
+  static DateTime inner = DateTime.now();
+  static DateTime painted = DateTime.now();
+  static int epoch = 0;
+  static BuildContext? context;
+
+  /// the height the page is given (measured by [_HeightProbe])
+  static final measured = ValueNotifier<({double height, Size window})?>(null);
+  static Timer? _timer;
+  static DateTime _fixedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  static void ensure() {
+    // (not in the tests: a timer left running fails them)
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _timer ??= Timer.periodic(const Duration(seconds: 4), (_) => _check());
+  }
+
+  static void _check() {
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    if (!Engine.homeShown.value) return;
+    final now = DateTime.now();
+    int ago(DateTime t) => now.difference(t).inSeconds;
+    final changed = ago(Engine.changedAt);
+    String? what;
+    // (the state changed in the last seconds, and the page was not built for longer)
+    if (changed < 4 && ago(outer) > 10) {
+      what = 'not built ${ago(outer)}s';
+    } else if (outer.difference(inner).inSeconds > 8) {
+      what =
+          'built, inside not ${ago(inner)}s (height ${measured.value?.height})';
+    } else if (inner.difference(painted).inSeconds > 8) {
+      what = 'built, not drawn ${ago(painted)}s';
+    }
+    if (what == null) return;
+    var where = '';
+    final c = context;
+    if (c != null && c.mounted) {
+      final route = ModalRoute.of(c);
+      final box = c.findRenderObject();
+      where =
+          ', route ${RouteLog.of(route)} current=${route?.isCurrent} active=${route?.isActive} '
+          'shown=${route?.animation?.value.toStringAsFixed(2)} under=${route?.secondaryAnimation?.value.toStringAsFixed(2)}, '
+          'box attached=${box?.attached} size=${box is RenderBox && box.hasSize ? box.size : '-'}, '
+          'ticker=${TickerMode.of(c)}';
+    }
+    diag(
+      'atlas: $what (state ${changed}s ago, pictures held ${Frozen.holding}, scheduler ${SchedulerBinding.instance.schedulerPhase.name}$where)',
+    );
+    if (now.difference(_fixedAt) < const Duration(seconds: 20)) return;
+    _fixedAt = now;
+    // every held picture let go, the inside started anew, and a frame asked for
+    Frozen.release.value++;
+    epoch++;
+    WidgetsBinding.instance.scheduleFrame();
+  }
+}
+
+/// Measures the height its child is given as it is laid out, and hands it to [_AtlasWatch.measured] after the frame.
+class _HeightProbe extends SingleChildRenderObjectWidget {
+  const _HeightProbe({required this.size, super.child});
+
+  final Size size;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHeightProbe()..window = size;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderHeightProbe renderObject,
+  ) => renderObject.window = size;
+}
+
+class _RenderHeightProbe extends RenderProxyBox {
+  Size window = Size.zero;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = constraints.maxHeight;
+    final size = window;
+    if (_AtlasWatch.measured.value != (height: h, window: size)) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _AtlasWatch.measured.value = (height: h, window: size);
+      });
+      SchedulerBinding.instance.ensureVisualUpdate();
+    }
+  }
+}
+
+/// Notes when Atlas's page was last drawn (a new one with every build: drawn again whenever it is built).
+class _PaintMark extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) => _AtlasWatch.painted = DateTime.now();
+
+  @override
+  bool shouldRepaint(_PaintMark old) => true;
 }
 
 /// The deck of servers: the one in use in front, the next countries (the fastest server of each) peeping behind it.
@@ -529,6 +694,15 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
   late final _go = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 500),
+  );
+
+  /// (the deck keeps its state when the pulse wraps it and lets it go)
+  final _deckKey = GlobalKey();
+
+  /// a light pulse of the front card: told that "Вручную" was pressed and the choice went back to Auto
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
   );
   double _drag = 0;
   double _from = 0;
@@ -574,6 +748,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
   void dispose() {
     _move.dispose();
     _go.dispose();
+    _pulse.dispose();
     super.dispose();
   }
 
@@ -610,20 +785,16 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     );
   }
 
-  /// the cards behind the front one: the fastest server of each other country of the network, the fastest first
-  List<String> _behind(EngineState s, String? front) {
-    // one card a country; the whitelist servers ("Обход 1", "Обход 2") one card each, by their names (they share one
-    // country, and only one of them came while the rest of the deck was filled with the spare ordinary countries)
-    String key(String tag) {
-      final n = ServerName.of(tag);
-      return n.whitelist ? n.title : n.country;
-    }
+  /// the card a server stands for: one card a country; the whitelist servers ("Обход 1", "Обход 2") one card each, by
+  /// their names (they share one country, and only one of them came while the rest of the deck was filled with the
+  /// spare ordinary countries)
+  String _cardKey(String tag) {
+    final n = ServerName.of(tag);
+    return n.whitelist ? n.title : n.country;
+  }
 
-    final frontKey = front == null ? null : key(front);
-    // (nor the country left last: it peeps from under the card already)
-    final left = _history.isEmpty ? null : key(_history.last.$2);
-    final seen = <String>{?frontKey, ?left};
-    final out = <String>[];
+  /// every card of the network: its key and the fastest server that answers under it
+  Map<String, String> _bestOf(EngineState s) {
     // on mobile data the whitelist servers only (the ordinary ones are its spares, not its deck), when it has some
     var pool = s.shown;
     if (s.network == 'mobile') {
@@ -638,13 +809,65 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
         (e) => e.delay == null || e.delay! <= 0 || e.delay! >= 65000,
       )
       ..sort((a, b) => a.delay!.compareTo(b.delay!));
+    final best = <String, String>{};
     for (final e in sorted) {
-      if (e.tag == front) continue;
-      if (!seen.add(key(e.tag))) continue;
-      out.add(e.tag);
-      if (out.length == 4) break;
+      best.putIfAbsent(_cardKey(e.tag), () => e.tag);
+    }
+    return best;
+  }
+
+  /// The deck is a ring of cards in a fixed order (the fastest first when it is made): the swipe down takes the next, the
+  /// swipe up the one before. A card that is gone drops out, a new one comes in at the end, and the order does not
+  /// change as the pings move. (Before, the swipe up took the slowest of the cards behind: the same three cards went
+  /// round and the ones peeping at the top were never reached.)
+  List<String> _ringKeys = const [];
+
+  List<String> _ring(EngineState s, String? front, Map<String, String> best) {
+    final frontKey = front == null ? null : _cardKey(front);
+    final keep = [
+      for (final k in _ringKeys)
+        if (best.containsKey(k) || k == frontKey) k,
+    ];
+    final fresh = [
+      for (final k in best.keys)
+        if (!keep.contains(k)) k,
+    ];
+    final ring = [...keep, ...fresh];
+    if (frontKey != null && !ring.contains(frontKey)) ring.insert(0, frontKey);
+    _ringKeys = ring;
+    return ring;
+  }
+
+  /// the cards behind the front one, in the order of the ring after it (up to four)
+  List<String> _behind(EngineState s, String? front) {
+    final best = _bestOf(s);
+    final ring = _ring(s, front, best);
+    final frontKey = front == null ? null : _cardKey(front);
+    // (nor the country left last: it peeps from under the card already)
+    final left = _history.isEmpty ? null : _cardKey(_history.last.$2);
+    final at = frontKey == null ? -1 : ring.indexOf(frontKey);
+    final out = <String>[];
+    for (var i = 1; i < ring.length && out.length < 4; i++) {
+      final k = ring[(at + i) % ring.length];
+      if (k == frontKey || k == left) continue;
+      final tag = best[k];
+      if (tag != null && tag != front) out.add(tag);
     }
     return out;
+  }
+
+  /// the card before the front one in the ring (the swipe up with nothing swiped away to go back to)
+  String? _before(EngineState s, String? front) {
+    final best = _bestOf(s);
+    final ring = _ring(s, front, best);
+    final frontKey = front == null ? null : _cardKey(front);
+    if (frontKey == null || ring.length < 3) return null;
+    final at = ring.indexOf(frontKey);
+    for (var i = 1; i < ring.length; i++) {
+      final tag = best[ring[(at - i + ring.length) % ring.length]];
+      if (tag != null && tag != front) return tag;
+    }
+    return null;
   }
 
   @override
@@ -665,7 +888,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
       }
     }
     final front = _taken ?? s.current;
-    if (front != null) _lastFront = front;
+    if (front != null) {
+      _lastFront = front;
+      ref.read(engineProvider.notifier).rememberFront(front);
+    }
     if (_Deck.shown.value != front) {
       final f = front;
       WidgetsBinding.instance.addPostFrameCallback(
@@ -778,63 +1004,132 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              height: 56,
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    n?.title ??
-                                        (s.servers.isEmpty
-                                            ? 'Нет подписки'
-                                            : s.phase == Phase.connecting
-                                            ? 'Подключаюсь…'
-                                            : s.on
-                                            ? 'Выберите сервер'
-                                            : 'VPN выключен'),
-                                    maxLines: 1,
-                                    style: mono(
-                                      context,
-                                      36,
-                                      weight: FontWeight.w800,
-                                      colour: on,
-                                      spacing: 0,
-                                    ),
-                                  ),
+                        // (the subscription's line stands above the name, which keeps its place at the capsule's middle: the
+                        // column is lifted by the line's height less a little)
+                        child: Transform.translate(
+                          offset: const Offset(0, -7),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // (above the name: the subscription it comes from — when several are on — and the protocol, side by side)
+                              SizedBox(
+                                height: 14,
+                                child: Builder(
+                                  builder: (context) {
+                                    final parts = [
+                                      if (live &&
+                                          s.on &&
+                                          s.subs
+                                                  .where((x) => x.enabled)
+                                                  .length >
+                                              1 &&
+                                          (s.providers[tag] ?? '').isNotEmpty)
+                                        shortSub(s.providers[tag]!),
+                                      if (live && s.on) ?typeV,
+                                    ];
+                                    return parts.isEmpty
+                                        ? const SizedBox.shrink()
+                                        : Text(
+                                            parts.join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: mono(
+                                              context,
+                                              11,
+                                              weight: FontWeight.w800,
+                                              colour: on.withValues(alpha: .95),
+                                              spacing: 1,
+                                            ),
+                                          );
+                                  },
                                 ),
                               ),
-                            ),
-                            Text(
-                              !live
-                                  ? shortSub(s.providers[tag] ?? '')
-                                  : s.phase == Phase.connecting
-                                  ? 'Подключаюсь…'
-                                  : s.on
-                                  ? [
-                                      // the address the traffic leaves from (the time and the bytes are in the widgets below)
-                                      s.exitIp.isEmpty
-                                          ? (s.rules.ipCheck
-                                                ? 'IP · определяю…'
-                                                : 'IP · проверка выключена')
-                                          : 'IP ${s.exitIp.split(' · ').last}',
-                                      ?typeV,
-                                    ].join(' · ')
-                                  : 'Выключено',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: mono(
-                                context,
-                                12,
-                                colour: on.withValues(alpha: .82),
-                                spacing: 0,
+                              // (the name a little higher than the capsule's middle, with the subscription it comes from under it
+                              // when there are several on; with one the same room stays empty. A name too long for one line at
+                              // a decent size is set in two lines, smaller, not squeezed into one)
+                              LayoutBuilder(
+                                builder: (context, room) {
+                                  final text =
+                                      n?.title ??
+                                      (s.servers.isEmpty
+                                          ? 'Нет подписки'
+                                          : s.phase == Phase.connecting
+                                          ? 'Подключаюсь…'
+                                          : s.on
+                                          ? 'Выберите сервер'
+                                          : 'VPN выключен');
+                                  TextStyle style(double size) => mono(
+                                    context,
+                                    size,
+                                    weight: FontWeight.w800,
+                                    colour: on,
+                                    spacing: 0,
+                                  );
+                                  final one = TextPainter(
+                                    text: TextSpan(
+                                      text: text,
+                                      style: style(36),
+                                    ),
+                                    maxLines: 1,
+                                    textDirection: TextDirection.ltr,
+                                  )..layout();
+                                  // (one line when it would keep at least 80% of the size, else two lines)
+                                  final two =
+                                      room.maxWidth.isFinite &&
+                                      one.width * .8 > room.maxWidth &&
+                                      text.contains(' ');
+                                  return SizedBox(
+                                    height: two ? 56 : 42,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: two
+                                          ? Text(
+                                              text,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: style(
+                                                24,
+                                              ).copyWith(height: 1.08),
+                                            )
+                                          : FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                text,
+                                                maxLines: 1,
+                                                style: style(36),
+                                              ),
+                                            ),
+                                    ),
+                                  );
+                                },
                               ),
-                            ),
-                          ],
+                              Text(
+                                !live
+                                    ? shortSub(s.providers[tag] ?? '')
+                                    : s.phase == Phase.connecting
+                                    ? 'Подключаюсь…'
+                                    : s.on
+                                    ? [
+                                        // the address the traffic leaves from (the time and the bytes are in the widgets below)
+                                        s.exitIp.isEmpty
+                                            ? (s.rules.ipCheck
+                                                  ? 'IP · определяю…'
+                                                  : 'IP · проверка выключена')
+                                            : 'IP ${s.exitIp.split(' · ').last}',
+                                      ].join(' · ')
+                                    : 'Выключено',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mono(
+                                  context,
+                                  12,
+                                  colour: on.withValues(alpha: .82),
+                                  spacing: 0,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       // (a gap: a long name is made smaller, it does not run up to the capsule)
@@ -1035,6 +1330,12 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                               'Сервер',
                                               auto
                                                   ? 'Авто'
+                                                  // (taken by the app for a while in Auto's place)
+                                                  : Engine.tempPick.value !=
+                                                            null &&
+                                                        Engine.tempPick.value ==
+                                                            s.selected
+                                                  ? 'Авто · замена ↺'
                                                   // (chosen by the bolt: the fastest, not by hand)
                                                   : Engine.bolted.value !=
                                                             null &&
@@ -1046,6 +1347,12 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                                   ? null
                                                   : () {
                                                       _history.clear();
+                                                      if (!reduceMotionNow) {
+                                                        unawaited(
+                                                          HapticFeedback.selectionClick(),
+                                                        );
+                                                        _pulse.forward(from: 0);
+                                                      }
                                                       unawaited(
                                                         engine.choose(
                                                           ConfigBuilder.autoFor(
@@ -1089,7 +1396,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                                         ? '—'
                                                         : '$pingV',
                                                     size: 92,
-                                                    // (rose when the line is slow: red on the accent's blue reads as that)
+                                                    // (red when the line is slow: a clear red, the rose of before read as coral)
                                                     colour:
                                                         live &&
                                                             s.on &&
@@ -1100,7 +1407,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                                                 (pingV ?? 0) >=
                                                                     s.slowAt)
                                                         ? const Color(
-                                                            0xFFFFA897,
+                                                            0xFFFF3B30,
                                                           )
                                                         : on,
                                                   ),
@@ -1261,11 +1568,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     final next = behind.isEmpty ? null : behind.first;
     // up: the one left last; with none, the deck is a ring and the last of the countries behind comes (so the swipe up
     // always has a card to bring, as the swipe down)
-    final left = _history.isNotEmpty
-        ? _history.last.$2
-        : behind.length > 2
-        ? behind.last
-        : null;
+    final left = _history.isNotEmpty ? _history.last.$2 : _before(s, front);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22),
       child: LayoutBuilder(
@@ -1443,7 +1746,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
             label: k.clamp(0.0, 1.0),
           );
 
-          final shown = front ?? _lastFront;
+          final shown =
+              front ??
+              _lastFront ??
+              ref.read(engineProvider.notifier).rememberedFront;
           // down: the front card goes out at the foot and the deck moves one place forward; up: the very same played
           // back, the card comes in from the foot over the front one, which goes back into the first place behind
           final layers = <Widget>[
@@ -1520,7 +1826,29 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
             child: ClipRect(
               // the window: the cards leave and come through its top and foot (the sides stay open for the shadow)
               clipper: _Window(),
-              child: Stack(clipBehavior: Clip.none, children: layers),
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, deck) {
+                  // (a breath and a flash of light over the card: up and down once)
+                  final k = math.sin(_pulse.value * math.pi);
+                  if (k <= 0) return deck!;
+                  return Transform.scale(
+                    scale: 1 + .022 * k,
+                    child: ColorFiltered(
+                      colorFilter: ColorFilter.mode(
+                        Colors.white.withValues(alpha: .16 * k),
+                        BlendMode.srcATop,
+                      ),
+                      child: deck,
+                    ),
+                  );
+                },
+                child: Stack(
+                  key: _deckKey,
+                  clipBehavior: Clip.none,
+                  children: layers,
+                ),
+              ),
             ),
           );
         },
@@ -1660,7 +1988,7 @@ class _AtlasModes extends ConsumerWidget {
 }
 
 /// The ping's last forty answers as two rows of pixels, the newest at the end: white when fast, paler when slower than
-/// the usual, rose when slow, an empty frame for a lost one; the newest one lights up as it comes.
+/// the usual, red when slow, an empty frame for a lost one; the newest one lights up as it comes.
 class _PingPixels extends StatelessWidget {
   const _PingPixels({
     required this.pings,
@@ -1701,7 +2029,7 @@ class _PingPixels extends StatelessWidget {
               : v == 0
               ? Colors.transparent
               : v >= slowAt
-              ? const Color(0xFFFFB4A8)
+              ? const Color(0xFFFF3B30)
               : v > usual * 1.2
               ? colour.withValues(alpha: .6)
               : colour;

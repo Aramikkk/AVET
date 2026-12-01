@@ -17,7 +17,7 @@ void main() {
       }),
     );
     final s = Links.parseSubscription(
-      'vless://11111111-2222-3333-4444-555555555555@example.com:443?security=reality&sni=www.example.com&pbk=abc&sid=ab&fp=chrome&type=xhttp&path=%2Fxh&host=cdn.example.com&mode=packet-up&extra=$extra#x',
+      'vless://11111111-2222-3333-4444-555555555555@example.com:443?security=reality&sni=www.example.com&pbk=dJqaQLaZ0DkYVx2mH8bC5nPq3uXrTsEwYgFhJkLmNoP&sid=ab&fp=chrome&type=xhttp&path=%2Fxh&host=cdn.example.com&mode=packet-up&extra=$extra#x',
     );
     expect(s, hasLength(1));
     final t = s.first['transport']! as Map;

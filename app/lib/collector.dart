@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:avet/core/control.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/data/history.dart';
+import 'package:avet/state/broken.dart';
 import 'package:avet/state/engine.dart' show Engine, RuleSettings;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -47,6 +48,12 @@ class _Collector {
   /// the probes lost in a row, and when Auto was last made to look again because of them
   int _lostInRow = 0;
   DateTime _rescuedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// the looks Auto was made to take for the same silent server: after two it is left (as the screen does, see
+  /// Engine._leaveSilent); the servers left, and when
+  int _rescues = 0;
+  String? _rescuedFrom;
+  final Map<String, DateTime> _bad = {};
 
   // what the probes did since the last line of the diagnostic log
   int _probes = 0, _lost = 0, _sum = 0, _max = 0;
@@ -238,12 +245,14 @@ class _Collector {
       if (d != null) _answered = true;
       if (!_answered) return;
       _probes++;
+      unawaited(_checkTemp());
       if (d == null) {
         _lost++;
         _lostInRow++;
         unawaited(_rescueIfSilent());
       } else {
         _lostInRow = 0;
+        _rescues = 0;
         _sum += d;
         if (d > _max) _max = d;
       }
@@ -270,9 +279,124 @@ class _Collector {
     try {
       final raw = await c.call('GET', '/proxies/select');
       final chosen = raw is Map ? '${raw['now'] ?? ''}' : '';
-      if (!chosen.startsWith('auto')) return;
+      // Auto, or a server the app took for a while in its place (it is still Auto's to leave)
+      final temp = _readTemp();
+      final String auto;
+      final String current;
+      if (chosen.startsWith('auto')) {
+        auto = chosen;
+        final group = await c.call('GET', '/proxies/$chosen');
+        current = group is Map ? '${group['now'] ?? ''}' : '';
+      } else if (temp != null && temp.tag == chosen) {
+        auto = temp.auto;
+        current = chosen;
+      } else {
+        return;
+      }
+      if (current.isNotEmpty && current == _rescuedFrom) {
+        _rescues++;
+      } else {
+        _rescues = 1;
+        _rescuedFrom = current;
+      }
+      if (_rescues >= 2 && current.isNotEmpty) {
+        _rescues = 0;
+        await _leave(current, auto);
+        return;
+      }
       _say('ping: silent $_lostInRow probes, $chosen compares now');
-      await c.testAll(auto: chosen);
+      await c.testAll(auto: auto);
+    } catch (_) {}
+  }
+
+  /// Auto looked twice and stayed on the silent server: the fastest other server of its group that answered lately is
+  /// taken for ten minutes (written where the screen finds it too), the silent one is not taken again for as long.
+  Future<void> _leave(String silent, String auto) async {
+    final c = _control;
+    if (c == null) return;
+    _bad[silent] = DateTime.now();
+    markBroken(dir, silent);
+    await c.testAll(auto: auto);
+    final proxies =
+        ((await c.call('GET', '/proxies'))! as Map)['proxies'] as Map;
+    final all = ((proxies[auto] as Map?)?['all'] as List? ?? const [])
+        .cast<String>();
+    final now = DateTime.now();
+    String? pick;
+    var best = 1 << 30;
+    for (final tag in all) {
+      if (tag == silent || tag.startsWith('auto')) continue;
+      final at = _bad[tag];
+      if (at != null && now.difference(at) < const Duration(minutes: 10)) {
+        continue;
+      }
+      final history = (proxies[tag] as Map?)?['history'] as List?;
+      if (history == null || history.isEmpty) continue;
+      final last = history.last as Map;
+      final d = last['delay'];
+      final t = DateTime.tryParse(
+        '${last['time']}'.replaceFirstMapped(
+          RegExp(r'(\.\d{6})\d+'),
+          (m) => m[1]!,
+        ),
+      );
+      if (d is! int || d <= 0 || d >= 65000) continue;
+      if (t != null && now.difference(t) > const Duration(minutes: 5)) continue;
+      if (d < best) {
+        best = d;
+        pick = tag;
+      }
+    }
+    if (pick == null) {
+      _say('ping: $silent carries nothing, no other server answers');
+      return;
+    }
+    await c.choose(pick);
+    _writeTemp(pick, now.add(const Duration(minutes: 10)), auto);
+    _say('ping: $silent silent after two looks: $pick chosen for ten minutes');
+  }
+
+  ({String tag, DateTime until, String auto})? _readTemp() {
+    try {
+      final lines = File('$dir/temp_pick').readAsLinesSync();
+      if (lines.length < 2) return null;
+      return (
+        tag: lines[0],
+        until: DateTime.fromMillisecondsSinceEpoch(int.parse(lines[1])),
+        auto: lines.length > 2 && lines[2].isNotEmpty ? lines[2] : 'auto',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _writeTemp(String tag, DateTime until, String auto) {
+    try {
+      File(
+        '$dir/temp_pick',
+      ).writeAsStringSync('$tag\n${until.millisecondsSinceEpoch}\n$auto');
+    } catch (_) {}
+  }
+
+  DateTime _tempLooked = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The while on a server the app took is over: the choice goes back to Auto (looked at every half minute).
+  Future<void> _checkTemp() async {
+    final now = DateTime.now();
+    if (now.difference(_tempLooked) < const Duration(seconds: 30)) return;
+    _tempLooked = now;
+    final temp = _readTemp();
+    final c = _control;
+    if (temp == null || c == null || now.isBefore(temp.until)) return;
+    try {
+      File('$dir/temp_pick').deleteSync();
+    } catch (_) {}
+    try {
+      final raw = await c.call('GET', '/proxies/select');
+      final chosen = raw is Map ? '${raw['now'] ?? ''}' : '';
+      if (chosen != temp.tag) return;
+      await c.choose(temp.auto);
+      _say('ping: the while on ${temp.tag} is over, back to ${temp.auto}');
     } catch (_) {}
   }
 }

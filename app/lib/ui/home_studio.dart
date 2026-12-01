@@ -213,14 +213,16 @@ class _Ping extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          s.since == null
-                              ? (s.rules.pingHttp ? 'HTTP' : 'HTTPS')
-                              : '${s.rules.pingHttp ? 'HTTP' : 'HTTPS'} · ${clockText(DateTime.now().difference(s.since!))}',
-                          style: Studio.label(
-                            soft,
-                            size: 11.5,
-                            w: FontWeight.w800,
+                        SecondTick(
+                          builder: (context) => Text(
+                            s.since == null
+                                ? (s.rules.pingHttp ? 'HTTP' : 'HTTPS')
+                                : '${s.rules.pingHttp ? 'HTTP' : 'HTTPS'} · ${clockText(DateTime.now().difference(s.since!))}',
+                            style: Studio.label(
+                              soft,
+                              size: 11.5,
+                              w: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ],

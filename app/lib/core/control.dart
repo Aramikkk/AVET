@@ -3,12 +3,16 @@ import 'dart:io';
 
 /// A server as the running core reports it.
 class ServerState {
-  const ServerState(this.tag, this.delay);
+  const ServerState(this.tag, this.delay, [this.at]);
 
   final String tag;
 
   /// The last latency in ms; null: not measured or did not answer.
   final int? delay;
+
+  /// When the core last tested it (null: unknown). A server Auto lets sleep keeps its last delay for many minutes: by
+  /// this it is told from one tested in every round.
+  final DateTime? at;
 }
 
 /// The core's local control (on 127.0.0.1, with a secret): the servers' latency and the choice.
@@ -61,6 +65,17 @@ class Control {
       return d is int && d > 0 ? d : null;
     }
 
+    DateTime? timeOf(String tag) {
+      final history = (proxies[tag] as Map?)?['history'] as List?;
+      if (history == null || history.isEmpty) return null;
+      final t = (history.last as Map)['time'];
+      if (t is! String) return null;
+      // (Go writes nine digits of the second's fraction; Dart reads six)
+      return DateTime.tryParse(
+        t.replaceFirstMapped(RegExp(r'(\.\d{6})\d+'), (m) => m[1]!),
+      );
+    }
+
     return (
       selected: group['now'] as String,
       autoNow: (proxies[auto] as Map?)?['now'] as String?,
@@ -77,7 +92,8 @@ class Control {
       ai: (proxies['ai$suffix'] as Map?)?['now'] as String?,
       servers: [
         for (final tag in (group['all'] as List).cast<String>())
-          if (!tag.startsWith('auto')) ServerState(tag, delayOf(tag)),
+          if (!tag.startsWith('auto'))
+            ServerState(tag, delayOf(tag), timeOf(tag)),
       ],
     );
   }

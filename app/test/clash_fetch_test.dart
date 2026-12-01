@@ -17,7 +17,7 @@ proxies:
     servername: www.example.org
     client-fingerprint: chrome
     reality-opts:
-      public-key: PUBKEY
+      public-key: dJqaQLaZ0DkYVx2mH8bC5nPq3uXrTsEwYgFhJkLmNoP
       short-id: ab12
   - name: "Germany"
     type: trojan
@@ -51,12 +51,12 @@ void main() {
       expect(list.map((o) => o['tag']), [
         '🇸🇪 Швеция LTE Only',
         'Germany',
-        'Germany (2)',
+        'Germany · SS',
       ]);
       final tls = list[0]['tls']! as Map;
       expect(tls['reality'], {
         'enabled': true,
-        'public_key': 'PUBKEY',
+        'public_key': 'dJqaQLaZ0DkYVx2mH8bC5nPq3uXrTsEwYgFhJkLmNoP',
         'short_id': 'ab12',
       });
       expect(list[0]['flow'], 'xtls-rprx-vision');

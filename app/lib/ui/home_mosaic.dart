@@ -154,12 +154,14 @@ class _PingHeroState extends State<_PingHero> {
             Positioned(
               left: 16,
               top: 12,
-              child: Text(
-                // which poll the ping is made by (the scheme of the check), and how long it has gone
-                s.since == null
-                    ? (s.rules.pingHttp ? 'HTTP' : 'HTTPS')
-                    : '${s.rules.pingHttp ? 'HTTP' : 'HTTPS'} · ${clockText(DateTime.now().difference(s.since!))}',
-                style: Mosaic.label(ink.withValues(alpha: .75)),
+              child: SecondTick(
+                builder: (context) => Text(
+                  // which poll the ping is made by (the scheme of the check), and how long it has gone
+                  s.since == null
+                      ? (s.rules.pingHttp ? 'HTTP' : 'HTTPS')
+                      : '${s.rules.pingHttp ? 'HTTP' : 'HTTPS'} · ${clockText(DateTime.now().difference(s.since!))}',
+                  style: Mosaic.label(ink.withValues(alpha: .75)),
+                ),
               ),
             ),
             Positioned.fill(

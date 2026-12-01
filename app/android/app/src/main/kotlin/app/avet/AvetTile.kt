@@ -50,19 +50,13 @@ class AvetTile : TileService() {
     private fun startWithLastConfig(): Boolean {
         return try {
             if (VpnService.prepare(this) != null) return false
-            val last = listOf("last_start.json", "resume.json").firstNotNullOfOrNull { name ->
-                try {
-                    File(filesDir, name).takeIf { it.exists() }?.let { JSONObject(it.readText()) }
-                } catch (_: Exception) {
-                    null
-                }
-            } ?: return false
+            // (the config goes in its file: an intent cannot carry a big one)
+            val name = listOf("last_start.json", "resume.json").firstOrNull { File(filesDir, it).exists() }
+                ?: return false
             startForegroundService(
                 Intent(this, AvetService::class.java)
                     .setAction(AvetService.ACTION_START)
-                    .putExtra(AvetService.EXTRA_CONFIG, last.getString("config"))
-                    .putExtra(AvetService.EXTRA_SECRET, last.optString("secret", ""))
-                    .putExtra("memoryMb", last.optInt("memoryMb", 450)),
+                    .putExtra(AvetService.EXTRA_CONFIG_FILE, name),
             )
             true
         } catch (e: Exception) {

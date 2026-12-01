@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:avet/data/sub_name.dart';
+import 'package:avet/state/broken.dart';
 import 'package:avet/config/config_builder.dart';
 import 'package:avet/config/networks.dart';
 import 'package:avet/config/rule_lists.dart';
@@ -76,6 +78,7 @@ class RuleSettings {
     this.autoStart = true,
     this.lightLook = false,
     this.subHours = 6,
+    this.subLimit = 300,
     this.mtu = 0,
     this.dots = true,
     this.hidden = const ['BY', 'RU', 'EU', 'SO'],
@@ -222,6 +225,10 @@ class RuleSettings {
 
   /// the subscriptions are loaded again every so many hours (0: never)
   final int subHours;
+
+  /// the most servers of one subscription the app works with (0: all). A public list of six thousand servers made the
+  /// screen's thread busy for minutes at every poll and start; the countries are kept, a few of each.
+  final int subLimit;
 
   /// the tunnel's packet size (0: the default)
   final int mtu;
@@ -521,6 +528,7 @@ class RuleSettings {
     bool? autoStart,
     bool? lightLook,
     int? subHours,
+    int? subLimit,
     int? mtu,
     bool? dots,
     List<String>? hidden,
@@ -617,6 +625,7 @@ class RuleSettings {
     autoStart: autoStart ?? this.autoStart,
     lightLook: lightLook ?? this.lightLook,
     subHours: subHours ?? this.subHours,
+    subLimit: subLimit ?? this.subLimit,
     mtu: mtu ?? this.mtu,
     dots: dots ?? this.dots,
     hidden: hidden ?? this.hidden,
@@ -740,6 +749,7 @@ class RuleSettings {
     'autoStart': autoStart,
     'lightLook': lightLook,
     'subHours': subHours,
+    'subLimit': subLimit,
     'mtu': mtu,
     'dots': dots,
     'hidden': hidden,
@@ -752,6 +762,7 @@ class RuleSettings {
     'accentV': 4,
     'paperTone': paperTone,
     'dns': dns,
+    'dnsList': 2,
     'stack': stack,
     'strict': strict,
     'fragment': fragment,
@@ -849,6 +860,7 @@ class RuleSettings {
     autoStart: r['autoStart'] == true,
     lightLook: r['lightLook'] == true,
     subHours: r['subHours'] as int? ?? 0,
+    subLimit: r['subLimit'] as int? ?? 300,
     mtu: r['mtu'] as int? ?? 0,
     dots: r['dots'] != false,
     // (before 'regionV' 2 "without Russia and Belarus" took them out over the countries' switches, on Wi-Fi and on mobile
@@ -919,7 +931,9 @@ class RuleSettings {
       return _accentV4(v < map.length ? map[v] : v);
     }()),
     paperTone: r['paperTone'] as int? ?? 0,
-    dns: r['dns'] as int? ?? 0,
+    dns: r['dnsList'] == 2
+        ? r['dns'] as int? ?? 0
+        : dnsFromOldList(r['dns'] as int? ?? 0),
     stack: r['stack'] as String? ?? 'mixed',
     strict: r['strict'] != false,
     fragment: r['fragment'] == true,
@@ -1142,7 +1156,19 @@ class SubInfo {
             ? _host
             : title != null && title!.isNotEmpty
             ? title!
-            : (Uri.tryParse(url)?.host ?? ''));
+            : _siteName);
+
+  /// the name of a subscription that tells nothing of itself: its site; for a file in a repository on GitHub, the repository's
+  /// owner ("raw" said nothing, and was what the header showed)
+  String get _siteName {
+    final uri = Uri.tryParse(url);
+    final host = uri?.host ?? '';
+    if (host == 'raw.githubusercontent.com' &&
+        (uri?.pathSegments.isNotEmpty ?? false)) {
+      return uri!.pathSegments.first;
+    }
+    return host;
+  }
 
   Map<String, Object?> toJson() => {
     'url': url,
@@ -1235,6 +1261,7 @@ class EngineState {
     autoNow,
     subs,
     providers,
+    trimmed,
     updating,
     subFlash,
     exitIp,
@@ -1273,6 +1300,7 @@ class EngineState {
     this.exitIp = '',
     this.subs = const [],
     this.providers = const {},
+    this.trimmed = const {},
     this.vpnBytes = 0,
     this.directBytes = 0,
     this.sitesMeasured = false,
@@ -1354,6 +1382,9 @@ class EngineState {
   final List<SubInfo> subs;
   final Map<String, String> providers;
 
+  /// the subscriptions cut to the limit: their name and how many servers they have in all
+  final Map<String, int> trimmed;
+
   /// what this session moved through a server and direct
   final int vpnBytes;
   final int directBytes;
@@ -1406,8 +1437,23 @@ class EngineState {
 
   /// the servers of the network the phone is on that answered their last test, the fastest first
   List<ServerState> get answering =>
-      shown.where((s) => s.delay != null && s.delay! < 65000).toList()
+      shown
+          .where((s) => s.delay != null && s.delay! < 65000 && _awake(s))
+          .toList()
         ..sort((a, b) => a.delay!.compareTo(b.delay!));
+
+  /// the servers Auto lets sleep now: their last answer is older than two of its rounds (they are only tested in the
+  /// full rounds, a few at a time); they still count for the choice, but are not "active"
+  List<ServerState> get sleeping => shown
+      .where((s) => s.delay != null && s.delay! < 65000 && !_awake(s))
+      .toList();
+
+  bool _awake(ServerState s) {
+    final at = s.at;
+    if (at == null) return true;
+    final round = rules.rarePolls ? 4 : 2;
+    return DateTime.now().difference(at) < Duration(seconds: round * 120 + 30);
+  }
 
   EngineState copyWith({
     bool? ready,
@@ -1445,6 +1491,7 @@ class EngineState {
     String? exitIp,
     List<SubInfo>? subs,
     Map<String, String>? providers,
+    Map<String, int>? trimmed,
     int? vpnBytes,
     int? directBytes,
   }) => EngineState(
@@ -1482,6 +1529,7 @@ class EngineState {
     exitIp: exitIp ?? this.exitIp,
     subs: subs ?? this.subs,
     providers: providers ?? this.providers,
+    trimmed: trimmed ?? this.trimmed,
     vpnBytes: vpnBytes ?? this.vpnBytes,
     directBytes: directBytes ?? this.directBytes,
     subExpire: identical(subExpire, _keep)
@@ -1494,10 +1542,77 @@ final engineProvider = NotifierProvider<Engine, EngineState>(Engine.new);
 
 /// The app's one engine: the subscription, the rules, the connection and what the core reports while it runs.
 class Engine extends Notifier<EngineState> {
+  /// when the state last changed (Atlas's watch tells by it whether the page should have been built again)
+  static DateTime changedAt = DateTime.now();
+
+  @override
+  set state(EngineState value) {
+    changedAt = DateTime.now();
+    super.state = value;
+  }
+
   String? _dir;
 
   /// the app's folder (the journal and the saved data are in it)
   String? get dir => _dir;
+
+  /// A copy of the config the core runs, without keys and passwords, beside the diagnostic log: to read the real rules
+  /// after a run (which ones are there, which do nothing). Overwritten at every start; never throws.
+  void _dumpForAudit(Map<String, Object?> config) {
+    try {
+      const secret = {
+        'uuid',
+        'password',
+        'public_key',
+        'short_id',
+        'private_key',
+        'pre_shared_key',
+        'secret',
+        'username',
+        'auth_str',
+        'obfs',
+      };
+      Object? clean(Object? v) => switch (v) {
+        Map() => {
+          for (final e in v.entries)
+            '${e.key}': secret.contains(e.key) ? '…' : clean(e.value),
+        },
+        List() => [for (final x in v) clean(x)],
+        _ => v,
+      };
+      File(
+        '/storage/emulated/0/Android/data/app.avet/files/config_audit.json',
+      ).writeAsStringSync(jsonEncode(clean(config)));
+    } catch (_) {}
+  }
+
+  String? _frontCached;
+  bool _frontRead = false;
+
+  /// The server the deck of Atlas had in front last time: on a cold start the card is drawn with it at once (the
+  /// servers' states come a few seconds later, and until then the deck was empty: only the map was seen, and the rest
+  /// came in with a jerk).
+  String? get rememberedFront {
+    if (!_frontRead && _dir != null) {
+      _frontRead = true;
+      try {
+        final f = File('$_dir/last_front');
+        if (f.existsSync()) _frontCached = f.readAsStringSync();
+      } catch (_) {}
+    }
+    final t = _frontCached;
+    return t != null && state.servers.any((x) => x['tag'] == t) ? t : null;
+  }
+
+  void rememberFront(String tag) {
+    if (_dir == null || tag == _frontCached) return;
+    _frontCached = tag;
+    _frontRead = true;
+    try {
+      File('$_dir/last_front').writeAsStringSync(tag);
+    } catch (_) {}
+  }
+
   Control? _control;
   Timer? _poll;
   Timer? _probe;
@@ -1828,19 +1943,90 @@ class Engine extends Notifier<EngineState> {
       final hours = x.hours > 0 ? x.hours : general;
       if (hours <= 0) continue;
       if (now - x.at >= hours * 3600 * 1000) {
-        await updateSubscription(x.url, notify: false);
+        // (a refresh by the timer does not restart the tunnel: that is for what the user did)
+        _restartOnNewServers = false;
+        try {
+          await updateSubscription(x.url, notify: false);
+        } finally {
+          _restartOnNewServers = true;
+        }
       }
     }
   }
 
+  /// the servers the running core was given (its config is built once, at the start): a subscription added, switched on
+  /// or changed afterwards had its countries in the lists and not in the core, and they came only after a restart by hand
+  Set<String>? _runningTags;
+  Timer? _restartTimer;
+
+  /// false while the subscriptions are refreshed by the timer: a restart of the tunnel is for what the user did
+  bool _restartOnNewServers = true;
+
+  /// The servers are not the ones the core runs with: the core is started again (a moment after, so that several changes
+  /// in a row make one restart). Nothing when the VPN is off or the servers are the same.
+  void _restartForNewServers(Set<String> now) {
+    final running = _runningTags;
+    if (!state.on || running == null || !_restartOnNewServers) return;
+    if (now.length == running.length && now.containsAll(running)) return;
+    _restartTimer?.cancel();
+    _restartTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (!state.on) return;
+      diag(
+        'subs: the servers changed (${running.length} -> ${now.length}), the core starts again',
+      );
+      unawaited(restart());
+    });
+  }
+
   /// The servers of all the subscriptions together (a tag that is already taken gets a number), and which subscription each came from.
+  /// [servers] cut to [limit], a few of each country in turn (so every country stays) and the headers of sections ("━ ОБХОД ━")
+  /// kept with the servers under them; as they are when the list is short enough or [limit] is 0
+  List<Map<String, Object?>> _limited(
+    List<Map<String, Object?>> servers,
+    int limit,
+  ) {
+    if (limit <= 0 || servers.length <= limit) return servers;
+    final buckets = <String, List<int>>{};
+    for (var i = 0; i < servers.length; i++) {
+      final s = servers[i];
+      // (a section header has no address: it is kept as it is, and not counted)
+      if ('${s['server']}' == '0.0.0.0') continue;
+      buckets.putIfAbsent(_countryOf('${s['tag']}') ?? '', () => []).add(i);
+    }
+    final keep = <int>{
+      for (var i = 0; i < servers.length; i++)
+        if ('${servers[i]['server']}' == '0.0.0.0') i,
+    };
+    var taken = 0;
+    for (var round = 0; taken < limit; round++) {
+      var any = false;
+      for (final list in buckets.values) {
+        if (round < list.length && taken < limit) {
+          keep.add(list[round]);
+          taken++;
+          any = true;
+        }
+      }
+      if (!any) break;
+    }
+    return [
+      for (var i = 0; i < servers.length; i++)
+        if (keep.contains(i)) servers[i],
+    ];
+  }
+
   void _apply(List<SubInfo> subs) {
     final servers = <Map<String, Object?>>[];
     final providers = <String, String>{};
     final used = <String>{};
+    final trimmed = <String, int>{};
     for (final sub in subs) {
       if (!sub.enabled) continue;
-      for (final server in Links.parseSubscription(sub.body)) {
+      final parsed = Links.parseSubscription(sub.body);
+      if (state.rules.subLimit > 0 && parsed.length > state.rules.subLimit) {
+        trimmed[sub.name] = parsed.length;
+      }
+      for (final server in _limited(parsed, state.rules.subLimit)) {
         // a notice of the provider in the shape of a server (the device limit, "download the app") is not a server
         if (SubscriptionFetch.isDecoyServer(server)) continue;
         var tag = '${server['tag']}';
@@ -1850,6 +2036,12 @@ class Engine extends Notifier<EngineState> {
             sub.bs.contains(code) &&
             !Networks.isMobileOnly(tag)) {
           tag = '$tag${Links.whitelistMark}';
+        }
+        // the same name in another subscription: told by that subscription's letter ("№6 · C"), as the subscriptions
+        // are shortened at the top of the home screen
+        if (used.contains(tag)) {
+          final short = shortSub(sub.name);
+          if (short.isNotEmpty) tag = Links.withSuffix(tag, short[0]);
         }
         final base = tag;
         var n = 2;
@@ -1861,11 +2053,13 @@ class Engine extends Notifier<EngineState> {
         providers[tag] = sub.name;
       }
     }
+    _restartForNewServers({for (final s in servers) '${s['tag']}'});
     final first = subs.isEmpty ? null : subs.first;
     state = state.copyWith(
       subs: subs,
       servers: servers,
       providers: providers,
+      trimmed: trimmed,
       url: first?.url ?? '',
       subTitle: first?.name,
       subExpire: first?.expire,
@@ -2376,7 +2570,10 @@ class Engine extends Notifier<EngineState> {
   }
 
   void setRules(RuleSettings rules) {
+    final limitChanged = rules.subLimit != state.rules.subLimit;
     state = state.copyWith(rules: rules);
+    // (the limit of the servers of a subscription: the lists are made anew; the tunnel starts again if the servers are others)
+    if (limitChanged) _apply(state.subs);
     _rulesFile.writeAsStringSync(jsonEncode(rules.toJson()));
     unawaited(syncIcon());
   }
@@ -2880,6 +3077,13 @@ class Engine extends Notifier<EngineState> {
         'action': 'route',
         'outbound': ConfigBuilder.selectTag,
       });
+      // (and its check that the server carries traffic, and the speed test: through the server they measure)
+      list.insert(at < 0 ? list.length : at, {
+        'package_name': const ['app.avet'],
+        'domain': const ['speed.cloudflare.com'],
+        'action': 'route',
+        'outbound': ConfigBuilder.selectTag,
+      });
       // the geo services asked where the phone itself is: always direct (they must see the phone's own address)
       list.insert(at < 0 ? list.length : at, {
         'domain': Engine.placeServices,
@@ -2888,6 +3092,7 @@ class Engine extends Notifier<EngineState> {
       });
       route['rules'] = list;
     }
+    ConfigBuilder.localDnsForDirect(built);
     if (rules.appMode != 0 && rules.apps.isNotEmpty) {
       // the user's apps: listed ones go direct (1), or only listed ones go through the VPN, the rest direct (2)
       final route = built['route']! as Map<String, Object?>;
@@ -2997,7 +3202,7 @@ class Engine extends Notifier<EngineState> {
               }.contains(type)) {
             continue;
           }
-          m['detour'] = rules.chain;
+          if ((m['detour'] ?? '').toString().isEmpty) m['detour'] = rules.chain;
         }
       }
     }
@@ -3028,6 +3233,8 @@ class Engine extends Notifier<EngineState> {
       });
     }
     final config = jsonEncode(built);
+    _runningTags = {for (final s in state.servers) '${s['tag']}'};
+    _dumpForAudit(built);
     // below this the core is restarted by its own memory guard again and again (the tunnel never comes up)
     final memoryMb = rules.memoryMb > 0 && rules.memoryMb < 200
         ? 200
@@ -3181,9 +3388,19 @@ class Engine extends Notifier<EngineState> {
   Future<void> _comeBack() async {
     if (_foreground) return;
     _foreground = true;
+    // (the time away is not silence)
+    _answerAt = DateTime.now();
     // the live look starts at once: it waited for the service's answer (the collector saving and stopping), and when
     // that answer was late or did not come the screen stood still until the app was opened anew
     if (state.on) _startLive();
+    // what the background service did meanwhile (a server taken for a while in Auto's place) is known at once: the
+    // screen said "Вручную" until its first look ten seconds later
+    _readTemp();
+    // back after a while away (the night): is the server in use carrying traffic? Looked at once, not when some app's
+    // connections are seen standing (on waking, the bypass taken in the night was silent and nothing moved)
+    Timer(const Duration(seconds: 6), () {
+      if (_foreground && state.on) unawaited(_checkCarries(waking: true));
+    });
     try {
       await _vpn
           .invokeMethod<void>('uiForeground', {'on': true})
@@ -3211,6 +3428,11 @@ class Engine extends Notifier<EngineState> {
         const Duration(seconds: 30),
         (_) => unawaited(_refresh()),
       );
+      // (out of sight too: there the user's other apps are what stalls)
+      _carry = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => unawaited(_watchStall()),
+      );
       return;
     }
     // Superlight: everything is looked at half as often, and what only the other pages need is not looked at; fewer
@@ -3228,6 +3450,10 @@ class Engine extends Notifier<EngineState> {
     _conn = Timer.periodic(
       Duration(seconds: rare ? 8 : 2),
       (_) => unawaited(_connections()),
+    );
+    _carry = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(_watchStall()),
     );
     if (!light) {
       _sites = Timer.periodic(Duration(seconds: rare ? 30 : 12), (_) {
@@ -3292,6 +3518,8 @@ class Engine extends Notifier<EngineState> {
     _poll?.cancel();
     _probe?.cancel();
     _conn?.cancel();
+    _carry?.cancel();
+    _carry = null;
     _sites?.cancel();
     homeShown.removeListener(_seenHome);
     unawaited(_traffic?.cancel());
@@ -3346,11 +3574,12 @@ class Engine extends Notifier<EngineState> {
       );
       // another server now (chosen by hand, or Auto moved): where the traffic leaves from has changed too
       if (before != null && state.current != null && before != state.current) {
-        // another country: its speed, once the server has settled (a minute)
+        // another country: its speed, ten seconds after (a minute was too long to wait for it)
         if (countryOfTag(before) != countryOfTag(state.current!)) {
-          _speedLater(const Duration(minutes: 1));
+          _speedLater(const Duration(seconds: 10));
         }
         serverChanges.value++;
+        _serverChangedAt = DateTime.now();
         state = state.copyWith(exitIp: '');
         _ipTimer?.cancel();
         _ipTimer = Timer(
@@ -3629,22 +3858,291 @@ class Engine extends Notifier<EngineState> {
   int _lostInRow = 0;
   DateTime _rescuedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// the looks Auto was made to take for the same silent server (see [_rescueIfSilent])
+  int _rescues = 0;
+  String? _rescuedFrom;
+
   /// The server in use stopped answering (three probes in a row, some ten seconds): Auto compares its servers now, not
   /// at its next check (minutes away on mobile data), and leaves for one that answers. Not more often than every half
   /// minute; a server chosen by hand is left as it is.
+  /// when a probe last got its answer
+  DateTime _answerAt = DateTime.now();
+
   void _rescueIfSilent(int? delay) {
+    final now = DateTime.now();
     if (delay != null) {
       _lostInRow = 0;
+      _rescues = 0;
+      _answerAt = now;
       return;
     }
     _lostInRow++;
-    final auto = state.selected?.startsWith('auto') ?? false;
-    if (_lostInRow < 3 || !auto || !state.on || state.offline) return;
-    final now = DateTime.now();
-    if (now.difference(_rescuedAt) < const Duration(seconds: 30)) return;
+    final auto = _autoLike;
+    // three probes lost, or no answer for fifteen seconds: a lost probe waits out its timeout twice (ten seconds each),
+    // and three of them took a minute and a half before Auto even looked
+    final silent =
+        _lostInRow >= 3 ||
+        now.difference(_answerAt) > const Duration(seconds: 15);
+    if (!silent || !auto || !state.on || state.offline) return;
+    if (now.difference(_rescuedAt) < const Duration(seconds: 20)) return;
     _rescuedAt = now;
+    final current = state.current;
+    if (current != null && current == _rescuedFrom) {
+      _rescues++;
+    } else {
+      _rescues = 1;
+      _rescuedFrom = current;
+    }
+    // Auto looked again and stayed: the server answers Auto's short test but carries nothing (a whitelist server that
+    // let the test through and nothing else: Auto held it, and everything stood still). The app leaves it for the
+    // fastest other one, and gives the choice back to Auto in ten minutes.
+    if (_rescues >= 2 && current != null) {
+      _rescues = 0;
+      unawaited(_leaveSilent(current));
+      return;
+    }
     diag('ping: ${state.current} silent $_lostInRow probes, Auto compares now');
     unawaited(testAll());
+  }
+
+  /// The check that the server in use carries traffic, not only its pings: a small download (100 KB) through it. A
+  /// whitelist server let the short test of Auto and the pings through and stalled everything bigger (Обход 2): Auto
+  /// held it, and nothing loaded. When the download fails twice while the pings answer, Auto's choice leaves the server
+  /// for ten minutes; a server chosen by hand is only told about.
+  Timer? _carry;
+  bool _carrying = false;
+  String? _toldNoCarry;
+
+  /// true: the 100 KB came; false: they did not (the connection failed or stalled); null: the host refused or limited the
+  /// request (429, 5xx): that says nothing of the server, and a server must not be left for it
+  Future<bool?> _downloads() async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8)
+      ..findProxy = ((_) => 'DIRECT');
+    try {
+      const want = 100000;
+      final req = await client
+          .getUrl(Uri.parse('https://speed.cloudflare.com/__down?bytes=$want'))
+          .timeout(const Duration(seconds: 8));
+      final res = await req.close().timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        return res.statusCode == 429 ||
+                res.statusCode >= 500 ||
+                res.statusCode == 403
+            ? null
+            : false;
+      }
+      var got = 0;
+      await for (final chunk in res.timeout(const Duration(seconds: 6))) {
+        got += chunk.length;
+      }
+      return got >= want;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// when each connection through the VPN was first seen, and when the 100 KB were last asked for
+  final Map<String, DateTime> _seenConn = {};
+  final Map<String, int> _downOf = {};
+  DateTime _carryAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Looks for the sign of a stall, and only then downloads the 100 KB: apps opened connections through the server in
+  /// the last minute, and nothing at all comes through it now (no connection got a byte since the last look; some of
+  /// the new ones got a few KB first and then stood still: DPI lets the start of a connection through and stalls the
+  /// rest). While something does come, or nothing new is asked for (the phone lies idle), nothing is downloaded.
+  Future<void> _watchStall() async {
+    unawaited(_checkTemp());
+    final c = _control;
+    final tag = state.current;
+    if (c == null || tag == null || !state.on || state.offline || _carrying) {
+      return;
+    }
+    if (speed.value.running) return;
+    List<Conn> list;
+    try {
+      list = Conn.parse(await c.call('GET', '/connections'));
+    } catch (_) {
+      return;
+    }
+    final now = DateTime.now();
+    final ids = <String>{};
+    var stuck = 0;
+    var flowing = 0;
+    for (final e in list) {
+      if (e.direct) continue;
+      ids.add(e.id);
+      final first = _seenConn.putIfAbsent(e.id, () => now);
+      final before = _downOf[e.id];
+      _downOf[e.id] = e.down;
+      if (before != null && e.down > before) flowing++;
+      final age = now.difference(first);
+      // (a new one, asked for in the last minute, that stopped below 32 KB)
+      if (age >= const Duration(seconds: 8) &&
+          age < const Duration(seconds: 70) &&
+          e.up > 0 &&
+          e.down < 32768 &&
+          before != null &&
+          e.down == before) {
+        stuck++;
+      }
+    }
+    _seenConn.removeWhere((id, _) => !ids.contains(id));
+    _downOf.removeWhere((id, _) => !ids.contains(id));
+    if (stuck < 2 || flowing > 0) return;
+    if (now.difference(_carryAt) < const Duration(minutes: 2)) return;
+    _carryAt = now;
+    diag(
+      'carry: $stuck new connections through $tag stand still, nothing flows: checking 100 KB',
+    );
+    await _checkCarries();
+  }
+
+  Future<void> _checkCarries({bool waking = false}) async {
+    final tag = state.current;
+    if (_carrying || tag == null || !state.on || state.offline) return;
+    if (speed.value.running || _control == null) return;
+    // (in sight, only while the pings answer: a server that does not even answer them is the rescue's)
+    if (_foreground &&
+        !waking &&
+        (_lostInRow > 0 || state.pings.isEmpty || state.pings.last == null)) {
+      return;
+    }
+    _carrying = true;
+    try {
+      final first = await _downloads();
+      if (first != false) {
+        if (first == true && _toldNoCarry == tag) _toldNoCarry = null;
+        return;
+      }
+      await Future<void>.delayed(const Duration(seconds: 4));
+      if (state.current != tag || !state.on || state.offline) return;
+      if (await _downloads() != false) return;
+      // (the pings still answer: the server, not the network)
+      if ((!waking && _foreground && _lostInRow > 0) || state.offline) return;
+      final auto = _autoLike;
+      diag(
+        'carry: $tag answers the pings but 100 KB did not come through it twice (auto=$auto)',
+      );
+      if (auto) {
+        await _leaveSilent(tag);
+      } else if (_toldNoCarry != tag) {
+        _toldNoCarry = tag;
+        toast(
+          '${ServerName.of(tag).label} отвечает на пинг, но не пропускает трафик. Выберите другой сервер или автовыбор',
+        );
+      }
+    } finally {
+      _carrying = false;
+    }
+  }
+
+  /// the servers found carrying nothing, and when: left out of the app's own pick for ten minutes (it went from one
+  /// silent bypass to another and back)
+  final Map<String, DateTime> _bad = {};
+
+  bool _badNow(String tag) {
+    final at = _bad[tag];
+    return at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 10);
+  }
+
+  /// The server the app chose for a while instead of a silent one (and until when): Auto's choice still, not one made by
+  /// hand. Kept in a file: the screen made anew (the app closed, the phone folded) lost the timer that gave the choice
+  /// back to Auto, and the bypass taken for ten minutes stayed for good, as if chosen by hand, silent too.
+  ({String tag, DateTime until})? _temp;
+
+  File? get _tempFile => _dir == null ? null : File('$_dir/temp_pick');
+
+  /// (read anew every time: the background service writes it too)
+  void _readTemp() {
+    ({String tag, DateTime until})? read;
+    try {
+      final f = _tempFile;
+      final lines = f != null && f.existsSync()
+          ? f.readAsLinesSync()
+          : const <String>[];
+      if (lines.length >= 2) {
+        read = (
+          tag: lines[0],
+          until: DateTime.fromMillisecondsSinceEpoch(int.parse(lines[1])),
+        );
+      }
+    } catch (_) {}
+    _temp = read;
+    tempPick.value = read?.tag;
+  }
+
+  void _writeTemp() {
+    tempPick.value = _temp?.tag;
+    try {
+      final f = _tempFile;
+      if (f == null) return;
+      final t = _temp;
+      if (t == null) {
+        if (f.existsSync()) f.deleteSync();
+      } else {
+        f.writeAsStringSync(
+          '${t.tag}\n${t.until.millisecondsSinceEpoch}\n${ConfigBuilder.autoFor(state.network)}',
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// Auto chooses now: Auto itself, or a server the app took for a while in its place
+  bool get _autoLike {
+    if (state.selected?.startsWith('auto') ?? false) return true;
+    _readTemp();
+    return _temp != null && state.selected == _temp!.tag;
+  }
+
+  /// The while is over (or the user chose another): the choice goes back to Auto.
+  Future<void> _checkTemp() async {
+    _readTemp();
+    final t = _temp;
+    if (t == null || !state.on || state.selected == null) return;
+    if (state.selected != t.tag) {
+      _temp = null;
+      _writeTemp();
+      return;
+    }
+    if (DateTime.now().isBefore(t.until)) return;
+    _temp = null;
+    _writeTemp();
+    diag('ping: the while on ${t.tag} is over, back to Auto');
+    await choose(ConfigBuilder.autoFor(state.network));
+  }
+
+  Future<void> _leaveSilent(String silent) async {
+    _bad[silent] = DateTime.now();
+    markBroken(_dir, silent);
+    await testAll();
+    final pick = _fastest(except: silent);
+    if (pick == null || !state.on) {
+      diag('ping: $silent carries nothing, no other server answers');
+      return;
+    }
+    diag(
+      'ping: $silent answers Auto\'s test but carries nothing: ${pick.tag} chosen for ten minutes',
+    );
+    await _control?.choose(pick.tag);
+    await _refresh();
+    _temp = (
+      tag: pick.tag,
+      until: DateTime.now().add(const Duration(minutes: 10)),
+    );
+    _writeTemp();
+    toast(
+      '${ServerName.of(silent).label} не пропускает трафик: временно ${ServerName.of(pick.tag).label}',
+    );
+    unawaited(_watchBolt(pick.tag));
+    Timer(
+      const Duration(minutes: 10, seconds: 2),
+      () => unawaited(_checkTemp()),
+    );
   }
 
   Future<void> _connections() async {
@@ -3690,6 +4188,9 @@ class Engine extends Notifier<EngineState> {
 
   /// the server the bolt chose (the card says "Быстрый" while it is the one chosen); any other choice clears it
   static final bolted = ValueNotifier<String?>(null);
+
+  /// the server the app took for a while in Auto's place (a silent one left): the screen shows Auto, not "by hand"
+  static final tempPick = ValueNotifier<String?>(null);
 
   /// Where the phone is (its city), asked once a launch of a geo service by the phone's own address (the request goes
   /// direct, past the VPN): the point "Вы" on Atlas's map. Only the point and the city's name are kept, in memory.
@@ -3794,7 +4295,7 @@ class Engine extends Notifier<EngineState> {
     diag(
       'speed: the line got worse (${avg.round()} ms, usual ${base.round()}), measured again',
     );
-    unawaited(measureSpeed());
+    unawaited(_measureWhenSteady());
   }
 
   static String _today() {
@@ -3803,17 +4304,67 @@ class Engine extends Notifier<EngineState> {
   }
 
   /// measures the speed a few seconds after the VPN came up (the tunnel settled first)
-  // (twenty seconds: by then the start's own work, the servers' tests, the services, the address, is done and the line
-  // is the user's alone)
-  void _speedSoon() => _speedLater(const Duration(seconds: 20));
+  // (ten seconds: the start's first work is done by then; twenty, and a minute after a change of country, were too long
+  // to wait for the figure)
+  void _speedSoon() => _speedLater(const Duration(seconds: 10));
 
   /// One measurement waiting at a time: a later reason (Auto moved to another country just after the start, the network
   /// changed again) puts the waiting one off instead of adding a second, so a start does not measure twice in a row.
   void _speedLater(Duration after) {
     _speedTimer?.cancel();
     _speedTimer = Timer(after, () {
-      if (state.on && !state.rules.superLight) unawaited(measureSpeed());
+      if (state.on && !state.rules.superLight) unawaited(_measureWhenSteady());
     });
+  }
+
+  /// Whether the line is in a state to be measured: a server is being changed or sought (the bolt, Auto's look after a
+  /// silent server), there is no network, or the last answers are lost or very slow. Measured then, the figure was the
+  /// bad moment's, and the test ran while Auto was looking for a better server.
+  bool get _lineUnsteady {
+    if (state.offline || Engine.bestRunning.value || _carrying) return true;
+    if (_lostInRow > 0) return true;
+    if (DateTime.now().difference(_rescuedAt) < const Duration(seconds: 45)) {
+      return true;
+    }
+    // (the server was changed just now: the choice is settling)
+    if (DateTime.now().difference(_serverChangedAt) <
+        const Duration(seconds: 12)) {
+      return true;
+    }
+    final last = state.pings.length > 3
+        ? state.pings.sublist(state.pings.length - 3)
+        : state.pings;
+    if (last.isNotEmpty && last.every((p) => p == null)) return true;
+    final answered = last.whereType<int>().toList();
+    if (answered.length >= 2 &&
+        answered.reduce((a, b) => a + b) / answered.length > 1500) {
+      return true;
+    }
+    return false;
+  }
+
+  int _speedWaits = 0;
+  bool _speedLimited = false;
+  DateTime _speedCoolUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _speedStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _serverChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The automatic measurement, when the line is steady; else tried again in twenty seconds (six times at most).
+  Future<void> _measureWhenSteady() async {
+    final now = DateTime.now();
+    // (not more often than every ninety seconds, and not while the host's limit is being waited out: the tests asked
+    // every half minute were refused with 429 and showed no speed at all)
+    if (now.isBefore(_speedCoolUntil) ||
+        now.difference(_speedStartedAt) < const Duration(seconds: 90)) {
+      return;
+    }
+    if (_lineUnsteady && _speedWaits < 6) {
+      _speedWaits++;
+      _speedLater(const Duration(seconds: 20));
+      return;
+    }
+    _speedWaits = 0;
+    await measureSpeed();
   }
 
   /// whether the place was found in this launch (one kept from before is shown, but asked again once)
@@ -3844,7 +4395,11 @@ class Engine extends Notifier<EngineState> {
         if (found.isEmpty) return;
         ip = found.first.address;
       }
+      // (the services that go through the VPN come first: on a mobile network with a whitelist the others do not open,
+      // and the entry was then shown in Moscow whatever it was)
       for (final url in [
+        'https://ipwho.is/$ip',
+        'https://ipinfo.io/$ip/json',
         'https://ipapi.co/$ip/json/',
         'https://get.geojs.io/v1/ip/geo/$ip.json',
       ]) {
@@ -3857,9 +4412,19 @@ class Engine extends Notifier<EngineState> {
           req.headers.set('User-Agent', 'avet');
           final res = await req.close().timeout(const Duration(seconds: 6));
           final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
-          final lat = double.tryParse('${j['latitude']}');
-          final lon = double.tryParse('${j['longitude']}');
+          var lat = double.tryParse('${j['latitude']}');
+          var lon = double.tryParse('${j['longitude']}');
+          // (ipinfo.io: "55.75,37.61")
+          final loc = '${j['loc'] ?? ''}'.split(',');
+          if ((lat == null || lon == null) && loc.length == 2) {
+            lat = double.tryParse(loc[0]);
+            lon = double.tryParse(loc[1]);
+          }
           if (lat == null || lon == null) continue;
+          // an entry behind a CDN's name that is not in Russia is not the bridge's place: the map keeps its own
+          final country = '${j['country_code'] ?? j['country'] ?? ''}'
+              .toUpperCase();
+          if (country.length == 2 && country != 'RU') return;
           bridges.value = {
             ...bridges.value,
             tag: (lat: lat, lon: lon, city: '${j['city'] ?? ''}'),
@@ -3971,6 +4536,8 @@ class Engine extends Notifier<EngineState> {
       running: true,
     );
     // (the ping and the services are not measured meanwhile: they would share the line with the test)
+    _speedLimited = false;
+    _speedStartedAt = DateTime.now();
     double? direct;
     double? down;
     double? up;
@@ -3978,34 +4545,60 @@ class Engine extends Notifier<EngineState> {
       ..connectionTimeout = const Duration(seconds: 8)
       ..findProxy = ((_) => 'DIRECT');
     try {
-      // download: four seconds of 25 MB, counted as the direct one is (from the answer on, the first half second
-      // left out: the connection speeding up)
+      // download: four seconds of 25 MB over four connections at once (one TCP stream over a long way, as through a bridge
+      // abroad, fills the line by a third: the speed read as the stream's, not the tunnel's), counted as the direct one is
+      // (from the answer on, the first half second left out: the connection speeding up)
       try {
-        final req = await client.getUrl(
-          Uri.parse('https://speed.cloudflare.com/__down?bytes=25000000'),
-        );
-        final res = await req.close().timeout(const Duration(seconds: 8));
-        final watch = Stopwatch()..start();
-        var bytes = 0;
-        var fromBytes = -1;
-        var fromUs = 0;
-        final sub = res.listen((chunk) {
-          bytes += chunk.length;
-          if (fromBytes < 0 && watch.elapsedMilliseconds > 500) {
-            fromBytes = bytes;
-            fromUs = watch.elapsedMicroseconds;
+        Future<({int got, double s, int status})?> stream() async {
+          try {
+            final req = await client.getUrl(
+              Uri.parse('https://speed.cloudflare.com/__down?bytes=25000000'),
+            );
+            final res = await req.close().timeout(const Duration(seconds: 8));
+            final watch = Stopwatch()..start();
+            var bytes = 0;
+            var fromBytes = -1;
+            var fromUs = 0;
+            final sub = res.listen((chunk) {
+              bytes += chunk.length;
+              if (fromBytes < 0 && watch.elapsedMilliseconds > 500) {
+                fromBytes = bytes;
+                fromUs = watch.elapsedMicroseconds;
+              }
+            });
+            await Future.any([
+              sub.asFuture<void>(),
+              Future<void>.delayed(const Duration(seconds: 4)),
+            ]);
+            final s = (watch.elapsedMicroseconds - fromUs) / 1e6;
+            await sub.cancel();
+            return (
+              got: bytes - (fromBytes < 0 ? 0 : fromBytes),
+              s: s,
+              status: res.statusCode,
+            );
+          } catch (_) {
+            return null;
           }
-        });
-        await Future.any([
-          sub.asFuture<void>(),
-          Future<void>.delayed(const Duration(seconds: 4)),
-        ]);
-        final s = (watch.elapsedMicroseconds - fromUs) / 1e6;
-        await sub.cancel();
-        final got = bytes - (fromBytes < 0 ? 0 : fromBytes);
+        }
+
+        final parts = (await Future.wait([
+          for (var i = 0; i < 2; i++) stream(),
+        ])).whereType<({int got, double s, int status})>().toList();
+        final got = parts.fold<int>(0, (a, p) => a + p.got);
+        final s = parts.fold<double>(0, (a, p) => p.s > a ? p.s : a);
         if (got > 100000 && s > 0) down = got * 8 / s / 1e6;
-        if (down == null)
-          diag('speed: download ${res.statusCode}, $bytes bytes');
+        if (down == null) {
+          diag(
+            'speed: download ${parts.isEmpty ? 'failed' : parts.first.status}, $got bytes',
+          );
+          // (Cloudflare limits a test asked often: 429; rested for five minutes, not asked again every half minute, and
+          // not taken for a server that carries nothing)
+          if (parts.any((p) => p.status == 429)) {
+            _speedLimited = true;
+            _speedCoolUntil = DateTime.now().add(const Duration(minutes: 5));
+          }
+        }
       } catch (e) {
         diag('speed: download failed ${e.runtimeType}');
       }
@@ -4055,6 +4648,18 @@ class Engine extends Notifier<EngineState> {
       diag(
         'speed: down ${down?.toStringAsFixed(1)} up ${up?.toStringAsFixed(1)} direct ${direct?.toStringAsFixed(1)} Mbit/s',
       );
+      // What goes through the VPN goes over the same line: the line cannot be slower than what the tunnel just carried. The
+      // direct test (one stream, three seconds, to Yandex's mirror) sometimes reads lower than the tunnel's (Cloudflare,
+      // longer): the line is then at least the tunnel's figure.
+      if (down != null && direct != null && direct < down) direct = down;
+      // nothing came through the VPN while the phone's own network works: the server is checked at once (the pings
+      // still passed, and the stall watch saw no stuck connections of other apps)
+      if (down == null && direct != null && direct > 0 && !_speedLimited) {
+        diag(
+          'carry: the speed test got nothing through ${state.current}, checking 100 KB',
+        );
+        Timer(const Duration(seconds: 1), () => unawaited(_checkCarries()));
+      }
       speed.value = (
         down: down ?? before.down,
         up: up ?? before.up,
@@ -4074,38 +4679,44 @@ class Engine extends Notifier<EngineState> {
   /// The bolt: every server is measured anew and the one with the lowest delay is chosen by hand. After it the choice is
   /// watched: when the connection through that server stops answering or gets slow three checks running, the choice
   /// goes back to Auto.
+  /// The fastest server of the network's own that answered its last test ([except] left out); on mobile data, when no
+  /// whitelist server answers, the fastest spare one (an ordinary server). Null: none answered.
+  ServerState? _fastest({String? except}) {
+    final real = {for (final x in state.servers) '${x['tag']}'};
+    final mobile = state.network == 'mobile';
+    ServerState? pick;
+    for (final spare in mobile ? [false, true] : [false]) {
+      for (final e in state.states) {
+        final d = e.delay;
+        if (e.tag == except || _badNow(e.tag)) continue;
+        if (!real.contains(e.tag) || d == null || d <= 0 || d >= 65000) {
+          continue;
+        }
+        if (state.rules.byNetwork &&
+            Networks.isMobileOnly(e.tag) != (mobile && !spare)) {
+          continue;
+        }
+        // (a spare one only from a subscription whose spare servers are on)
+        if (spare && !sparesOf(state.providers[e.tag])) continue;
+        // (only what the network's Auto was given: a country switched off is not taken by the bolt either)
+        final given = state.networkTags[mobile ? 'mobile' : 'wifi'];
+        if (given != null && given.isNotEmpty && !given.contains(e.tag)) {
+          continue;
+        }
+        if (pick == null || d < pick.delay!) pick = e;
+      }
+      if (pick != null) break;
+    }
+    return pick;
+  }
+
   Future<void> chooseBest() async {
     if (bestRunning.value || !state.on) return;
     bestRunning.value = true;
     try {
       await Future.wait([testAll(), measureSites()]);
       await _refresh();
-      final real = {for (final x in state.servers) '${x['tag']}'};
-      final mobile = state.network == 'mobile';
-      // the fastest of the network's own servers; on mobile data, when no whitelist server answers, the fastest
-      // spare one (an ordinary server)
-      ServerState? pick;
-      for (final spare in mobile ? [false, true] : [false]) {
-        for (final e in state.states) {
-          final d = e.delay;
-          if (!real.contains(e.tag) || d == null || d <= 0 || d >= 65000) {
-            continue;
-          }
-          if (state.rules.byNetwork &&
-              Networks.isMobileOnly(e.tag) != (mobile && !spare)) {
-            continue;
-          }
-          // (a spare one only from a subscription whose spare servers are on)
-          if (spare && !sparesOf(state.providers[e.tag])) continue;
-          // (only what the network's Auto was given: a country switched off is not taken by the bolt either)
-          final given = state.networkTags[mobile ? 'mobile' : 'wifi'];
-          if (given != null && given.isNotEmpty && !given.contains(e.tag)) {
-            continue;
-          }
-          if (pick == null || d < pick.delay!) pick = e;
-        }
-        if (pick != null) break;
-      }
+      final pick = _fastest();
       if (pick == null) {
         toast('Ни один сервер не ответил');
         return;

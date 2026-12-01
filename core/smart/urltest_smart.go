@@ -82,18 +82,28 @@ type smartState struct {
 	pinned     map[string]bool // the servers the user pinned, read from [smartOptions.pins] when it changes
 	pinnedMod  time.Time
 
+	// the servers the app found carrying no traffic though they answer the tests (a 100 KB download through them failed):
+	// broken.json beside the memory, a tag and until when (unix seconds), read again when it changes
+	brokenTags map[string]time.Time
+	brokenMod  time.Time
+
 	// the network itself is not answering (next to no server answered the last round): the choice holds, and the
 	// servers are not marked down for it (see [networkDown])
 	down      bool
 	downSince time.Time
+
+	// the next round tests every server: a round of a few found none answering, and one of the others may (a whole
+	// provider's servers down at once looked like the network down, and the choice held a dead server)
+	fullNext bool
 }
 
-// networkDown tells a round in which the network failed, not the servers: of at least three servers tested, fewer
-// than one in five answered. Then every server "stopped answering" at once, and taking that as theirs made the choice
-// run from server to server (nine in seven minutes on a Wi-Fi that had lost its internet, where even the direct
-// connections did not open) and took their points away.
+// networkDown tells a round in which the network failed, not the servers: of at least three servers tested, none
+// answered. Then every server "stopped answering" at once, and taking that as theirs made the choice run from server to
+// server (nine in seven minutes on a Wi-Fi that had lost its internet, where even the direct connections did not open)
+// and took their points away. It is only told after a round of every server ([smartState.fullNext]): one of a few
+// down together may be one provider's servers, not the network.
 func networkDown(answered, tested int) bool {
-	return tested >= 3 && answered*5 < tested
+	return tested >= 3 && answered == 0
 }
 
 func newSmartState(logger log.Logger, name string, opt smartOptions) *smartState {
@@ -212,6 +222,9 @@ func (s *smartState) score(tag string, now time.Time) (float64, bool) {
 	if until, bad := s.badUntil[tag]; bad && until.After(now) {
 		sc += 300
 	}
+	if s.broken(tag, now) {
+		sc += 5000
+	}
 	sc += float64(s.priority.penalty(tag))
 	return sc, true
 }
@@ -256,7 +269,8 @@ func (g *URLTestGroup) smartTargets() []adapter.Outbound {
 		return g.outbounds
 	}
 	cur := s.pick[N.NetworkTCP]
-	full := s.lastFull.IsZero() || now.Sub(s.lastFull) >= s.opt.fullEvery || (cur != "" && s.dead(cur))
+	full := s.lastFull.IsZero() || now.Sub(s.lastFull) >= s.opt.fullEvery || (cur != "" && s.dead(cur)) || s.fullNext
+	s.fullNext = false
 	if len(s.samples) < len(g.outbounds)/2 {
 		full = true // too little is known yet to tell the best ones
 	}
@@ -314,6 +328,36 @@ func (g *URLTestGroup) smartTargets() []adapter.Outbound {
 	}
 	s.tested = chosen
 	return out
+}
+
+// broken tells a server the app found carrying no traffic, until its time is over. The tests Auto makes (a 204 page)
+// still pass through such a server (a whitelist bypass that lets the short test through and stalls everything bigger),
+// so by them alone it looked good, and Auto went back to it as soon as the app gave the choice back.
+func (s *smartState) broken(tag string, now time.Time) bool {
+	if s.opt.memory == "" {
+		return false
+	}
+	path := filepath.Join(filepath.Dir(s.opt.memory), "broken.json")
+	info, err := os.Stat(path)
+	if err != nil {
+		s.brokenTags, s.brokenMod = nil, time.Time{}
+		return false
+	}
+	if !info.ModTime().Equal(s.brokenMod) {
+		s.brokenMod = info.ModTime()
+		s.brokenTags = nil
+		if data, err := os.ReadFile(path); err == nil {
+			var m map[string]int64
+			if json.Unmarshal(data, &m) == nil {
+				s.brokenTags = make(map[string]time.Time, len(m))
+				for k, v := range m {
+					s.brokenTags[k] = time.Unix(v, 0)
+				}
+			}
+		}
+	}
+	until, ok := s.brokenTags[tag]
+	return ok && until.After(now)
 }
 
 // pins are the servers the user pinned (long press in the list): the file is read again only when it has changed.
@@ -404,7 +448,16 @@ func (g *URLTestGroup) smartRound() {
 			}
 		}
 	}
-	if networkDown(answered, len(fresh)) {
+	partial := s.tested != nil
+	if networkDown(answered, len(fresh)) && partial && s.down {
+		// still down: all of them again next round, nothing taken in
+		s.fullNext = true
+		return
+	} else if networkDown(answered, len(fresh)) && partial {
+		// only some servers were tested and none answered: taken as theirs (one provider's servers can be down together),
+		// and all of them are tested next round before the network is blamed
+		s.fullNext = true
+	} else if networkDown(answered, len(fresh)) {
 		if !s.down {
 			s.down, s.downSince = true, now
 			if s.logger != nil {
@@ -413,7 +466,7 @@ func (g *URLTestGroup) smartRound() {
 		}
 		return
 	}
-	if s.down {
+	if s.down && answered > 0 {
 		s.down = false
 		if s.logger != nil {
 			s.logger.Warn(fmt.Sprintf("smart[%s]: the network answers again after %s", s.name, now.Sub(s.downSince).Round(time.Second)))
@@ -475,6 +528,9 @@ func (s *smartState) decide(g *URLTestGroup, network string, now time.Time) {
 		switchNow = true
 		reason = "the server stopped answering"
 		s.badUntil[cur] = now.Add(20 * time.Minute)
+	} else if s.broken(cur, now) {
+		switchNow = true
+		reason = "the app found it carries no traffic"
 	} else {
 		need := float64(s.opt.gainMs)
 		if p := curScore * float64(s.opt.gainPct) / 100; p > need {
@@ -792,6 +848,9 @@ func (s *smartState) points(tag string, now time.Time, fastest float64) (pointsO
 	if until, bad := s.badUntil[tag]; bad && until.After(now) {
 		p.misc -= 15
 	}
+	if s.broken(tag, now) {
+		p.misc -= 300
+	}
 	p.total = p.speed + p.steady + p.habit + p.real + p.misc
 	return p, true
 }
@@ -844,6 +903,9 @@ func (s *smartState) decidePoints(g *URLTestGroup, network string, now time.Time
 		switchNow = true
 		reason = "the server stopped answering"
 		s.badUntil[cur] = now.Add(20 * time.Minute)
+	} else if s.broken(cur, now) {
+		switchNow = true
+		reason = "the app found it carries no traffic"
 	} else {
 		need := float64(s.opt.gainPts)
 		cc, bc := countryOf(cur), countryOf(best.Tag())

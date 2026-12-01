@@ -8,16 +8,26 @@ import 'dart:typed_data';
 String? dotName(String ip) =>
     ip.startsWith('77.88.8.') ? 'common.dot.dns.yandex.net' : null;
 
-/// The DNS servers the app can use (DNS over HTTPS, asked by address; Yandex over TLS): the order is kept, a stored choice is the index.
+/// The DNS servers the app can use (DNS over HTTPS, asked by address): Google and Cloudflare with their spare ones only
+/// (Yandex, AdGuard and OpenDNS were taken out). A stored choice is the index; one stored with the longer list of before
+/// is read through [dnsFromOldList].
 const dnsServers = <({String name, String ip})>[
   (name: 'Google', ip: '8.8.8.8'),
   (name: 'Cloudflare', ip: '1.1.1.1'),
-  (name: 'Яндекс', ip: '77.88.8.8'),
-  (name: 'AdGuard', ip: '94.140.14.14'),
-  (name: 'OpenDNS', ip: '208.67.222.222'),
   (name: 'Google (запасной)', ip: '8.8.4.4'),
   (name: 'Cloudflare (запасной)', ip: '1.0.0.1'),
 ];
+
+/// A choice stored with the list of before (Google, Cloudflare, Yandex, AdGuard, OpenDNS, the two spare ones, then
+/// "own"): the same server where it is still there, Google for the ones taken out, "own" kept as "own".
+int dnsFromOldList(int old) => switch (old) {
+  0 => 0,
+  1 => 1,
+  5 => 2,
+  6 => 3,
+  7 => dnsServers.length,
+  _ => 0,
+};
 
 /// A DNS query for the name "example.com" (type A), as DNS over HTTPS takes it in the `dns` parameter.
 String _query() {

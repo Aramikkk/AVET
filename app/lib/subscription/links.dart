@@ -15,11 +15,78 @@ import 'package:avet/subscription/tls_extras.dart';
 abstract final class Links {
   /// The outbounds of a subscription's body; links that can not be read are skipped. Every tag is unique.
   static List<Map<String, Object?>> parseSubscription(String body) {
+    final all = _parseAll(body);
+    // (what the core would refuse is mended or left out: one server it cannot take made the whole config fail and the
+    // connection never began, with the other thousand servers perfectly good)
+    return [
+      for (final s in all)
+        if (_mend(s) case final mended?) mended,
+    ];
+  }
+
+  /// the fingerprints of uTLS the core knows
+  static const _fingerprints = {
+    'chrome',
+    'firefox',
+    'edge',
+    'safari',
+    '360',
+    'qq',
+    'ios',
+    'android',
+    'random',
+    'randomized',
+    'chrome_psk',
+    'chrome_psk_shuffle',
+    'chrome_padding_psk_shuffle',
+    'chrome_pq',
+    'chrome_pq_psk',
+  };
+
+  static final _realityKey = RegExp(r'^[A-Za-z0-9_\-]{43}=?$');
+
+  /// A server the core can take: an unknown fingerprint becomes Chrome, a packet encoding of "none" is no encoding, the
+  /// Vision flow's "-udp443" variant is the Vision flow; a server whose Reality key cannot be a key is left out (null).
+  static Map<String, Object?>? _mend(Map<String, Object?> s) {
+    final out = Map<String, Object?>.of(s);
+    final tls = out['tls'];
+    if (tls is Map) {
+      final t = Map<String, Object?>.of(tls.cast<String, Object?>());
+      final utls = t['utls'];
+      if (utls is Map) {
+        final fp = '${utls['fingerprint']}'.toLowerCase();
+        if (!_fingerprints.contains(fp)) {
+          t['utls'] = {
+            ...utls.cast<String, Object?>(),
+            'fingerprint': 'chrome',
+          };
+        }
+      }
+      final reality = t['reality'];
+      if (reality is Map && reality['enabled'] == true) {
+        final key = '${reality['public_key'] ?? ''}';
+        if (!_realityKey.hasMatch(key)) return null;
+        if (t['utls'] is! Map) {
+          t['utls'] = {'enabled': true, 'fingerprint': 'chrome'};
+        }
+      }
+      out['tls'] = t;
+    }
+    final pe = '${out['packet_encoding'] ?? ''}';
+    if (pe == 'none') out.remove('packet_encoding');
+    final flow = '${out['flow'] ?? ''}';
+    if (flow.startsWith('xtls-rprx-vision') && flow != 'xtls-rprx-vision') {
+      out['flow'] = 'xtls-rprx-vision';
+    }
+    return out;
+  }
+
+  static List<Map<String, Object?>> _parseAll(String body) {
     final used = <String>{};
     if (Clash.looksLike(body)) {
       return [
         for (final o in sections(Clash.parse(body)))
-          {...o, 'tag': _unique(o['tag']! as String, used)},
+          {...o, 'tag': _unique(o['tag']! as String, used, o)},
       ];
     }
     if (JsonConfig.looksLike(body)) {
@@ -27,7 +94,7 @@ abstract final class Links {
       if (json.isNotEmpty) {
         return [
           for (final o in json)
-            {...o, 'tag': _unique(o['tag']! as String, used)},
+            {...o, 'tag': _unique(o['tag']! as String, used, o)},
         ];
       }
     }
@@ -41,7 +108,7 @@ abstract final class Links {
     }
     return [
       for (final o in sections(read))
-        {...o, 'tag': _unique(o['tag']! as String, used)},
+        {...o, 'tag': _unique(o['tag']! as String, used, o)},
     ];
   }
 
@@ -443,10 +510,44 @@ abstract final class Links {
 
   static bool _isTrue(String? v) => v == '1' || v?.toLowerCase() == 'true';
 
-  static String _unique(String tag, Set<String> used) {
+  /// [tag] with [suffix] put after the name, before the whitelist mark ("№6 · XHTTP · БС")
+  static String withSuffix(String tag, String suffix) =>
+      tag.endsWith(whitelistMark)
+      ? '${tag.substring(0, tag.length - whitelistMark.length)} · $suffix$whitelistMark'
+      : '$tag · $suffix';
+
+  /// What tells a server apart from another of the same name: its transport (XHTTP, WS, gRPC), else Reality, else
+  /// its protocol.
+  static String _kind(Map<String, Object?> o) {
+    final transport = (o['transport'] as Map?)?['type'];
+    if (transport is String && transport.isNotEmpty) {
+      return switch (transport) {
+        'grpc' => 'gRPC',
+        'httpupgrade' => 'HTTPUpgrade',
+        _ => transport.toUpperCase(),
+      };
+    }
+    final reality = ((o['tls'] as Map?)?['reality'] as Map?)?['enabled'];
+    if (reality == true) return 'Reality';
+    return switch ('${o['type']}') {
+      'hysteria2' => 'Hy2',
+      'hysteria' => 'Hysteria',
+      'shadowsocks' => 'SS',
+      'trojan' => 'Trojan',
+      'vmess' => 'VMess',
+      'anytls' => 'AnyTLS',
+      final t => t.toUpperCase(),
+    };
+  }
+
+  /// A tag not taken yet: a second server of the same name is told by what it is (" · XHTTP"), not by a bare number
+  /// ("(2)" said nothing); only when that is taken too, a number.
+  static String _unique(String tag, Set<String> used, Map<String, Object?> o) {
     var t = tag;
+    if (used.contains(t)) t = withSuffix(tag, _kind(o));
+    final base = t;
     for (var n = 2; used.contains(t); n++) {
-      t = '$tag ($n)';
+      t = '$base ($n)';
     }
     used.add(t);
     return t;

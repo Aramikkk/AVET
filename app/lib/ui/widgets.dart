@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:avet/ui/backdrops.dart';
@@ -672,6 +673,45 @@ String bytesText(num bytes, {bool perSecond = false}) {
       ? v.toStringAsFixed(0)
       : v.toStringAsFixed(1).replaceFirst('.', ',');
   return '$text ${units[i]}${perSecond ? '/с' : ''}';
+}
+
+/// Builds its child anew at every turn of the second (on the second itself): the time online went by the polls before,
+/// two or three seconds apart and not even, and the clock limped and jumped.
+class SecondTick extends StatefulWidget {
+  const SecondTick({super.key, required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  State<SecondTick> createState() => _SecondTickState();
+}
+
+class _SecondTickState extends State<SecondTick> {
+  Timer? _timer;
+
+  void _next() {
+    final now = DateTime.now();
+    _timer = Timer(Duration(milliseconds: 1000 - now.millisecond + 5), () {
+      if (!mounted) return;
+      setState(() {});
+      _next();
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _next();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 String clockText(Duration d) {

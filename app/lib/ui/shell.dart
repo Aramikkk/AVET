@@ -372,7 +372,7 @@ class _ShellState extends ConsumerState<Shell>
                             // (not cut at its edges: the shadows of the blocks reach past the bottom of the page)
                             clipBehavior: Clip.none,
                             key: _nav,
-                            observers: [_watch],
+                            observers: [_watch, RouteLog('tabs')],
                             onGenerateRoute: (_) => PageRouteBuilder<void>(
                               pageBuilder: (context, _, _) =>
                                   ValueListenableBuilder<int>(

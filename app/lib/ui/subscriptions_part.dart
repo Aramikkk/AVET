@@ -384,6 +384,8 @@ class _Subscription extends ConsumerWidget {
                               child: Text(
                                 x.total > 0
                                     ? '${bytesText(x.used)} / ${bytesText(x.total)}'
+                                    : s.trimmed.containsKey(x.name)
+                                    ? '${s.providers.values.where((t) => t == x.name).length} из ${s.trimmed[x.name]} серверов'
                                     : '${s.providers.values.where((t) => t == x.name).length} ${serversWord(s.providers.values.where((t) => t == x.name).length).toLowerCase()}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -493,6 +495,43 @@ class _Subscription extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Text(
                   'Серверы загружаются заново, пока приложение работает. Для отдельной подписки период задаётся на её странице.',
+                  style: desc(context, 10.5),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const Icon(Icons.dns_rounded, size: 20),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Серверов из подписки',
+                      style: mono(context, 14.5, weight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SegmentedChoice(
+                  height: 40,
+                  compact: true,
+                  labels: const ['100', '300', '1000', 'Все'],
+                  icons: const [
+                    Icons.circle,
+                    Icons.circle,
+                    Icons.circle,
+                    Icons.circle,
+                  ],
+                  selected: const [
+                    100,
+                    300,
+                    1000,
+                    0,
+                  ].indexOf(s.rules.subLimit).clamp(0, 3),
+                  onChanged: (i) => engine.setRules(
+                    s.rules.copyWith(subLimit: const [100, 300, 1000, 0][i]),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Публичные списки бывают на тысячи серверов: приложение тормозит на каждом шаге. Берётся не больше этого числа серверов из каждой подписки, понемногу из каждой страны. Если подписка длиннее, на её карточке написано, сколько из скольких.',
                   style: desc(context, 10.5),
                 ),
               ],

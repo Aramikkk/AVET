@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:avet/config/config_builder.dart';
 import 'package:avet/subscription/tls_extras.dart';
 import 'package:avet/subscription/xhttp.dart';
 
@@ -39,6 +40,22 @@ abstract final class JsonConfig {
       if (outbounds is! List) return;
       final remarks = '${c['remarks'] ?? c['remark'] ?? name ?? ''}'.trim();
       final before = out.length;
+      // one named Xray config with several servers in it is ONE server with its helpers (Atlanta's: the server, a
+      // fallback reached through a Russian bridge, the bridge itself, a server for YouTube), not that many servers: taken
+      // one by one they were listed as "Франция · Reality (2)" and so on, most of them did not work alone (a fallback
+      // without its bridge), and some led elsewhere than their name said
+      if (remarks.isNotEmpty &&
+          outbounds
+                  .whereType<Map>()
+                  .where((o) => o.containsKey('protocol'))
+                  .length >
+              1) {
+        final one = _xrayConfig(c, outbounds, remarks);
+        if (one.isNotEmpty) {
+          out.addAll(one);
+          return;
+        }
+      }
       for (final o in outbounds) {
         if (o is! Map) continue;
         final one = o.containsKey('protocol') ? _xray(o, remarks) : _singbox(o);
@@ -84,6 +101,87 @@ abstract final class JsonConfig {
     m['type'] = type;
     m['tag'] = '${m['tag'] ?? '${o['server']}:${o['server_port']}'}';
     return m;
+  }
+
+  /// The servers of one named Xray config: its main server (the `proxy` outbound, else the first), and the fallback its
+  /// balancer names (`fallbackTag`), reached the way the config reaches it: through the outbound its `dialerProxy` names
+  /// (a bridge, kept hidden from the lists and the choice: [ConfigBuilder.isHidden]). The rest (a bridge on its own, a
+  /// server kept for one service) is left out.
+  static List<Map<String, Object?>> _xrayConfig(
+    Map c,
+    List outbounds,
+    String remarks,
+  ) {
+    final conv = <String, Map<String, Object?>>{};
+    final raw = <String, Map>{};
+    String? first;
+    for (final o in outbounds) {
+      if (o is! Map || !o.containsKey('protocol')) continue;
+      final tag = '${o['tag'] ?? ''}';
+      final one = _xray(o, remarks);
+      if (one == null || tag.isEmpty) continue;
+      conv[tag] = one;
+      raw[tag] = o;
+      first ??= tag;
+    }
+    if (first == null) return const [];
+    final main = conv.containsKey('proxy') ? 'proxy' : first;
+    final result = <Map<String, Object?>>[
+      {...conv[main]!, 'tag': remarks},
+    ];
+    // the spare servers of the config, in the order its balancers name them: the fallback of each, then the servers of
+    // its `costs` (a "leastLoad" balancer of Chillguy's: the first server, then the ones it falls back to in turn)
+    final spare = <String>[];
+    void add(Object? tag) {
+      if (tag is String &&
+          tag != main &&
+          conv.containsKey(tag) &&
+          !spare.contains(tag)) {
+        spare.add(tag);
+      }
+    }
+
+    final routing = c['routing'];
+    final balancers = routing is Map ? routing['balancers'] : null;
+    if (balancers is List) {
+      for (final b in balancers) {
+        if (b is! Map) continue;
+        add(b['fallbackTag']);
+        final settings = (b['strategy'] is Map)
+            ? (b['strategy'] as Map)['settings']
+            : null;
+        final costs = settings is Map ? settings['costs'] : null;
+        if (costs is List) {
+          for (final x in costs) {
+            if (x is Map && x['regexp'] != true) add(x['match']);
+          }
+        }
+      }
+    }
+    var n = 0;
+    for (final fallback in spare) {
+      n++;
+      final word = n == 1 ? 'запасной' : 'запасной $n';
+      final dialer = _dialerOf(raw[fallback]!);
+      if (dialer == null) {
+        result.add({...conv[fallback]!, 'tag': '$remarks · $word'});
+      } else if (dialer != main && conv.containsKey(dialer)) {
+        // (the bridge goes with it, inside: the config gets it as an outbound of its own, see [ConfigBuilder.build])
+        result.add({
+          ...conv[fallback]!,
+          'tag': '$remarks · через мост${n == 1 ? '' : ' $n'}',
+          ConfigBuilder.hopKey: conv[dialer]!,
+        });
+      }
+    }
+    return result;
+  }
+
+  static String? _dialerOf(Map o) {
+    final s = o['streamSettings'];
+    final sockopt = s is Map ? s['sockopt'] : null;
+    final d = sockopt is Map ? sockopt['dialerProxy'] : null;
+    return d is String && d.isNotEmpty ? d : null;
   }
 
   static Map<String, Object?>? _xray(Map o, String remarks) {

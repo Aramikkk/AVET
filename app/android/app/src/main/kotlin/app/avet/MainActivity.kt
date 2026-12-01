@@ -1,6 +1,8 @@
 package app.avet
 
 import android.content.Intent
+import java.io.File
+import org.json.JSONObject
 import android.net.VpnService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -259,8 +261,8 @@ class MainActivity : FlutterActivity() {
                     requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 3)
                     result.success(true)
                 }
-                // the download speed past the VPN: the same test file by the phone's own network (bound to it, not the
-                // tunnel), three seconds; Mbit/s or null
+                // the download speed past the VPN: a test file by the phone's own network (bound to it, not the
+                // tunnel), four seconds over four connections; Mbit/s or null
                 "speedDirect" -> {
                     Thread {
                         var mbit: Double? = null
@@ -304,7 +306,7 @@ class MainActivity : FlutterActivity() {
                                     return null
                                 }
                                 // four seconds; the first half second (the connection speeding up) is not counted
-                                fun measure(conn: java.net.HttpURLConnection): Double? {
+                                fun measure(conn: java.net.HttpURLConnection): Pair<Long, Double>? {
                                     val start = System.nanoTime()
                                     var bytes = 0L
                                     var from = 0L
@@ -327,7 +329,7 @@ class MainActivity : FlutterActivity() {
                                     }
                                     val s = (System.nanoTime() - (if (from > 0) from else start)) / 1e9
                                     val got = bytes - fromBytes
-                                    return if (got > 100_000 && s > 0) got * 8 / s / 1e6 else null
+                                    return if (got > 100_000 && s > 0) Pair(got, s) else null
                                 }
                                 val sources = listOf(
                                     listOf(
@@ -335,11 +337,25 @@ class MainActivity : FlutterActivity() {
                                         "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-desktop-amd64.iso",
                                     ),
                                 )
+                                // four connections at once, the sum of what they carried: one stream does not fill an LTE line
+                                // (the tunnel's test is made the same way, and the line cannot read slower than what went through it)
                                 for (urls in sources) {
                                     for (u in urls) {
-                                        val c = try { open(u) } catch (_: Exception) { null } ?: continue
-                                        val m = try { measure(c) } catch (_: Exception) { null }
-                                        if (m != null && (mbit == null || m > mbit!!)) mbit = m
+                                        val parts = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, Double>>()
+                                        val workers = (0 until 4).map {
+                                            Thread {
+                                                try {
+                                                    val c = open(u)
+                                                    if (c != null) measure(c)?.let { r -> parts.add(r) }
+                                                } catch (_: Exception) {}
+                                            }.also { w -> w.start() }
+                                        }
+                                        workers.forEach { w -> w.join(12000) }
+                                        if (parts.isEmpty()) continue
+                                        val got = parts.sumOf { p -> p.first }
+                                        val s = parts.maxOf { p -> p.second }
+                                        val m = got * 8 / s / 1e6
+                                        if (mbit == null || m > mbit!!) mbit = m
                                         break
                                     }
                                 }
@@ -380,13 +396,27 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "start" -> {
-                    val intent = Intent(this, AvetService::class.java)
-                        .setAction(AvetService.ACTION_START)
-                        .putExtra(AvetService.EXTRA_CONFIG, call.argument<String>("config"))
-                        .putExtra(AvetService.EXTRA_SECRET, call.argument<String>("secret"))
-                        .putExtra("memoryMb", call.argument<Int>("memoryMb") ?: 450)
-                    startForegroundService(intent)
-                    result.success(true)
+                    // The config goes to the service in a file, not in the intent: a subscription of thousands of servers makes
+                    // a config of megabytes, and an intent over about a megabyte fails with TransactionTooLargeException
+                    // (the connection never began, a short message and nothing else).
+                    val config = call.argument<String>("config") ?: ""
+                    val secret = call.argument<String>("secret") ?: ""
+                    val memory = call.argument<Int>("memoryMb") ?: 450
+                    try {
+                        val file = File(filesDir, "last_start.json")
+                        val tmp = File(filesDir, "last_start.json.tmp")
+                        tmp.writeText(
+                            JSONObject().put("config", config).put("secret", secret).put("memoryMb", memory).toString(),
+                        )
+                        if (!tmp.renameTo(file)) file.writeText(tmp.readText())
+                        val intent = Intent(this, AvetService::class.java)
+                            .setAction(AvetService.ACTION_START)
+                            .putExtra(AvetService.EXTRA_CONFIG_FILE, "last_start.json")
+                        startForegroundService(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("start", e.message, null)
+                    }
                 }
                 "stop" -> {
                     startService(Intent(this, AvetService::class.java).setAction(AvetService.ACTION_STOP))

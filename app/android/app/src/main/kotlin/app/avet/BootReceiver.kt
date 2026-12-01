@@ -30,12 +30,8 @@ class BootReceiver : BroadcastReceiver() {
                 return
             }
             // the last config the app built; else the last start the service kept
-            val last = listOf("last_start.json", "resume.json").firstNotNullOfOrNull { name ->
-                try {
-                    File(context.filesDir, name).takeIf { it.exists() }?.let { JSONObject(it.readText()) }
-                } catch (_: Exception) { null }
-            }
-            if (last == null) {
+            val name = listOf("last_start.json", "resume.json").firstOrNull { File(context.filesDir, it).exists() }
+            if (name == null) {
                 Log.w(TAG, "boot: no config to start with (the app has to connect once)")
                 note(context, "WARN", "no config to start with: connect once in the app")
                 return
@@ -45,9 +41,7 @@ class BootReceiver : BroadcastReceiver() {
             context.startForegroundService(
                 Intent(context, AvetService::class.java)
                     .setAction(AvetService.ACTION_START)
-                    .putExtra(AvetService.EXTRA_CONFIG, last.getString("config"))
-                    .putExtra(AvetService.EXTRA_SECRET, last.optString("secret", ""))
-                    .putExtra("memoryMb", last.optInt("memoryMb", 450)),
+                    .putExtra(AvetService.EXTRA_CONFIG_FILE, name),
             )
         } catch (e: Exception) {
             Log.e(TAG, "boot: failed", e)

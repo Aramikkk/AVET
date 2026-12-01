@@ -119,7 +119,9 @@ class _Panel extends ConsumerWidget {
         ? 'через них шёл трафик'
         : all
         ? (s.network == 'mobile' ? 'сеть LTE' : 'сеть Wi-Fi')
-        : 'отвечают на пинг';
+        : s.sleeping.isEmpty
+        ? 'отвечают на пинг'
+        : 'отвечают на пинг · ещё ${s.sleeping.length} спят до проверки';
     final auto = ConfigBuilder.autoFor(s.network);
     final panel = Container(
       constraints: BoxConstraints(

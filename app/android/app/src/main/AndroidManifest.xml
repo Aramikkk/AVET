@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- the QR code of a subscription is read with the camera (asked when the scanner opens; the app works without it) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- the core asks the system for a network of its own (requestNetwork): some systems (car head units, older Android) refuse without it -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />

@@ -398,7 +398,8 @@ abstract final class Rules {
       'tag': tag,
       'outbounds': servers,
       'url': url,
-      'interval': o.rarePolls ? '4m' : '2m',
+      // (every five minutes: the multi-servers' checks every two cost the battery more than the figures were worth)
+      'interval': o.rarePolls ? '10m' : '5m',
       'idle_timeout': '30m',
       'tolerance': tolerance,
       // what's open stays where it is (a call, a video); new connections go through the new server
@@ -412,9 +413,9 @@ abstract final class Rules {
       // the smart choice lets most servers sleep: the best ones (and a few in turn) are tested, the rest rest
       if (tag.startsWith('site-') &&
           (tag.endsWith('-mobile') ? o.sleepLte : o.sleepWifi)) ...{
-        'smart_active': 6,
+        'smart_active': 4,
         'smart_explore': 2,
-        'smart_full': '30m',
+        'smart_full': '60m',
         'smart_warm': '5m',
       },
     };

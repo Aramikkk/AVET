@@ -53,6 +53,9 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_START = "app.avet.START"
         const val ACTION_STOP = "app.avet.STOP"
         const val EXTRA_CONFIG = "config"
+
+        /** the name of a file in the app's own folder that holds the config, the secret and the memory (see onStartCommand) */
+        const val EXTRA_CONFIG_FILE = "configFile"
         const val EXTRA_SECRET = "secret"
         private const val TAG = "AvetService"
         private const val CHANNEL = "vpn_quiet"
@@ -175,6 +178,18 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         var cfg = intent?.getStringExtra(EXTRA_CONFIG)
         var key = intent?.getStringExtra(EXTRA_SECRET) ?: ""
         var memory = intent?.getIntExtra("memoryMb", 450) ?: 450
+        // the config in a file (an intent cannot carry a big one)
+        val fromFile = intent?.getStringExtra(EXTRA_CONFIG_FILE)
+        if (cfg == null && fromFile != null) {
+            try {
+                val last = org.json.JSONObject(File(filesDir, fromFile).readText())
+                cfg = last.getString("config")
+                key = last.optString("secret", "")
+                memory = last.optInt("memoryMb", 450)
+            } catch (e: Exception) {
+                note("E", "the config file could not be read: ${e.message}")
+            }
+        }
         if (cfg == null) {
             // started again by the system after it ended the process: the last start, if the VPN was still wanted
             try {
