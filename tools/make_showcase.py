@@ -3,6 +3,7 @@
 Usage:
   python make_showcase.py pair <dark.png> <light.png> <out.jpg>      two phones side by side (dark left, light right)
   python make_showcase.py hero <wordmark.png> <out.jpg> <a.png> ...  the README's head: the wordmark, the words, phones
+  python make_showcase.py row <out.jpg> <a.png> <b.png> ...           phones in a row (the looks side by side)
   python make_showcase.py gif <video.mp4> <out.gif> [out.mp4]          the home screen's motion in a phone, as a GIF
 
 The screenshots are the phone's own (1080 wide); the status bar is cut off (its time and icons say nothing here)."""
@@ -115,13 +116,32 @@ def hero(wordmark, out, *shots):
         y += 38
     # the phones: a fan at the right, the middle ones in front
     n = len(shots)
-    pw = 236
-    xs = [850 + i * 200 for i in range(n)]
+    pw = 236 if n <= 4 else 220
+    # spread from the words' edge to the right one, as many as there are
+    left, right = 820, w - pw - 70
+    xs = [round(left + (right - left) * i / max(1, n - 1)) for i in range(n)]
     order = sorted(range(n), key=lambda i: -abs(i - (n - 1) / 2))
     for i in order:
         p = phone(Image.open(shots[i]), pw)
         lift = 110 if i % 2 == 0 else 50
         bg.alpha_composite(p, (xs[i] - round(pw * .12), lift - round(pw * .12)))
+    bg.convert('RGB').save(out, quality=92)
+
+
+def row(out, *shots):
+    """Phones side by side, all the same size (the looks next to each other)."""
+    w, h = 1700, 900
+    bg = sheet(w, h)
+    n = len(shots)
+    pw = 300 if n <= 3 else 270
+    pad = round(pw * .12)
+    ps = [phone(Image.open(s), pw) for s in shots]
+    gap = 46
+    total = sum(p.width - 2 * pad for p in ps) + gap * (n - 1)
+    x = (w - total) // 2 - pad
+    for p in ps:
+        bg.alpha_composite(p, (x, (h - p.height) // 2))
+        x += p.width - 2 * pad + gap
     bg.convert('RGB').save(out, quality=92)
 
 
@@ -164,4 +184,4 @@ def gif(video, out, mp4=None):
 
 
 if __name__ == '__main__':
-    {'pair': pair, 'hero': hero, 'gif': gif}[sys.argv[1]](*sys.argv[2:])
+    {'pair': pair, 'hero': hero, 'row': row, 'gif': gif}[sys.argv[1]](*sys.argv[2:])

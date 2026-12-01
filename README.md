@@ -164,10 +164,16 @@ Fallen: спокойный тёмный или светлый лист, по к�
   <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Темы и оформление">
 </p>
 
-Кроме Atlas ещё три стиля на одних и тех же данных: Glass (прозрачные блоки на мягком фоне), Mosaic (крупные плитки и яркий пинг), Studio (наклонные линии на фоне, кнопка питания в виде кольца). У них по умолчанию объём Liquid: прозрачное стекло без заливки.
+Четыре стиля на одних и тех же данных (на картинке слева направо): Glass (прозрачные блоки на мягком фоне), Mosaic (крупные плитки и яркий пинг), Studio (наклонные линии на фоне, кнопка питания в виде кольца) и Atlas. У первых трёх по умолчанию объём Liquid: прозрачное стекло без заливки.
 
 <p align="center">
-  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic и Studio">
+  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic, Studio и Atlas">
+</p>
+
+Mosaic по умолчанию мятный, на спокойном сером фоне из плиток:
+
+<p align="center">
+  <img src="docs/showcase/mosaic_1_home.jpg" width="80%" alt="Mosaic: тёмная и светлая темы">
 </p>
 
 ## Установка
