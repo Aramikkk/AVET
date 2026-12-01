@@ -161,19 +161,13 @@ Fallen: спокойный тёмный или светлый лист, по к�
 **Темы.** Стиль, объём, фон, акцентный цвет, шрифт и толщина текста, шрифт цифр, масштаб текста, простой режим.
 
 <p align="center">
-  <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Темы и оформление">
+  <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Темы в стилях Glass, Mosaic, Studio и Atlas">
 </p>
 
 Четыре стиля на одних и тех же данных (на картинке слева направо): Glass (прозрачные блоки на мягком фоне), Mosaic (крупные плитки и яркий пинг), Studio (наклонные линии на фоне, кнопка питания в виде кольца) и Atlas. У первых трёх по умолчанию объём Liquid: прозрачное стекло без заливки.
 
 <p align="center">
   <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic, Studio и Atlas">
-</p>
-
-Mosaic по умолчанию мятный, на спокойном сером фоне из плиток:
-
-<p align="center">
-  <img src="docs/showcase/mosaic_1_home.jpg" width="80%" alt="Mosaic: тёмная и светлая темы">
 </p>
 
 ## Установка
