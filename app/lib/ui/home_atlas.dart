@@ -214,7 +214,10 @@ class AtlasHome extends ConsumerWidget {
                         : countryNamesRu[s.homeCountry.toUpperCase()],
                     server: mapName?.flag == null
                         ? ''
-                        : countryOfTag(mapName!.flag!),
+                        : _euSpread(
+                            countryOfTag(mapName!.flag!),
+                            mapName.title,
+                          ),
                     serverFlag: mapName?.flag,
                     serverTitle: mapName?.title,
                     bridge: mapName?.whitelist ?? false,
@@ -693,6 +696,17 @@ class AtlasHome extends ConsumerWidget {
   }
 }
 
+/// The servers that only say "Europe" (the bypasses of the whitelists, under the flag of the Union) stand in different parts of
+/// it on the map by their family: the spruce in Germany, the bypasses in Poland, the anti-jammers in the Netherlands.
+String _euSpread(String code, String title) {
+  if (code != 'EU') return code;
+  final t = title.toLowerCase();
+  if (t.contains('ёлк') || t.contains('елк')) return 'DE';
+  if (t.contains('антиглуш')) return 'NL';
+  if (t.contains('обход')) return 'PL';
+  return code;
+}
+
 /// Whether Atlas's home is in its wide layout (blocks left, map right): the shell puts the dock under the left half then.
 class AtlasWide {
   static final active = ValueNotifier<bool>(false);
@@ -843,6 +857,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     vsync: this,
     duration: const Duration(milliseconds: 520),
   );
+  bool _pulsing = false;
+  DateTime _pulseFrom = DateTime.fromMillisecondsSinceEpoch(0);
   double _drag = 0;
   double _from = 0;
 
@@ -1053,6 +1069,14 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     final behind = _order;
     final delays = {for (final e in s.states) e.tag: e.delay};
     final auto = (s.selected?.startsWith('auto') ?? false) && _taken == null;
+    // the pulse goes on until the choice is Auto's again (it ends with the wave it is in), but not for more than eight seconds
+    if (_pulsing &&
+        (auto || DateTime.now().difference(_pulseFrom).inSeconds >= 8)) {
+      _pulsing = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_pulsing) unawaited(_pulse.forward());
+      });
+    }
 
     Widget fact(
       String label,
@@ -1496,7 +1520,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                                         unawaited(
                                                           HapticFeedback.selectionClick(),
                                                         );
-                                                        _pulse.forward(from: 0);
+                                                        _pulsing = true;
+                                                        _pulseFrom =
+                                                            DateTime.now();
+                                                        _pulse.repeat();
                                                       }
                                                       unawaited(
                                                         engine.choose(

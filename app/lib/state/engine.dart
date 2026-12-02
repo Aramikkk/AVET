@@ -4826,6 +4826,13 @@ class Engine extends Notifier<EngineState> {
 
   Future<void> choose(String tag, {bool bolt = false}) async {
     bolted.value = bolt ? tag : null;
+    // shown at once (the screen waited for the core's answer and the next look: "Вручную" stayed on and was tapped again)
+    state = state.copyWith(selected: tag);
+    if (tag.startsWith('auto')) {
+      // (the choice is Auto's again: a server the app took in its place for a while is not kept)
+      _temp = null;
+      _writeTemp();
+    }
     await _control?.choose(tag);
     // a server picked by hand is a strong sign of the country the user wants: the smart choice learns from it
     if (!tag.startsWith('auto')) {
@@ -4835,6 +4842,10 @@ class Engine extends Notifier<EngineState> {
       );
     }
     await _refresh();
+    // (and once more a moment later: the core may answer with the old choice for a moment after a change)
+    Timer(const Duration(milliseconds: 800), () {
+      if (state.on) unawaited(_refresh());
+    });
   }
 
   /// What the core is told of the user's choices (it reads the file when it next looks): the countries picked by hand, and
