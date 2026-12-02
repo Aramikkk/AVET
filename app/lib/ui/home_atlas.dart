@@ -520,6 +520,101 @@ class AtlasHome extends ConsumerWidget {
               foot,
               const SizedBox(height: 14),
             ];
+            // a wide screen, as wide as it is tall or more (a car's, a phone on its side, a foldable opened): the deck, the tiles and the foot stand in the left half,
+            // shrunk as a whole to the height there is (no scrolling: it was cut at the bottom), the map takes the right
+            // half from top to bottom; the subscriptions' line is over the top left and the gear over the map
+            final windowWidth = MediaQuery.sizeOf(context).width;
+            if (box.maxHeight.isFinite &&
+                windowWidth >= 700 &&
+                windowWidth >= box.maxHeight) {
+              final colWidth = windowWidth / 2;
+              final room = box.maxHeight - (top + 56) - 8;
+              double need(bool row) =>
+                  deckHeight + (row ? fullFoot : bareFoot) + 36;
+              var row = sites.isNotEmpty;
+              var fit = math.min(1.0, room / need(row));
+              // (too small to read with the multi-servers' row: it goes, the rest is larger)
+              if (row && fit < .66) {
+                row = false;
+                fit = math.min(1.0, room / need(false));
+              }
+              // (never narrower than a phone's width: the labels of the stats row were cut)
+              final inner = math.max(math.min(colWidth / fit, 640.0), 411.0);
+              final wideLower = [
+                SizedBox(height: deckHeight, child: const _Deck()),
+                tiles,
+                footWith(sitesRow: row),
+              ];
+              // the dock under the page stands under the left half only (the shell reads this), and the map goes down
+              // over the room it leaves on the right
+              final overhang = math.max(
+                0.0,
+                MediaQuery.sizeOf(context).height - box.maxHeight,
+              );
+              AtlasWide.set(true);
+              return CustomPaint(
+                foregroundPainter: _PaintMark(),
+                child: PullPing(
+                  local: true,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        top: top + 56,
+                        bottom: 0,
+                        width: colWidth,
+                        // (the blocks as a whole shrunk to the height there is, and the room left shared in equal gaps)
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: inner,
+                            height: room / fit,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: wideLower,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        bottom: -overhang,
+                        width: windowWidth - colWidth,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: map(box.maxHeight + overhang),
+                            ),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom:
+                                  12 +
+                                  MediaQuery.viewPaddingOf(context).bottom +
+                                  8,
+                              child: IgnorePointer(
+                                child: Center(
+                                  child: Opacity(
+                                    opacity: .85,
+                                    child: AppWordmark(height: 20),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(left: 0, right: 0, top: 0, child: header),
+                    ],
+                  ),
+                ),
+              );
+            }
+            AtlasWide.set(false);
             final body = [
               if (small)
                 mapBox
@@ -595,6 +690,16 @@ class AtlasHome extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Whether Atlas's home is in its wide layout (blocks left, map right): the shell puts the dock under the left half then.
+class AtlasWide {
+  static final active = ValueNotifier<bool>(false);
+
+  static void set(bool on) {
+    if (active.value == on) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) => active.value = on);
   }
 }
 

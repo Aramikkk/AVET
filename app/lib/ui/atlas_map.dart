@@ -312,7 +312,15 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
         final x = (at.dx - 14)
             .clamp(margin, math.max(margin, size.width - margin - w))
             .toDouble();
-        Rect box(double left, double top) => Rect.fromLTWH(left, top, w, nameH);
+        // (never out of the map's width: a name beside its point at the left edge stood half outside)
+        Rect box(double left, double top) => Rect.fromLTWH(
+          left
+              .clamp(margin, math.max(margin, size.width - margin - w))
+              .toDouble(),
+          top,
+          w,
+          nameH,
+        );
         // the places to try, the best first: under the point, under it but ending at it, above, above ending at it, at the
         // right edge and at the left edge under it, then farther under and farther above; the first free one is taken, and
         // when none is (a crowd on a small map) the one that overlaps the others least
@@ -336,9 +344,14 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
           box(x, at.dy - 16 - 2 * nameH - 8),
           box(end, at.dy - 16 - 2 * nameH - 8),
         ];
-        bool inside(Rect r) =>
-            r.top >= math.max(6, widget.topReserve) &&
-            r.bottom <= size.height - math.max(6, widget.bottomReserve);
+        // how far a place is outside the room the names have (under the header, over the deck): on a low map (a wide and
+        // short screen) no place may be inside, and the one that is the least outside and overlaps least is taken
+        double outside(Rect r) {
+          final top = math.max(6, widget.topReserve);
+          final bottom = size.height - math.max(6, widget.bottomReserve);
+          return math.max(0, top - r.top) + math.max(0, r.bottom - bottom);
+        }
+
         // how much a place costs: a real overlap with another name most, a squeeze (less than a little air between them)
         // a little, the distance from its own point (a name at the far edge of the map is worse than one a bit close to
         // another), and the place in the list above
@@ -355,7 +368,8 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
               squeeze += soft.width * soft.height;
             }
           }
-          return overlap * 50 +
+          return outside(r) * 30 +
+              overlap * 50 +
               math.min(squeeze, 900) * .15 +
               (r.center - at).distance +
               index * 4;
@@ -365,7 +379,6 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
         var best = double.infinity;
         for (var i = 0; i < tries.length; i++) {
           final r = tries[i];
-          if (!inside(r)) continue;
           final c = cost(r, i);
           if (c < best) {
             best = c;

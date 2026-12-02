@@ -407,34 +407,48 @@ class _ShellState extends ConsumerState<Shell>
                           curve: const Cubic(0.32, 0.72, 0, 1),
                           alignment: Alignment.topCenter,
                           heightFactor: _pageOpen ? 0 : 1,
-                          child: RepaintBoundary(
-                            child:
-                                ref.watch(
-                                          engineProvider.select(
-                                            (e) => e.rules.style,
-                                          ),
-                                        ) ==
-                                        3 &&
-                                    !light
-                                ? _AtlasDock(
-                                    tab: tab,
-                                    onTab: (i) {
-                                      _nav.currentState?.popUntil(
-                                        (r) => r.isFirst,
-                                      );
-                                      setState(() => _tab = i);
-                                    },
+                          // (Atlas's wide layout: the dock stands under the left half, the map goes down on the right)
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: AtlasWide.active,
+                            builder: (context, wide, dockChild) =>
+                                wide && tab == 2
+                                ? Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: FractionallySizedBox(
+                                      widthFactor: .5,
+                                      child: dockChild,
+                                    ),
                                   )
-                                : _Dock(
-                                    tab: tab,
-                                    tabs: !light,
-                                    onTab: (i) {
-                                      _nav.currentState?.popUntil(
-                                        (r) => r.isFirst,
-                                      );
-                                      setState(() => _tab = i);
-                                    },
-                                  ),
+                                : dockChild!,
+                            child: RepaintBoundary(
+                              child:
+                                  ref.watch(
+                                            engineProvider.select(
+                                              (e) => e.rules.style,
+                                            ),
+                                          ) ==
+                                          3 &&
+                                      !light
+                                  ? _AtlasDock(
+                                      tab: tab,
+                                      onTab: (i) {
+                                        _nav.currentState?.popUntil(
+                                          (r) => r.isFirst,
+                                        );
+                                        setState(() => _tab = i);
+                                      },
+                                    )
+                                  : _Dock(
+                                      tab: tab,
+                                      tabs: !light,
+                                      onTab: (i) {
+                                        _nav.currentState?.popUntil(
+                                          (r) => r.isFirst,
+                                        );
+                                        setState(() => _tab = i);
+                                      },
+                                    ),
+                            ),
                           ),
                         ),
                       ),

@@ -25,6 +25,8 @@ void main() {
     ('foldable inner 700x740', const Size(700, 740)),
     ('tablet 800x1280', const Size(800, 1280)),
     ('landscape 915x411', const Size(915, 411)),
+    ('wide car screen 960x360', const Size(960, 360)),
+    ('wide car screen 1280x600', const Size(1280, 600)),
   ];
   final pages = <(String, Widget)>[
     ('home', const HomePage()),

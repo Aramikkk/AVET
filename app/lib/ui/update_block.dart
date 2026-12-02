@@ -123,7 +123,12 @@ class _UpdateBlockState extends State<UpdateBlock> {
           : r == 'ok'
           ? _Step.ready
           : _Step.failed;
-      if (r == 'error') _error = 'Не удалось запустить установку';
+      // (what failed is told: a car's system may have no installer, or no page that allows it)
+      if (r.startsWith('error')) {
+        _error = r.contains(':')
+            ? 'Не удалось запустить установку (${r.split(':').last}). Скачайте файл вручную.'
+            : 'Не удалось запустить установку';
+      }
     });
   }
 

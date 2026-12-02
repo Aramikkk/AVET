@@ -118,7 +118,7 @@ class _Panel extends ConsumerWidget {
     final caption = session
         ? 'через них шёл трафик'
         : all
-        ? (s.network == 'mobile' ? 'сеть LTE' : 'сеть Wi-Fi')
+        ? '${s.network == 'mobile' ? 'сеть LTE' : 'сеть Wi-Fi'}${rows.any((r) => ServerName.of(r.tag).whitelist) ? ' · через БС' : ''}'
         : s.sleeping.isEmpty
         ? 'отвечают на пинг'
         : 'отвечают на пинг · ещё ${s.sleeping.length} спят до проверки';
@@ -403,13 +403,14 @@ class _Row extends StatelessWidget {
               ? const EdgeInsets.fromLTRB(11, 7, 13, 7)
               : const EdgeInsets.fromLTRB(14, 10, 16, 10),
           decoration: BoxDecoration(
+            // (a calm row: a faint fill and a hairline, not a heavy outline; the chosen one in the accent)
             color: chosen
                 ? Palette.red.withValues(alpha: .12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(22),
+                : ink.withValues(alpha: dark ? .06 : .04),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: chosen ? Palette.red : ink.withValues(alpha: .26),
-              width: chosen ? 2 : 1.2,
+              color: chosen ? Palette.red : ink.withValues(alpha: .08),
+              width: chosen ? 1.6 : 1,
             ),
           ),
           child: Column(
@@ -434,7 +435,7 @@ class _Row extends StatelessWidget {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            name ?? (server.whitelist ? '$title · БС' : title),
+                            name ?? title,
                             maxLines: 1,
                             style: mono(
                               context,
@@ -471,7 +472,7 @@ class _Row extends StatelessWidget {
                   else
                     Figure(
                       delay == null ? '—' : '$delay',
-                      size: compact ? 18 : 22,
+                      size: compact ? 17 : 19,
                       // (slow in red itself: the accent is blue in some looks)
                       colour: delay != null && delay! >= slowAt
                           ? Palette.alert

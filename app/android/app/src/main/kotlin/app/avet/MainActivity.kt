@@ -114,7 +114,7 @@ class MainActivity : FlutterActivity() {
                 "install" -> {
                     val path = call.argument<String>("path")
                     val allowSettings = call.argument<Boolean>("allowSettings") ?: true
-                    result.success(if (path == null) "error" else try { installApk(path, allowSettings) } catch (e: Exception) { "error" })
+                    result.success(if (path == null) "error" else try { installApk(path, allowSettings) } catch (e: Exception) { "error:" + e.javaClass.simpleName })
                 }
                 // the names of the apps by their uids (the core names a connection's app by its uid)
                 "appLabels" -> {
@@ -453,21 +453,47 @@ class MainActivity : FlutterActivity() {
     private fun installApk(path: String, allowSettings: Boolean): String {
         if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             if (allowSettings) {
-                startActivity(
-                    Intent(
-                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        android.net.Uri.parse("package:$packageName"),
-                    ),
-                )
+                // (a car's system may have no such page: then the app's own settings page, and when that is missing too,
+                // the answer says so)
+                try {
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:$packageName"),
+                        ),
+                    )
+                } catch (e: Exception) {
+                    try {
+                        startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:$packageName"),
+                            ),
+                        )
+                    } catch (e2: Exception) {
+                        return "error:NoSettingsPage"
+                    }
+                }
             }
             return "permission"
         }
         val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", java.io.File(path))
-        startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        )
+        // the usual way, then the installer's own action (a car's system may answer only one of them)
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        } catch (e: Exception) {
+            @Suppress("DEPRECATION")
+            startActivity(
+                Intent(Intent.ACTION_INSTALL_PACKAGE)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }
         return "ok"
     }
     /** The launcher entry is an alias of this activity; exactly one of them is enabled. Returns whether the icon was changed. */
