@@ -19,6 +19,7 @@ import 'package:avet/ui/rolling_figure.dart';
 import 'package:avet/ui/settings_page.dart';
 import 'package:avet/ui/sites_block.dart' show serviceNames;
 import 'package:avet/ui/toast.dart';
+import 'package:avet/ui/wordmark.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -77,7 +78,7 @@ class AtlasHome extends ConsumerWidget {
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
     final card = dark ? const Color(0xFF1B1E24) : Colors.white;
-    final mapInk = dark ? light : Palette.red;
+    final mapInk = dark ? light : Palette.mark(dark);
     final shadow = [
       BoxShadow(
         color: Colors.black.withValues(alpha: dark ? .25 : .045),
@@ -145,7 +146,11 @@ class AtlasHome extends ConsumerWidget {
               width: 56,
               height: 56,
               alignment: Alignment.center,
-              child: Icon(Icons.settings_rounded, size: 25, color: Palette.red),
+              child: Icon(
+                Icons.settings_rounded,
+                size: 25,
+                color: Palette.mark(dark),
+              ),
             ),
           ),
         ],
@@ -217,12 +222,13 @@ class AtlasHome extends ConsumerWidget {
                         ? null
                         : Offset(bridgeAt.lon, bridgeAt.lat),
                     topReserve: top + 62,
+                    bottomReserve: 46,
                     bridgeCity: bridgeAt == null || bridgeAt.city.isEmpty
                         ? null
                         : (cityNamesRu[bridgeAt.city] ?? bridgeAt.city),
                     live: s.on,
                     colour: mapInk,
-                    glow: Palette.red,
+                    glow: Palette.mark(dark),
                     // (the points below the subscriptions' line: a name over a point stands clear of it)
                     frame: EdgeInsets.fromLTRB(40, top + 44, 40, 56),
                   );
@@ -267,7 +273,7 @@ class AtlasHome extends ConsumerWidget {
                   slow
                       ? Palette.alert
                       : elsewhere
-                      ? Palette.red
+                      ? Palette.mark(dark)
                       : ink,
                 ),
               ),
@@ -368,7 +374,9 @@ class AtlasHome extends ConsumerWidget {
                     ? 'разброс ±${jitter.round()} мс'
                     : 'по пингу',
                 // (in the accent; red only when it is not steady at all)
-                colour: s.on && s.loss > 30 ? Palette.alert : Palette.red,
+                colour: s.on && s.loss > 30
+                    ? Palette.alert
+                    : Palette.mark(dark),
               ),
               const SizedBox(width: 8),
               tile(
@@ -419,7 +427,7 @@ class AtlasHome extends ConsumerWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(1),
                 color: multiOn
-                    ? Palette.red.withValues(alpha: dark ? .6 : .5)
+                    ? Palette.mark(dark).withValues(alpha: dark ? .6 : .5)
                     : ink.withValues(alpha: dark ? .1 : .06),
               ),
             ),
@@ -487,6 +495,19 @@ class AtlasHome extends ConsumerWidget {
               child: Stack(
                 children: [
                   Positioned.fill(child: map(mapHeight)),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 12,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Opacity(
+                          opacity: .85,
+                          child: AppWordmark(height: 20),
+                        ),
+                      ),
+                    ),
+                  ),
                   Positioned(left: 0, right: 0, top: 0, child: header),
                 ],
               ),
@@ -508,6 +529,19 @@ class AtlasHome extends ConsumerWidget {
                   child: Stack(
                     children: [
                       Positioned.fill(child: map(double.infinity)),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 12,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Opacity(
+                              opacity: .85,
+                              child: AppWordmark(height: 20),
+                            ),
+                          ),
+                        ),
+                      ),
                       Positioned(left: 0, right: 0, top: 0, child: header),
                     ],
                   ),
@@ -693,7 +727,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
   /// a swipe taken: the front card leaving and the next one settling in its place
   late final _go = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 500),
+    duration: const Duration(milliseconds: 380),
   );
 
   /// (the deck keeps its state when the pulse wraps it and lets it go)
@@ -824,15 +858,14 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
 
   List<String> _ring(EngineState s, String? front, Map<String, String> best) {
     final frontKey = front == null ? null : _cardKey(front);
-    final keep = [
-      for (final k in _ringKeys)
-        if (best.containsKey(k) || k == frontKey) k,
-    ];
-    final fresh = [
-      for (final k in best.keys)
-        if (!keep.contains(k)) k,
-    ];
-    final ring = [...keep, ...fresh];
+    // sorted by the ping of the fastest server of each card, as it is now: the cards behind come in the order of their
+    // pings (the fastest first), and the swipe up goes back the same way, round to the slowest
+    final delay = {for (final e in s.states) e.tag: e.delay ?? 1 << 30};
+    final ring = [...best.keys]
+      ..sort(
+        (a, b) =>
+            (delay[best[a]] ?? 1 << 30).compareTo(delay[best[b]] ?? 1 << 30),
+      );
     if (frontKey != null && !ring.contains(frontKey)) ring.insert(0, frontKey);
     _ringKeys = ring;
     return ring;
@@ -858,10 +891,13 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
 
   /// the card before the front one in the ring (the swipe up with nothing swiped away to go back to)
   String? _before(EngineState s, String? front) {
+    // (the ring as it was made when the front last changed: not sorted again at every poll under the finger)
     final best = _bestOf(s);
-    final ring = _ring(s, front, best);
+    final ring = _ringKeys;
     final frontKey = front == null ? null : _cardKey(front);
-    if (frontKey == null || ring.length < 3) return null;
+    if (frontKey == null || ring.length < 3 || !ring.contains(frontKey)) {
+      return null;
+    }
     final at = ring.indexOf(frontKey);
     for (var i = 1; i < ring.length; i++) {
       final tag = best[ring[(at - i + ring.length) % ring.length]];
@@ -1079,7 +1115,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                       one.width * .8 > room.maxWidth &&
                                       text.contains(' ');
                                   return SizedBox(
-                                    height: two ? 56 : 42,
+                                    height: two ? 48 : 42,
                                     child: Align(
                                       alignment: Alignment.centerLeft,
                                       child: two
@@ -1088,8 +1124,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
                                               style: style(
-                                                24,
-                                              ).copyWith(height: 1.08),
+                                                22,
+                                              ).copyWith(height: 1.04),
                                             )
                                           : FittedBox(
                                               fit: BoxFit.scaleDown,
@@ -1204,9 +1240,13 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                       // (the tab under the capsule hangs a little below the head now that the IP line is beside it)
                       padding: const EdgeInsets.only(top: 4),
                       child: LayoutBuilder(
-                        builder: (context, room) => Center(
+                        builder: (context, room) => Align(
+                          // (at the left, not in the middle: when the room is a little short, as under a name in two lines, the
+                          // block is made smaller toward the left edge and keeps its line with the name)
+                          alignment: Alignment.centerLeft,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
                             child: SizedBox(
                               width: room.maxWidth,
                               child: Row(

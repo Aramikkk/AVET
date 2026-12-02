@@ -6,7 +6,7 @@
         <item name="android:windowFullscreen">false</item>
         <item name="android:windowDrawsSystemBarBackgrounds">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowSplashScreenBackground">#FFFFFF</item>
+        <item name="android:windowSplashScreenBackground">#F2F5FA</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/android12splash</item>
     </style>
     <!-- Theme applied to the Android Window as soon as the process has started.
@@ -21,11 +21,11 @@
     <!-- The launch screen in the app's own brightness (MainActivity picks one for the next start: the phone's
          dark mode setting can differ from the app's) -->
     <style name="LaunchThemeAppLight" parent="LaunchTheme">
-        <item name="android:windowSplashScreenBackground">#FFFFFF</item>
+        <item name="android:windowSplashScreenBackground">#F2F5FA</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/android12splash</item>
     </style>
     <style name="LaunchThemeAppDark" parent="LaunchTheme">
-        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowSplashScreenBackground">#181C22</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/android12splash_dark</item>
     </style>
 </resources>

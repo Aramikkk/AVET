@@ -9,9 +9,16 @@ class _DnsPage extends ConsumerStatefulWidget {
 }
 
 class _DnsPageState extends ConsumerState<_DnsPage> {
-  late final TextEditingController _custom = TextEditingController(
-    text: ref.read(engineProvider).rules.dnsCustom,
-  );
+  // (made in initState, not lazily: a page left before the field was ever used made it in dispose, where "ref" is gone)
+  late final TextEditingController _custom;
+
+  @override
+  void initState() {
+    super.initState();
+    _custom = TextEditingController(
+      text: ref.read(engineProvider).rules.dnsCustom,
+    );
+  }
 
   @override
   void dispose() {

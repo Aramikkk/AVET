@@ -95,6 +95,7 @@ class AtlasMap extends StatefulWidget {
     this.bridgePlace,
     this.bridgeCity,
     this.topReserve = 0,
+    this.bottomReserve = 0,
     required this.server,
     required this.serverFlag,
     required this.serverTitle,
@@ -124,6 +125,9 @@ class AtlasMap extends StatefulWidget {
 
   /// the height at the top that the page's own line (the subscriptions) takes: no name is put there
   final double topReserve;
+
+  /// the height at the foot that the page's mark (the logo) takes: no name is put there either
+  final double bottomReserve;
 
   static final _moscow = WorldShapes.project(37.62, 55.75);
 
@@ -309,40 +313,71 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
             .clamp(margin, math.max(margin, size.width - margin - w))
             .toDouble();
         Rect box(double left, double top) => Rect.fromLTWH(left, top, w, nameH);
-        bool free(Rect r) =>
+        // the places to try, the best first: under the point, under it but ending at it, above, above ending at it, at the
+        // right edge and at the left edge under it, then farther under and farther above; the first free one is taken, and
+        // when none is (a crowd on a small map) the one that overlaps the others least
+        final base = at.dy + 16;
+        final end = (at.dx + 14 - w)
+            .clamp(margin, math.max(margin, size.width - margin - w))
+            .toDouble();
+        final right = size.width - margin - w;
+        final tries = <Rect>[
+          box(x, base),
+          box(end, base),
+          box(x, at.dy - 16 - nameH),
+          box(end, at.dy - 16 - nameH),
+          // beside the point (on the line, but next to its own dot rather than at the far edge)
+          box(at.dx - 16 - w, at.dy - nameH / 2 + 12),
+          box(at.dx + 16, at.dy - nameH / 2 + 12),
+          box(right, base),
+          box(margin, base),
+          box(x, base + nameH + 8),
+          box(end, base + nameH + 8),
+          box(x, at.dy - 16 - 2 * nameH - 8),
+          box(end, at.dy - 16 - 2 * nameH - 8),
+        ];
+        bool inside(Rect r) =>
             r.top >= math.max(6, widget.topReserve) &&
-            r.bottom <= size.height - 6 &&
-            taken.every((o) => !o.inflate(6).overlaps(r));
-        final below = box(x, at.dy + 16);
-        var pick = below;
-        if (!free(below)) {
-          final above = box(x, at.dy - 16 - nameH);
-          // (under the point still, but ending at it: to its left)
-          final beside = box(
-            (at.dx + 14 - w)
-                .clamp(margin, math.max(margin, size.width - margin - w))
-                .toDouble(),
-            below.top,
-          );
-          final right = box(size.width - margin - w, below.top);
-          final left = box(margin, below.top);
-          pick = free(beside)
-              ? beside
-              : free(above)
-              ? above
-              : free(right)
-              ? right
-              : free(left)
-              ? left
-              : below;
+            r.bottom <= size.height - math.max(6, widget.bottomReserve);
+        // how much a place costs: a real overlap with another name most, a squeeze (less than a little air between them)
+        // a little, the distance from its own point (a name at the far edge of the map is worse than one a bit close to
+        // another), and the place in the list above
+        double cost(Rect r, int index) {
+          var overlap = 0.0;
+          var squeeze = 0.0;
+          for (final o in taken) {
+            final hard = o.intersect(r);
+            if (hard.width > 0 && hard.height > 0) {
+              overlap += hard.width * hard.height;
+            }
+            final soft = o.inflate(15).intersect(r);
+            if (soft.width > 0 && soft.height > 0) {
+              squeeze += soft.width * soft.height;
+            }
+          }
+          return overlap * 50 +
+              math.min(squeeze, 900) * .15 +
+              (r.center - at).distance +
+              index * 4;
         }
+
+        Rect? pick;
+        var best = double.infinity;
+        for (var i = 0; i < tries.length; i++) {
+          final r = tries[i];
+          if (!inside(r)) continue;
+          final c = cost(r, i);
+          if (c < best) {
+            best = c;
+            pick = r;
+          }
+        }
+        pick ??= tries.first;
         taken.add(pick);
         return pick;
       }
 
-      final serverBox = widget.serverTitle == null
-          ? null
-          : place(pin, 6 + 14 + 5 + textW(widget.serverTitle!) + 8);
+      // (the server's name is the longest and the most free: the others take their places first)
       final homeBox = (!same && drawn > .95)
           ? place(
               you,
@@ -364,6 +399,9 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
                   8,
             )
           : null;
+      final serverBox = widget.serverTitle == null
+          ? null
+          : place(pin, 6 + 14 + 5 + textW(widget.serverTitle!) + 8);
       return Stack(
         clipBehavior: Clip.hardEdge,
         children: [

@@ -49,14 +49,29 @@ abstract final class Palette {
     Color(0xFFFFB000),
     Color(0xFF00FFA3),
     Color(0xFFFF0A78),
+    // black and white (the last place: the others keep theirs): white by day, dark by night, see [accentOn]
+    Color(0xFFFFFFFF),
+    // terminal green (the green of code on a dark screen)
+    Color(0xFF18E05A),
   ];
+
+  /// the place of the black-and-white accent: by day the accent's blocks are white, by night dark; the plates that stand
+  /// against the page (the tabs' pill, the topology's) keep their own colours
+  static const monoAccent = 36;
+
+  /// whether the black-and-white accent is the one in use (set where [red] is)
+  static bool mono = false;
+
+  /// the colour for a small mark that must be seen on the paper (an icon, a figure, a line): the accent, or the ink when the
+  /// accent is the black-and-white one (white on a white page is nothing)
+  static Color mark(bool dark) => mono ? ink(dark) : red;
 
   /// the place of the ink among the accents (white by night, black by day)
   static const inkAccent = 23;
 
   /// the places not offered any more: the garnet and the bordeaux (a red too many), the gold, the cornflower, the cobalt
   /// and the lavender
-  static const hiddenAccents = {3, 5, 9, 17, 19, 22};
+  static const hiddenAccents = {3, 5, 6, 9, 17, 19, 22, 23};
 
   /// the bright ones begin here
   static const brightAccents = 24;
@@ -64,7 +79,8 @@ abstract final class Palette {
   /// An accent as it reads on the paper (by day a light one is darkened) or on the black; the last one is the ink itself.
   static Color accentOn(int index, bool dark) {
     final i = index.clamp(0, accents.length - 1);
-    if (i == inkAccent) {
+    // (no accent: the ink itself, black by day and white by night; white blocks on a white page had no contour)
+    if (i == inkAccent || i == monoAccent) {
       return dark ? const Color(0xFFF2F2EE) : const Color(0xFF111111);
     }
     final c = accents[i];
@@ -119,6 +135,8 @@ abstract final class Palette {
     'Янтарь',
     'Ментол',
     'Малина',
+    'Без акцента',
+    'Терминал',
   ];
 
   /// the accent in use (the Themes setting changes it)

@@ -455,7 +455,7 @@ class _ShellState extends ConsumerState<Shell>
                             child: CircularProgressIndicator(
                               strokeWidth: 3.5,
                               strokeCap: StrokeCap.round,
-                              color: Palette.red,
+                              color: Palette.mark(isDark(context)),
                               backgroundColor: Palette.ink(
                                 isDark(context),
                               ).withValues(alpha: .1),
@@ -658,7 +658,7 @@ class _Dock extends ConsumerWidget {
                               ? () => unawaited(showSessionServers(context))
                               : null,
                           lit: s.on ? (s.loss / 10).ceil().clamp(0, 10) : 0,
-                          colour: Palette.red,
+                          colour: Palette.mark(dark),
                         ),
                       ),
                     ),

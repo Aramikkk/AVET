@@ -100,6 +100,7 @@ class AvetApp extends ConsumerWidget {
   ThemeData _theme(Brightness brightness, int accent) {
     final dark = brightness == Brightness.dark;
     Palette.red = Palette.accentFor(accent, Palette.style, dark);
+    Palette.mono = false;
     return ThemeData(
       brightness: brightness,
       useMaterial3: true,
@@ -285,6 +286,7 @@ class AvetApp extends ConsumerWidget {
       builder: (context, child) {
         final dark = Theme.of(context).brightness == Brightness.dark;
         Palette.red = Palette.accentFor(look.$2, look.$6, dark);
+        Palette.mono = false;
         if (look.$12) {
           final hsl = HSLColor.fromColor(Palette.red);
           // (an electric shade: a touch toward cyan, full colour, a little lighter)

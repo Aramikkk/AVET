@@ -1,7 +1,7 @@
 name: avet
 description: "Android VPN client on sing-box with separate Wi-Fi/LTE pools, smart auto-select, and per-app multi-servers."
 publish_to: 'none'
-version: 2.3.0+20480
+version: 2.3.3+20483
 
 environment:
   sdk: ^3.10.4

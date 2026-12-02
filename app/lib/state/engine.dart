@@ -3580,6 +3580,11 @@ class Engine extends Notifier<EngineState> {
         }
         serverChanges.value++;
         _serverChangedAt = DateTime.now();
+        // a speed test running meanwhile would measure two servers and share the line with the change: stopped, asked again later
+        if (speed.value.running) {
+          _speedCancelled = true;
+          _speedClient?.close(force: true);
+        }
         state = state.copyWith(exitIp: '');
         _ipTimer?.cancel();
         _ipTimer = Timer(
@@ -3934,9 +3939,24 @@ class Engine extends Notifier<EngineState> {
             : false;
       }
       var got = 0;
-      await for (final chunk in res.timeout(const Duration(seconds: 6))) {
-        got += chunk.length;
-      }
+      // (read by hand: an error of the socket closed under a read, as the client is closed after, was nobody's and went to
+      // the zone as "Reading from a closed socket")
+      final done = Completer<void>();
+      final sub = res.listen(
+        (chunk) {
+          got += chunk.length;
+          if (got >= want && !done.isCompleted) done.complete();
+        },
+        onError: (_) {
+          if (!done.isCompleted) done.complete();
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        cancelOnError: true,
+      );
+      await done.future.timeout(const Duration(seconds: 6), onTimeout: () {});
+      await sub.cancel();
       return got >= want;
     } catch (_) {
       return false;
@@ -3962,6 +3982,11 @@ class Engine extends Notifier<EngineState> {
       return;
     }
     if (speed.value.running) return;
+    // (the screen is off: nobody waits for a page, and the connections that stand still are the apps' keep-alives in the night;
+    // the 100 KB were downloaded some eighty times between midnight and morning for nothing)
+    try {
+      if (await _vpn.invokeMethod<bool>('screenOn') == false) return;
+    } catch (_) {}
     List<Conn> list;
     try {
       list = Conn.parse(await c.call('GET', '/connections'));
@@ -4349,6 +4374,10 @@ class Engine extends Notifier<EngineState> {
   DateTime _speedStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _serverChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// the test under way is stopped (the server changed): its connections are closed, nothing of it is kept
+  bool _speedCancelled = false;
+  HttpClient? _speedClient;
+
   /// The automatic measurement, when the line is steady; else tried again in twenty seconds (six times at most).
   Future<void> _measureWhenSteady() async {
     final now = DateTime.now();
@@ -4544,6 +4573,8 @@ class Engine extends Notifier<EngineState> {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 8)
       ..findProxy = ((_) => 'DIRECT');
+    _speedCancelled = false;
+    _speedClient = client;
     try {
       // download: four seconds of 25 MB over four connections at once (one TCP stream over a long way, as through a bridge
       // abroad, fills the line by a third: the speed read as the stream's, not the tunnel's), counted as the direct one is
@@ -4565,7 +4596,7 @@ class Engine extends Notifier<EngineState> {
                 fromBytes = bytes;
                 fromUs = watch.elapsedMicroseconds;
               }
-            });
+            }, onError: (_) {});
             await Future.any([
               sub.asFuture<void>(),
               Future<void>.delayed(const Duration(seconds: 4)),
@@ -4641,6 +4672,25 @@ class Engine extends Notifier<EngineState> {
       }
     } finally {
       client.close(force: true);
+      _speedClient = null;
+      if (_speedCancelled) {
+        // (the server changed while it ran: no result, no direct test, no verdict on the server; tried again soon)
+        _speedCancelled = false;
+        diag('speed: stopped, the server changed');
+        speed.value = (
+          down: before.down,
+          up: before.up,
+          direct: before.direct,
+          at: before.at,
+          running: false,
+        );
+        _speedBase = null;
+        // (the ninety seconds between two tests do not count for one that was stopped)
+        _speedStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
+        _speedLater(const Duration(seconds: 15));
+        // ignore: control_flow_in_finally
+        return;
+      }
       // the same download past the VPN, by the phone's own network (the service binds it to that network)
       try {
         direct = (await _vpn.invokeMethod<num>('speedDirect'))?.toDouble();

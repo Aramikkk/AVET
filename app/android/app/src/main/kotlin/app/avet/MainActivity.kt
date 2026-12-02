@@ -365,6 +365,11 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(out) }
                     }.start()
                 }
+                // whether the screen is on (the stall watch is not run for a phone lying with its screen off)
+                "screenOn" -> {
+                    val pm = getSystemService(android.os.PowerManager::class.java)
+                    result.success(pm?.isInteractive ?: true)
+                }
                 "takeConnect" -> {
                     val want = wantConnect
                     wantConnect = false

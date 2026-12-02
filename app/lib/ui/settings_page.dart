@@ -1330,22 +1330,6 @@ class _Routing extends ConsumerWidget {
                 ],
               ),
               if (r.appMode != 0)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 12, 8, 0),
-                  child: SegmentedChoice(
-                    height: 40,
-                    compact: true,
-                    labels: const ['Мимо VPN', 'Только через VPN'],
-                    icons: const [
-                      Icons.arrow_outward_rounded,
-                      Icons.shield_outlined,
-                    ],
-                    selected: r.appMode == 2 ? 1 : 0,
-                    onChanged: (i) =>
-                        engine.setRules(r.copyWith(appMode: i + 1)),
-                  ),
-                ),
-              if (r.appMode != 0)
                 InkWell(
                   onTap: () => _open(context, const AppPicker()),
                   child: Padding(
@@ -1363,6 +1347,35 @@ class _Routing extends ConsumerWidget {
                         Icon(Icons.chevron_right_rounded, color: soft),
                       ],
                     ),
+                  ),
+                ),
+              if (r.appMode != 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 4, 0, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Использовать VPN только в выбранных приложениях',
+                              style: mono(context, 13, weight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Весь остальной трафик идёт напрямую.',
+                              style: desc(context, 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: r.appMode == 2,
+                        onChanged: (v) =>
+                            engine.setRules(r.copyWith(appMode: v ? 2 : 1)),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -2588,10 +2601,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.3',
+          '02.12',
+          'Маршрутизация по приложениям: под списком приложений отдельное правило «Использовать VPN только в выбранных приложениях», весь остальной трафик идёт напрямую. Новые акценты: «Без акцента» (чёрный днём, белый ночью) и зелёный «Терминал». Заставка и фон иконки ровного холодного цвета, логотип на карте Atlas. Колода серверов листается быстрее и сортируется по пингу, подписи на карте больше не наезжают друг на друга.',
+          true,
+        ),
+        entry(
           '2.3.0',
           '02.12',
           'Подписки вроде Atlanta, где одна страна это несколько серверов, больше не раздуваются: сервер и его запасной через мост, без лишних записей. Если сервер отвечает на пинг, но не пропускает трафик, AVET уходит с него сам, быстрее и в фоне тоже, а ядро 30 минут не возвращается на него. Подписка добавлена или включена: ядро перезапускается и страны сразу видны. DNS для прямых сайтов у телефона. Подписку теперь можно добавить по QR-коду, огромные публичные списки не ломают подключение (лимит 300 серверов на подписку). Atlas: красный пинг, подписка и протокол над страной, ровный холодный старт, точная секунда в «В сети». DNS только Google и Cloudflare с запасными.',
-          true,
+          false,
         ),
         entry(
           '2.1.2',
@@ -3686,20 +3705,6 @@ class _Themes extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        Paper(
-          radius: 18,
-          padding: EdgeInsets.zero,
-          child: _switch(
-            context,
-            'Иконка в цвет акцента',
-            r.tintIcon,
-            (v) => engine.setRules(r.copyWith(tintIcon: v)),
-            hint:
-                'Иконка на рабочем столе повторяет цвет акцента. Она меняется, когда вы выходите из приложения; на пару секунд может пропасть.',
-            icon: Icons.palette_outlined,
-          ),
-        ),
         _caption(context, 'ПРОСТОЙ РЕЖИМ'),
         Paper(
           radius: 18,
@@ -3977,6 +3982,7 @@ class _Themes extends ConsumerWidget {
                 [
                   for (var n = 0; n < Palette.brightAccents; n++)
                     if (!Palette.hiddenAccents.contains(n)) n,
+                  Palette.monoAccent,
                 ],
                 [
                   for (
@@ -3984,7 +3990,7 @@ class _Themes extends ConsumerWidget {
                     n < Palette.accents.length;
                     n++
                   )
-                    n,
+                    if (n != Palette.monoAccent) n,
                 ],
               ].indexed) ...[
                 if (k == 1)
@@ -4186,6 +4192,20 @@ class _Themes extends ConsumerWidget {
             ),
           ),
         ],
+        const SizedBox(height: 10),
+        Paper(
+          radius: 18,
+          padding: EdgeInsets.zero,
+          child: _switch(
+            context,
+            'Иконка в цвет акцента',
+            r.tintIcon,
+            (v) => engine.setRules(r.copyWith(tintIcon: v)),
+            hint:
+                'Иконка на рабочем столе повторяет цвет акцента. Она меняется, когда вы выходите из приложения; на пару секунд может пропасть.',
+            icon: Icons.palette_outlined,
+          ),
+        ),
         const SizedBox(height: 24),
       ],
     );

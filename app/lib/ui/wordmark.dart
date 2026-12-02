@@ -29,12 +29,12 @@ class AppWordmark extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SvgPicture.string(
-    svg(
-      dark: Theme.of(context).brightness == Brightness.dark,
-      accent: Palette.red,
-    ),
-    height: height,
-    width: height * _w / _h,
-  );
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SvgPicture.string(
+      svg(dark: dark, accent: Palette.mark(dark)),
+      height: height,
+      width: height * _w / _h,
+    );
+  }
 }
