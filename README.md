@@ -82,13 +82,12 @@
   <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Темы в стилях Glass, Mosaic, Studio и Atlas">
 </p>
 
-### Другие стили оформления (Glass, Mosaic, Studio) и фон Fallen
+### Другие стили оформления (Glass, Mosaic, Studio)
 
 Помимо **Atlas** доступны **Glass** (прозрачные блоки), **Mosaic** (крупные плитки и яркий пинг) и **Studio** (наклонные линии и кольцевая кнопка питания), по умолчанию с объёмом **Liquid**. В этих стилях блоки подсвечивают события цветом (высокий пинг, смена страны, переход Wi-Fi/LTE).
 
 <p align="center">
-  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic, Studio и Atlas"><br><br>
-  <img src="docs/showcase/fallen_1_home.jpg" width="85%" alt="Фон Fallen: тёмная и светлая темы">
+  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic, Studio и Atlas">
 </p>
 
 ---

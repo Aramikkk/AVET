@@ -58,14 +58,13 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
   <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics">
 </p>
 
-### Settings & Additional Styles (Glass, Mosaic, Studio, Fallen)
+### Settings & Additional Styles (Glass, Mosaic, Studio)
 <p align="center">
   <img src="docs/showcase/settings_subscriptions.jpg" width="90%" alt="Subscriptions & Servers"><br><br>
   <img src="docs/showcase/settings_auto_routing.jpg" width="90%" alt="Auto-select, Routing & Ping"><br><br>
   <img src="docs/showcase/settings_general.jpg" width="90%" alt="DNS, Power Saving & General"><br><br>
   <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Themes"><br><br>
-  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic & Studio"><br><br>
-  <img src="docs/showcase/fallen_1_home.jpg" width="85%" alt="Fallen backdrop">
+  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic & Studio">
 </p>
 
 ---
