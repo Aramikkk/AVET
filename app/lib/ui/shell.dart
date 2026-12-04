@@ -231,6 +231,8 @@ class _ShellState extends ConsumerState<Shell>
     // (the moving sheets move behind every tab, not behind a page opened over them)
     final onHome = !_pageOpen;
     WidgetsBinding.instance.addPostFrameCallback((_) => Sheen.homeTab(onHome));
+    noticeInDock =
+        !(light && ref.watch(engineProvider.select((e) => e.rules.style)) == 3);
     homeVisibleNow =
         (_tab == 2 || light) &&
         !_pageOpen &&
@@ -411,7 +413,15 @@ class _ShellState extends ConsumerState<Shell>
                           child: ValueListenableBuilder<bool>(
                             valueListenable: AtlasWide.active,
                             builder: (context, wide, dockChild) =>
-                                wide && tab == 2
+                                wide &&
+                                    tab == 2 &&
+                                    !light &&
+                                    ref.watch(
+                                          engineProvider.select(
+                                            (e) => e.rules.style,
+                                          ),
+                                        ) ==
+                                        3
                                 ? Align(
                                     alignment: Alignment.centerLeft,
                                     child: FractionallySizedBox(
@@ -421,14 +431,29 @@ class _ShellState extends ConsumerState<Shell>
                                   )
                                 : dockChild!,
                             child: RepaintBoundary(
+                              // (Atlas's Superlight needs no panel: the switch is on its card, the mode in its foot)
                               child:
-                                  ref.watch(
+                                  light &&
+                                      ref.watch(
                                             engineProvider.select(
                                               (e) => e.rules.style,
                                             ),
                                           ) ==
-                                          3 &&
-                                      !light
+                                          3
+                                  ? SizedBox(
+                                      height:
+                                          MediaQuery.viewPaddingOf(
+                                            context,
+                                          ).bottom +
+                                          6,
+                                    )
+                                  : ref.watch(
+                                              engineProvider.select(
+                                                (e) => e.rules.style,
+                                              ),
+                                            ) ==
+                                            3 &&
+                                        !light
                                   ? _AtlasDock(
                                       tab: tab,
                                       onTab: (i) {
@@ -494,7 +519,7 @@ class _ShellState extends ConsumerState<Shell>
 }
 
 /// Atlas's bar: a floating pill in the accent, the tabs at its sides and the home tab in its middle (a pill with its
-/// name and a dot of the VPN's state); the tab shown is white. The switch of the VPN is in the server's card.
+/// name alone); the tab shown is white. The switch of the VPN is in the server's card.
 class _AtlasDock extends ConsumerWidget {
   const _AtlasDock({required this.tab, required this.onTab});
 
@@ -503,32 +528,15 @@ class _AtlasDock extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(engineProvider);
     final dark = isDark(context);
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
     // a dark bar under the light page: the tab shown in white, its mark in the ink
     const ink = Color(0xFF14161C);
     final bar = dark ? const Color(0xFF262A33) : ink;
     const onAccent = Colors.white;
-    // the tab shown is a white pill with its name (and, home, the dot of the VPN's state); the others are icons
+    // the tab shown is a white pill with its name; the others are icons
     Widget item(int i, String paths, String name) {
       final shown = tab == i;
-      final dot = i == 2
-          ? Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: s.on
-                    ? const Color(0xFF2FCB6E)
-                    : (s.phase == Phase.connecting
-                          ? const Color(0xFFFFB020)
-                          : (shown ? Palette.soft(false) : onAccent).withValues(
-                              alpha: .5,
-                            )),
-              ),
-            )
-          : null;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onTab(i),
@@ -539,7 +547,7 @@ class _AtlasDock extends ConsumerWidget {
           curve: Curves.easeOutCubic,
           height: 46,
           constraints: const BoxConstraints(minWidth: 46),
-          padding: EdgeInsets.symmetric(horizontal: shown ? 16 : 0),
+          padding: EdgeInsets.symmetric(horizontal: shown ? 22 : 0),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: shown ? Colors.white : Colors.transparent,
@@ -548,28 +556,33 @@ class _AtlasDock extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconTheme(
-                data: IconThemeData(
-                  size: shown ? 21 : 23,
-                  color: shown ? ink : onAccent.withValues(alpha: .6),
+              // (the tab shown is told by its name alone; the others by their icons)
+              if (!shown)
+                IconTheme(
+                  data: IconThemeData(
+                    size: 23,
+                    color: onAccent.withValues(alpha: .6),
+                  ),
+                  child: NavIcon(paths),
                 ),
-                child: NavIcon(paths),
-              ),
               if (shown) ...[
-                const SizedBox(width: 8),
+                // (the line's room shared evenly above and under the letters: the name stood low in its pill)
                 Text(
                   name,
                   maxLines: 1,
+                  textAlign: TextAlign.center,
+                  textHeightBehavior: const TextHeightBehavior(
+                    leadingDistribution: TextLeadingDistribution.even,
+                  ),
                   style: mono(
                     context,
                     13.5,
                     weight: FontWeight.w800,
                     colour: ink,
                     spacing: 0,
-                  ),
+                  ).copyWith(height: 1.2),
                 ),
               ],
-              if (dot != null) ...[SizedBox(width: shown ? 8 : 3), dot],
             ],
           ),
         ),

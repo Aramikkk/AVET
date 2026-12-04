@@ -36,6 +36,8 @@ void main() {
     previous?.call(details);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
+    // (a speed test's connections closed while one was still being read: nothing went wrong)
+    if ('$error'.contains('Reading from a closed socket')) return true;
     diag(
       'error: ${error.toString().split('\n').first} @ ${stack.toString().split('\n').first}',
     );

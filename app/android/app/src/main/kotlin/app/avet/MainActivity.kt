@@ -231,9 +231,39 @@ class MainActivity : FlutterActivity() {
                             try {
                                 val lm = getSystemService(android.location.LocationManager::class.java)
                                 var best: android.location.Location? = null
-                                for (p in lm.getProviders(true)) {
-                                    val l = try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } ?: continue
-                                    if (best == null || l.time > best.time) best = l
+                                // by the phone's own clock since it started (a fix's date is the satellite's: a spoofed one,
+                                // dated ahead, was "the latest" for ever and kept the map in a village), and the satellites
+                                // only when the network's providers know nothing: their signal is spoofed here and there
+                                val providers = lm.getProviders(true)
+                                val network = providers.filter { it != android.location.LocationManager.GPS_PROVIDER }
+                                for (group in listOf(network, providers)) {
+                                    for (p in group) {
+                                        val l = try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } ?: continue
+                                        if (best == null || l.elapsedRealtimeNanos > best.elapsedRealtimeNanos) best = l
+                                    }
+                                    if (best != null) break
+                                }
+                                // an old fix (the village passed an hour ago) is not the phone's place now: a fresh one is
+                                // asked of the network's provider, eight seconds at most
+                                val stale = best == null ||
+                                    android.os.SystemClock.elapsedRealtimeNanos() - best.elapsedRealtimeNanos > 5 * 60_000_000_000L
+                                if (stale && android.os.Build.VERSION.SDK_INT >= 30) {
+                                    val provider = lm.getProviders(true).let { all ->
+                                        listOf("fused", android.location.LocationManager.NETWORK_PROVIDER).firstOrNull { it in all }
+                                    }
+                                    if (provider != null) {
+                                        val done = java.util.concurrent.CountDownLatch(1)
+                                        var now: android.location.Location? = null
+                                        val cancel = android.os.CancellationSignal()
+                                        try {
+                                            lm.getCurrentLocation(provider, cancel, mainExecutor) { got ->
+                                                now = got
+                                                done.countDown()
+                                            }
+                                            if (!done.await(8, java.util.concurrent.TimeUnit.SECONDS)) cancel.cancel()
+                                        } catch (_: SecurityException) {}
+                                        if (now != null) best = now
+                                    }
                                 }
                                 val l = best
                                 if (l == null) {
@@ -314,11 +344,12 @@ class MainActivity : FlutterActivity() {
                                     try {
                                         conn.inputStream.use { input ->
                                             val buf = ByteArray(64 * 1024)
-                                            while (System.nanoTime() - start < 4_000_000_000L) {
+                                            // (by volume too: 15 MB over the four connections)
+                                            while (System.nanoTime() - start < 4_000_000_000L && bytes < 3_750_000L) {
                                                 val n = input.read(buf)
                                                 if (n < 0) break
                                                 bytes += n
-                                                if (from == 0L && System.nanoTime() - start > 500_000_000L) {
+                                                if (from == 0L && (System.nanoTime() - start > 500_000_000L || bytes > 500_000L)) {
                                                     from = System.nanoTime()
                                                     fromBytes = bytes
                                                 }

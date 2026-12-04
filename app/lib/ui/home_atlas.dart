@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show InternetAddressType, NetworkInterface, Platform;
 import 'dart:math' as math;
 
 import 'package:avet/config/config_builder.dart';
@@ -366,7 +366,14 @@ class AtlasHome extends ConsumerWidget {
                   s.on && s.since != null
                       ? clockText(DateTime.now().difference(s.since!))
                       : '—',
-                  s.on ? bytesText(s.vpnBytes + s.directBytes) : 'VPN выключен',
+                  // (Superlight keeps no flows: the core's own totals there)
+                  s.on
+                      ? bytesText(
+                          s.rules.superLight
+                              ? s.totalUp + s.totalDown
+                              : s.vpnBytes + s.directBytes,
+                        )
+                      : 'VPN выключен',
                 ),
               ),
               const SizedBox(width: 8),
@@ -401,10 +408,15 @@ class AtlasHome extends ConsumerWidget {
       ),
     );
 
+    final sharing = s.rules.sharing && !s.rules.superLight;
+
     // (on a small screen without the multi-servers' row: so the rest fits without a scroll)
     Widget footWith({required bool sitesRow}) => Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.fromLTRB(6, 16, 6, 4),
+      // (the modes alone stand in the middle of the block: the room over the multi-servers' row left them low)
+      padding: sitesRow || sharing
+          ? const EdgeInsets.fromLTRB(6, 16, 6, 4)
+          : const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       decoration: BoxDecoration(
         color: card,
         borderRadius: BorderRadius.circular(22),
@@ -414,14 +426,23 @@ class AtlasHome extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (sitesRow) ...[
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => openSiteServers(context),
-              child: Row(
-                children: [for (final (i, k) in sites.indexed) site(i, k)],
+          // (sharing on: in the place of the multi-servers, what to type on the other device)
+          if (sitesRow || sharing) ...[
+            if (sharing)
+              _ShareRow(
+                port: s.rules.sharePort,
+                password: s.rules.sharePass,
+                ink: ink,
+                soft: soft,
+              )
+            else
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => openSiteServers(context),
+                child: Row(
+                  children: [for (final (i, k) in sites.indexed) site(i, k)],
+                ),
               ),
-            ),
             // (the line between the multi-servers and the modes: in the accent when they are on for the network the phone
             // is on, grey as before when they are not)
             Container(
@@ -490,7 +511,9 @@ class AtlasHome extends ConsumerWidget {
                 box.maxHeight.isFinite &&
                 box.maxHeight >= mapHeight + deckHeight + footHeight + 30;
             // the multi-servers only when all fits with them (a page that does not fit even without them scrolls)
-            final sitesRow = sites.isNotEmpty && fits(fullFoot);
+            // (no multi-servers in Superlight: their row would stand empty in the room the old panel left)
+            final sitesRow =
+                sites.isNotEmpty && !s.rules.superLight && fits(fullFoot);
             final small = !fits(bareFoot);
             final foot = footWith(sitesRow: sitesRow);
             final mapBox = SizedBox(
@@ -534,7 +557,7 @@ class AtlasHome extends ConsumerWidget {
               final room = box.maxHeight - (top + 56) - 8;
               double need(bool row) =>
                   deckHeight + (row ? fullFoot : bareFoot) + 36;
-              var row = sites.isNotEmpty;
+              var row = sites.isNotEmpty && !s.rules.superLight;
               var fit = math.min(1.0, room / need(row));
               // (too small to read with the multi-servers' row: it goes, the rest is larger)
               if (row && fit < .66) {
@@ -550,10 +573,13 @@ class AtlasHome extends ConsumerWidget {
               ];
               // the dock under the page stands under the left half only (the shell reads this), and the map goes down
               // over the room it leaves on the right
-              final overhang = math.max(
-                0.0,
-                MediaQuery.sizeOf(context).height - box.maxHeight,
-              );
+              // (Superlight's own panel keeps the whole width: nothing of the map goes under it)
+              final overhang = s.rules.superLight
+                  ? 0.0
+                  : math.max(
+                      0.0,
+                      MediaQuery.sizeOf(context).height - box.maxHeight,
+                    );
               AtlasWide.set(true);
               return CustomPaint(
                 foregroundPainter: _PaintMark(),
@@ -707,6 +733,123 @@ String _euSpread(String code, String title) {
   return code;
 }
 
+/// The address and the port of the shared proxy, for the other device: the phone's address in its Wi-Fi (or in the
+/// network of its own hotspot) and the port. A tap copies them.
+class _ShareRow extends StatefulWidget {
+  const _ShareRow({
+    required this.port,
+    required this.password,
+    required this.ink,
+    required this.soft,
+  });
+
+  final int port;
+  final String password;
+  final Color ink;
+  final Color soft;
+
+  @override
+  State<_ShareRow> createState() => _ShareRowState();
+}
+
+class _ShareRowState extends State<_ShareRow> {
+  String? _address;
+  Timer? _again;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_look());
+    // (the phone moves to another network, or its hotspot is turned on)
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _again = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => unawaited(_look()),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    super.dispose();
+  }
+
+  /// the hotspot's own network first, then Wi-Fi; never the tunnel or the mobile network (nothing reaches those)
+  Future<void> _look() async {
+    String? found;
+    try {
+      final all = await NetworkInterface.list(type: InternetAddressType.IPv4);
+      int rank(String n) => n.startsWith('swlan') || n.startsWith('ap')
+          ? 0
+          : n.startsWith('wlan')
+          ? 1
+          : n.startsWith('eth') || n.startsWith('rndis')
+          ? 2
+          : 9;
+      final good = [
+        for (final i in all)
+          if (rank(i.name) < 9 && i.addresses.isNotEmpty) i,
+      ]..sort((a, b) => rank(a.name).compareTo(rank(b.name)));
+      if (good.isNotEmpty) found = good.first.addresses.first.address;
+    } catch (_) {}
+    if (mounted && found != _address) setState(() => _address = found);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final address = _address;
+    final value = address == null
+        ? 'порт ${widget.port}'
+        : '$address : ${widget.port}';
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        unawaited(
+          Clipboard.setData(
+            ClipboardData(
+              text: address == null
+                  ? '${widget.port}'
+                  : '$address:${widget.port}',
+            ),
+          ),
+        );
+        toast('Скопировано');
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: mono(
+                context,
+                17.5,
+                weight: FontWeight.w800,
+                colour: widget.ink,
+                spacing: 0,
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              address == null
+                  ? 'прокси для другого устройства: нужен Wi-Fi или точка доступа'
+                  : 'прокси для другого устройства${widget.password.isEmpty ? '' : ' · логин avet'}',
+              maxLines: 1,
+              style: mono(context, 11, colour: widget.soft, spacing: 0),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Whether Atlas's home is in its wide layout (blocks left, map right): the shell puts the dock under the left half then.
 class AtlasWide {
   static final active = ValueNotifier<bool>(false);
@@ -732,9 +875,14 @@ class _AtlasWatch {
   static Timer? _timer;
   static DateTime _fixedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// when the app came back into sight (the time away is not a page standing still)
+  static DateTime _backAt = DateTime.now();
+  static AppLifecycleListener? _life;
+
   static void ensure() {
     // (not in the tests: a timer left running fails them)
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _life ??= AppLifecycleListener(onResume: () => _backAt = DateTime.now());
     _timer ??= Timer.periodic(const Duration(seconds: 4), (_) => _check());
   }
 
@@ -744,6 +892,7 @@ class _AtlasWatch {
     }
     if (!Engine.homeShown.value) return;
     final now = DateTime.now();
+    if (now.difference(_backAt) < const Duration(seconds: 15)) return;
     int ago(DateTime t) => now.difference(t).inSeconds;
     final changed = ago(Engine.changedAt);
     String? what;
@@ -1278,7 +1427,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                     ? [
                                         // the address the traffic leaves from (the time and the bytes are in the widgets below)
                                         s.exitIp.isEmpty
-                                            ? (s.rules.ipCheck
+                                            ? (s.rules.ipCheck &&
+                                                      !s.rules.superLight
                                                   ? 'IP · определяю…'
                                                   : 'IP · проверка выключена')
                                             : 'IP ${s.exitIp.split(' · ').last}',
@@ -2237,17 +2387,20 @@ class _PingPixels extends StatelessWidget {
           );
         }
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var r = 0; r < 2; r++) ...[
-              if (r > 0) const SizedBox(height: gap),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [for (var c = 0; c < 20; c++) cell(r * 20 + c)],
-              ),
+        // (the newest mark popping in repaints the marks, not the card with its gradient and shadow)
+        return RepaintBoundary(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var r = 0; r < 2; r++) ...[
+                if (r > 0) const SizedBox(height: gap),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [for (var c = 0; c < 20; c++) cell(r * 20 + c)],
+                ),
+              ],
             ],
-          ],
+          ),
         );
       },
     );
@@ -2278,40 +2431,45 @@ class _MeasuringState extends State<_Measuring>
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 22,
-    child: AnimatedBuilder(
-      animation: _run,
-      builder: (context, _) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < 5; i++) ...[
-            if (i > 0) const SizedBox(width: 4),
-            Builder(
-              builder: (context) {
-                // each pixel lights as the wave passes it, then fades
-                final phase = (_run.value * 1.4 - i / 5) % 1.0;
-                final lit = phase < .35 ? 1 - phase / .35 : 0.0;
-                return Container(
-                  width: 11,
-                  height: 11,
-                  decoration: BoxDecoration(
-                    color: widget.colour.withValues(alpha: .2 + .8 * lit),
-                    borderRadius: BorderRadius.circular(3),
-                    boxShadow: lit > .6
-                        ? [
-                            BoxShadow(
-                              color: widget.colour.withValues(alpha: .6 * lit),
-                              blurRadius: 8,
-                            ),
-                          ]
-                        : null,
-                  ),
-                );
-              },
-            ),
+  // (a layer of its own: while it runs, only the five pixels are painted again, not the card round them)
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: SizedBox(
+      height: 22,
+      child: AnimatedBuilder(
+        animation: _run,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 5; i++) ...[
+              if (i > 0) const SizedBox(width: 4),
+              Builder(
+                builder: (context) {
+                  // each pixel lights as the wave passes it, then fades
+                  final phase = (_run.value * 1.4 - i / 5) % 1.0;
+                  final lit = phase < .35 ? 1 - phase / .35 : 0.0;
+                  return Container(
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      color: widget.colour.withValues(alpha: .2 + .8 * lit),
+                      borderRadius: BorderRadius.circular(3),
+                      boxShadow: lit > .6
+                          ? [
+                              BoxShadow(
+                                color: widget.colour.withValues(
+                                  alpha: .6 * lit,
+                                ),
+                                blurRadius: 8,
+                              ),
+                            ]
+                          : null,
+                    ),
+                  );
+                },
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );

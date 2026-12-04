@@ -1627,7 +1627,7 @@ class Engine extends Notifier<EngineState> {
   void _seenHome() {
     if (homeShown.value &&
         state.on &&
-        DateTime.now().difference(_sitesAt) > const Duration(seconds: 12)) {
+        DateTime.now().difference(_sitesAt) > const Duration(seconds: 20)) {
       unawaited(measureSites());
     }
   }
@@ -1913,6 +1913,8 @@ class Engine extends Notifier<EngineState> {
     }
   }
 
+  DateTime _openTestAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// The app came to the front: the servers are measured if the setting says so.
   Future<void> opened() async {
     // opening the app: the servers are measured again when the setting says so, and always when some sleep (all of them
@@ -1922,7 +1924,16 @@ class Engine extends Notifier<EngineState> {
     final sleeps =
         (lte ? r.strategyLte : r.strategy) == 3 &&
         (lte ? r.sleepLte : r.sleepWifi);
-    if (state.on && (r.pingOnOpen || sleeps)) await testAll();
+    if (!state.on || !(r.pingOnOpen || sleeps)) return;
+    // (with the sleeping on, all of them at most once in a quarter of an hour: a forced test wakes every server for the
+    // warm time, the app is opened dozens of times a day, and the sleeping hardly ever came)
+    final now = DateTime.now();
+    if (sleeps && now.difference(_openTestAt) < const Duration(minutes: 15)) {
+      return;
+    }
+    _openTestAt = now;
+    diag('servers: all tested at the opening${sleeps ? ' (sleeping on)' : ''}');
+    await testAll();
   }
 
   /// The tile asked to connect: done once, when the app is in front.
@@ -2571,11 +2582,30 @@ class Engine extends Notifier<EngineState> {
 
   void setRules(RuleSettings rules) {
     final limitChanged = rules.subLimit != state.rules.subLimit;
+    final toSuperLight = rules.superLight && !state.rules.superLight;
     state = state.copyWith(rules: rules);
+    if (toSuperLight) {
+      _forgetSpeed();
+      // (nor the address of the exit: its check is off there, and the one asked before stood on under other countries)
+      state = state.copyWith(exitIp: '');
+    }
     // (the limit of the servers of a subscription: the lists are made anew; the tunnel starts again if the servers are others)
     if (limitChanged) _apply(state.subs);
     _rulesFile.writeAsStringSync(jsonEncode(rules.toJson()));
     unawaited(syncIcon());
+  }
+
+  /// Superlight measures no speed by itself: the figures measured before it, or through another server, are not shown
+  /// as if they were of now ("замерить" stands in their place until the user asks).
+  void _forgetSpeed() {
+    if (speed.value.running) return;
+    speed.value = (
+      down: null,
+      up: null,
+      direct: null,
+      at: null,
+      running: false,
+    );
   }
 
   /// the icon the launcher shows now: -1 the usual one, else the palette place of the accent it is tinted in (-2: not told yet)
@@ -3388,6 +3418,16 @@ class Engine extends Notifier<EngineState> {
   Future<void> _comeBack() async {
     if (_foreground) return;
     _foreground = true;
+    // (what was seen of the connections before the time away says nothing now)
+    _frontAt = DateTime.now();
+    _seenConn.clear();
+    _downOf.clear();
+    // the phone may be elsewhere now
+    unawaited(_relocate());
+    if (_speedOwed) {
+      _speedOwed = false;
+      _speedLater(const Duration(seconds: 8));
+    }
     // (the time away is not silence)
     _answerAt = DateTime.now();
     // the live look starts at once: it waited for the service's answer (the collector saving and stopping), and when
@@ -3452,11 +3492,11 @@ class Engine extends Notifier<EngineState> {
       (_) => unawaited(_connections()),
     );
     _carry = Timer.periodic(
-      const Duration(seconds: 10),
+      Duration(seconds: light ? 20 : 10),
       (_) => unawaited(_watchStall()),
     );
     if (!light) {
-      _sites = Timer.periodic(Duration(seconds: rare ? 30 : 12), (_) {
+      _sites = Timer.periodic(Duration(seconds: rare ? 45 : 20), (_) {
         if (homeShown.value) unawaited(measureSites());
       });
       homeShown
@@ -3554,8 +3594,16 @@ class Engine extends Notifier<EngineState> {
         unawaited(checkIp());
       }
       final before = state.current;
+      // (in sight for long: the phone moves with the screen on, as in a car)
+      // (not in Superlight: there it is asked when the app is opened, no more)
+      if (_foreground &&
+          !state.rules.superLight &&
+          DateTime.now().difference(_placeAt) > const Duration(minutes: 10)) {
+        unawaited(_relocate());
+      }
       if (network != state.network) {
         unawaited(_loadHomeCountry());
+        if (!state.rules.superLight) unawaited(_relocate());
         // another kind of network: its speed (once the servers have moved to it)
         if (state.network.isNotEmpty) _speedSoon();
       }
@@ -3580,6 +3628,7 @@ class Engine extends Notifier<EngineState> {
         }
         serverChanges.value++;
         _serverChangedAt = DateTime.now();
+        if (state.rules.superLight) _forgetSpeed();
         // a speed test running meanwhile would measure two servers and share the line with the change: stopped, asked again later
         if (speed.value.running) {
           _speedCancelled = true;
@@ -4017,7 +4066,9 @@ class Engine extends Notifier<EngineState> {
     }
     _seenConn.removeWhere((id, _) => !ids.contains(id));
     _downOf.removeWhere((id, _) => !ids.contains(id));
-    if (stuck < 2 || flowing > 0) return;
+    // (two or three standing still are the apps' ordinary waiting connections: some thirty checks a day found nothing)
+    if (stuck < 5 || flowing > 0) return;
+    if (now.difference(_frontAt) < const Duration(seconds: 30)) return;
     if (now.difference(_carryAt) < const Duration(minutes: 2)) return;
     _carryAt = now;
     diag(
@@ -4040,12 +4091,18 @@ class Engine extends Notifier<EngineState> {
     try {
       final first = await _downloads();
       if (first != false) {
+        diag(
+          'carry: ${first == true ? '100 KB came through' : 'no verdict'} on $tag',
+        );
         if (first == true && _toldNoCarry == tag) _toldNoCarry = null;
         return;
       }
       await Future<void>.delayed(const Duration(seconds: 4));
       if (state.current != tag || !state.on || state.offline) return;
-      if (await _downloads() != false) return;
+      if (await _downloads() != false) {
+        diag('carry: came through at the second try on $tag');
+        return;
+      }
       // (the pings still answer: the server, not the network)
       if ((!waking && _foreground && _lostInRow > 0) || state.offline) return;
       final auto = _autoLike;
@@ -4272,11 +4329,13 @@ class Engine extends Notifier<EngineState> {
           if (klat != null && klon != null && kcity.isNotEmpty) {
             final dy = (lat - klat) * 111.0;
             final dx = (lon - klon) * 111.0 * cos(lat * pi / 180);
-            if (sqrt(dx * dx + dy * dy) < 60) city = kcity;
+            // (a few km: at sixty a village on the way kept naming the city the phone came back to)
+            if (sqrt(dx * dx + dy * dy) < 5) city = kcity;
           }
         } catch (_) {}
       }
       place.value = (lat: lat, lon: lon, city: city);
+      diag('place: from the phone, city ${city.isEmpty ? 'unknown' : 'found'}');
       // (without a city it is looked for again later, when the lookup may reach its service)
       _placeFresh = city.isNotEmpty;
       return true;
@@ -4294,7 +4353,14 @@ class Engine extends Notifier<EngineState> {
   /// The speed is measured again when the line got much worse: the ping of the last half minute twice the usual and a
   /// hundred ms more, or a fifth of the probes lost; not more often than every ten minutes.
   void _speedIfWorse() {
-    if (!state.on || state.rules.superLight || speed.value.running) return;
+    // (not on mobile data: its line gets worse and better all day, and each test is traffic paid for)
+    if (!state.on ||
+        !_foreground ||
+        state.network == 'mobile' ||
+        state.rules.superLight ||
+        speed.value.running) {
+      return;
+    }
     final last = state.pings.length > 10
         ? state.pings.sublist(state.pings.length - 10)
         : state.pings;
@@ -4342,6 +4408,10 @@ class Engine extends Notifier<EngineState> {
     });
   }
 
+  /// a test asked for while the app was out of sight: made when it is opened (two thirds of the tests ran unseen, and
+  /// took the traffic for figures nobody looked at)
+  bool _speedOwed = false;
+
   /// Whether the line is in a state to be measured: a server is being changed or sought (the bolt, Auto's look after a
   /// silent server), there is no network, or the last answers are lost or very slow. Measured then, the figure was the
   /// bad moment's, and the test ran while Auto was looking for a better server.
@@ -4380,6 +4450,10 @@ class Engine extends Notifier<EngineState> {
 
   /// The automatic measurement, when the line is steady; else tried again in twenty seconds (six times at most).
   Future<void> _measureWhenSteady() async {
+    if (!_foreground) {
+      _speedOwed = true;
+      return;
+    }
     final now = DateTime.now();
     // (not more often than every ninety seconds, and not while the host's limit is being waited out: the tests asked
     // every half minute were refused with 429 and showed no speed at all)
@@ -4398,6 +4472,18 @@ class Engine extends Notifier<EngineState> {
 
   /// whether the place was found in this launch (one kept from before is shown, but asked again once)
   bool _placeFresh = false;
+  DateTime _placeAt = DateTime.now();
+  DateTime _frontAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The phone's place asked anew, not more often than every five minutes: found once a launch, it stayed the village
+  /// the phone was in then, back in the city too (the app lives for days).
+  Future<void> _relocate() async {
+    final now = DateTime.now();
+    if (now.difference(_placeAt) < const Duration(minutes: 5)) return;
+    _placeAt = now;
+    _placeFresh = false;
+    await _locate();
+  }
 
   /// Asks for the phone's place once (again after a start of the VPN if it did not come): an answer from another
   /// country than the phone's (asked through the tunnel of a core started before the direct rule) is not taken.
@@ -4552,6 +4638,9 @@ class Engine extends Notifier<EngineState> {
         ({double? down, double? up, double? direct, DateTime? at, bool running})
       >((down: null, up: null, direct: null, at: null, running: false));
 
+  /// the most a download test takes, through the tunnel and past it each
+  static const _speedBytes = 15000000;
+
   /// Measures the speed through the tunnel: a download and an upload to Cloudflare's speed test, six seconds at most
   /// each (some 15 and 5 MB); nothing of the user is sent.
   Future<void> measureSpeed() async {
@@ -4590,15 +4679,28 @@ class Engine extends Notifier<EngineState> {
             var bytes = 0;
             var fromBytes = -1;
             var fromUs = 0;
-            final sub = res.listen((chunk) {
-              bytes += chunk.length;
-              if (fromBytes < 0 && watch.elapsedMilliseconds > 500) {
-                fromBytes = bytes;
-                fromUs = watch.elapsedMicroseconds;
-              }
-            }, onError: (_) {});
+            final enough = Completer<void>();
+            void stop() {
+              if (!enough.isCompleted) enough.complete();
+            }
+
+            final sub = res.listen(
+              (chunk) {
+                bytes += chunk.length;
+                // (the speeding up not counted: the first half second, or the first two megabytes on a fast line)
+                if (fromBytes < 0 &&
+                    (watch.elapsedMilliseconds > 500 || bytes > 2000000)) {
+                  fromBytes = bytes;
+                  fromUs = watch.elapsedMicroseconds;
+                }
+                // (by volume too: four seconds of a fast line were fifty megabytes)
+                if (bytes >= _speedBytes ~/ 2) stop();
+              },
+              onError: (_) => stop(),
+              onDone: stop,
+            );
             await Future.any([
-              sub.asFuture<void>(),
+              enough.future,
               Future<void>.delayed(const Duration(seconds: 4)),
             ]);
             final s = (watch.elapsedMicroseconds - fromUs) / 1e6;
@@ -4659,7 +4761,7 @@ class Engine extends Notifier<EngineState> {
           up = probe * 8 / first / 1e6;
         } else {
           final size = (rough * 8)
-              .clamp(probe * 1.0, 12.0 * 1024 * 1024)
+              .clamp(probe * 1.0, 4.0 * 1024 * 1024)
               .round();
           final s = await post(size);
           if (s > 0) up = size * 8 / s / 1e6;
@@ -4668,7 +4770,7 @@ class Engine extends Notifier<EngineState> {
           );
         }
       } catch (e) {
-        diag('speed: upload failed ${e.runtimeType}');
+        if (!_speedCancelled) diag('speed: upload failed ${e.runtimeType}');
       }
     } finally {
       client.close(force: true);
@@ -4677,11 +4779,13 @@ class Engine extends Notifier<EngineState> {
         // (the server changed while it ran: no result, no direct test, no verdict on the server; tried again soon)
         _speedCancelled = false;
         diag('speed: stopped, the server changed');
+        // (in Superlight nothing from before the change of server is brought back)
+        final keep = !state.rules.superLight;
         speed.value = (
-          down: before.down,
-          up: before.up,
-          direct: before.direct,
-          at: before.at,
+          down: keep ? before.down : null,
+          up: keep ? before.up : null,
+          direct: keep ? before.direct : null,
+          at: keep ? before.at : null,
           running: false,
         );
         _speedBase = null;
@@ -4826,6 +4930,7 @@ class Engine extends Notifier<EngineState> {
 
   Future<void> choose(String tag, {bool bolt = false}) async {
     bolted.value = bolt ? tag : null;
+    diag('choose: $tag${bolt ? ' (bolt)' : ''}, was ${state.selected}');
     // shown at once (the screen waited for the core's answer and the next look: "Вручную" stayed on and was tapped again)
     state = state.copyWith(selected: tag);
     if (tag.startsWith('auto')) {

@@ -398,8 +398,9 @@ abstract final class Rules {
       'tag': tag,
       'outbounds': servers,
       'url': url,
-      // (every five minutes: the multi-servers' checks every two cost the battery more than the figures were worth)
-      'interval': o.rarePolls ? '10m' : '5m',
+      // (every seven minutes: the multi-servers' checks more often cost the battery more than the figures were worth; a
+      // service that goes silent has its servers compared at once anyway)
+      'interval': o.rarePolls ? '12m' : '7m',
       'idle_timeout': '30m',
       'tolerance': tolerance,
       // what's open stays where it is (a call, a video); new connections go through the new server

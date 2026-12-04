@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:avet/config/config_builder.dart';
-import 'package:avet/config/networks.dart';
 import 'package:avet/config/rules.dart';
 
 void main(List<String> args) {

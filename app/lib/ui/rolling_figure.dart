@@ -72,9 +72,20 @@ class _RollingFigureState extends State<RollingFigure>
   void didUpdateWidget(RollingFigure old) {
     super.didUpdateWidget(old);
     if (old.text != widget.text && !reduceMotionNow) {
+      // (a ping that moved by less than 25 ms is put in its place at once: a roll at every probe kept the screen drawing
+      // at 120 frames a second a good part of the time, for a change nobody reads; the roll tells a real jump)
+      if (_little(old.text, widget.text)) {
+        _run.stop();
+        return;
+      }
       _from = old.text;
       _roll();
     }
+  }
+
+  static bool _little(String a, String b) {
+    final x = int.tryParse(a), y = int.tryParse(b);
+    return x != null && y != null && (x - y).abs() < 25;
   }
 
   @override

@@ -31,9 +31,12 @@ void hideNotice() {
 /// otherwise as a snack bar.
 bool homeVisibleNow = false;
 
+/// Whether there is a dock to draw a notice in (the shell says): Atlas's Superlight has none, and there it is a snack bar.
+bool noticeInDock = true;
+
 void toast(String text, {int seconds = 3, String? big, String? bigLabel}) {
   // the dock is on every tab; a page of the settings lies over all of it, and there the notice is a snack bar
-  if (Palette.settingsOpen == 0) {
+  if (Palette.settingsOpen == 0 && noticeInDock) {
     messengerKey.currentState?.hideCurrentSnackBar();
     homeNotice.value = Notice(text, big: big, bigLabel: bigLabel);
     _noticeTimer?.cancel();
