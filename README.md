@@ -65,10 +65,7 @@
 - **Трафик** — treemap-карта по приложениям: размер плитки = объём, цвет = путь, флаги = страны серверов.
 
 <p align="center">
-  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Статистика"><br><br>
-  <img src="docs/showcase/atlas_3_connections.jpg" width="85%" alt="Соединения"><br><br>
-  <img src="docs/showcase/atlas_4_topology.jpg" width="85%" alt="Топология"><br><br>
-  <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Карта трафика">
+  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Статистика">
 </p>
 
 ### Настройки: подписки, автовыбор, маршрутизация, DNS и темы

@@ -55,10 +55,7 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 
 ### Statistics, Connections, Topology & Traffic Map
 <p align="center">
-  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics"><br><br>
-  <img src="docs/showcase/atlas_3_connections.jpg" width="85%" alt="Connections"><br><br>
-  <img src="docs/showcase/atlas_4_topology.jpg" width="85%" alt="Topology"><br><br>
-  <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Traffic Map">
+  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics">
 </p>
 
 ### Settings & Additional Styles (Glass, Mosaic, Studio, Fallen)
