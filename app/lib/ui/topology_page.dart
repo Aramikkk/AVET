@@ -74,46 +74,41 @@ class _TopologyPageState extends ConsumerState<TopologyPage> {
   }
 }
 
-/// Each app has a colour of its own in the picture (its lines, its bar), so a line can be followed from the app to the
-/// server; what goes direct is grey. The colours are given out in turn as the apps come, and kept while the app runs.
+/// Each app has a shade of its own in the picture (its lines, its bar), so a line can be followed from the app to the
+/// server; what goes direct is grey. All are shades of the accent: its hue and the ones close to it, lighter and
+/// darker. They are given out in turn as the apps come, and kept while the app runs.
 abstract final class _AppColours {
-  static const _palette = [
-    Color(0xFF4D9DFF),
-    Color(0xFFFF9F43),
-    Color(0xFF3DDC97),
-    Color(0xFFB07CFF),
-    Color(0xFFFF5FA2),
-    Color(0xFFFFD23F),
-    Color(0xFF2EC4B6),
-    Color(0xFFA3E635),
-    Color(0xFFD4A373),
-    Color(0xFF22D3EE),
-    Color(0xFF8B8CFF),
-    Color(0xFFE2A8FF),
+  /// (how far from the accent's hue, in degrees, and how light; neighbours in the list differ much)
+  static const _shades = [
+    (0.0, .55),
+    (0.0, .76),
+    (-26.0, .46),
+    (26.0, .66),
+    (-14.0, .80),
+    (14.0, .38),
+    (-38.0, .66),
+    (38.0, .50),
+    (0.0, .34),
+    (-26.0, .72),
+    (26.0, .84),
+    (-38.0, .40),
   ];
 
   static final _given = <String, int>{};
 
-  /// The colours that are not near the accent (the servers' bars are the accent: an app of that colour could not be told
-  /// from them).
-  static List<Color> get _usable {
-    final accent = HSLColor.fromColor(Palette.red);
-    final list = [
-      for (final c in _palette)
-        if (accent.saturation < .25 ||
-            (() {
-              final d = (HSLColor.fromColor(c).hue - accent.hue).abs();
-              return math.min(d, 360 - d) > 30;
-            })())
-          c,
-    ];
-    return list.isEmpty ? _palette : list;
-  }
-
   static Color of(String app) {
-    final colours = _usable;
-    return colours[_given.putIfAbsent(app, () => _given.length) %
-        colours.length];
+    final accent = HSLColor.fromColor(Palette.red);
+    final (turn, light) =
+        _shades[_given.putIfAbsent(app, () => _given.length) % _shades.length];
+    // (a grey accent stays grey: its shades differ by lightness only)
+    final grey = accent.saturation < .2;
+    return HSLColor.fromAHSL(
+      1,
+      (accent.hue + (grey ? 0 : turn) + 360) % 360,
+      grey ? 0 : math.max(accent.saturation, .6),
+      // (kept in the middle: the palest could not be seen on the day's paper, the darkest on the night's)
+      .42 + (light - .34) * .6,
+    ).toColor();
   }
 }
 

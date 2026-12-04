@@ -233,6 +233,13 @@ abstract class Updates {
     return file;
   }
 
+  /// Copies the downloaded APK into the Downloads folder: "ok" or "error:...".
+  static Future<String> saveToDownloads(File apk) async =>
+      (await _channel.invokeMethod<String>('saveToDownloads', {
+        'path': apk.path,
+      })) ??
+      'error';
+
   /// Hands the downloaded APK to the installer: "ok", "permission" (the page that allows installing from the app was opened)
   /// or "error".
   static Future<String> install(File apk, {bool allowSettings = true}) async =>

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:avet/config/config_builder.dart';
+import 'package:avet/data/server_groups.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/engine.dart';
@@ -31,23 +33,25 @@ Future<void> showSessionServers(BuildContext context) =>
 /// All the servers of the network the phone is on, the fastest first, under a row for Auto: a tap chooses one (a long
 /// press pins it). Atlas's list, in the look of the answering servers', as a small window in the middle of the screen
 /// (it grows in from a little smaller as it shows; a tap beside it or "back" closes it).
-Future<void> showNetworkServers(BuildContext context) =>
-    showGeneralDialog<void>(
-      context: context,
-      useRootNavigator: true,
-      barrierDismissible: true,
-      barrierLabel: 'Серверы',
-      barrierColor: Colors.black54,
-      transitionDuration: Duration(milliseconds: reduceMotionNow ? 0 : 220),
-      pageBuilder: (context, _, _) => const _Popup(),
-      transitionBuilder: (context, a, _, child) {
-        final t = Curves.easeOutCubic.transform(a.value);
-        return Opacity(
-          opacity: t,
-          child: Transform.scale(scale: .94 + .06 * t, child: child),
-        );
-      },
-    );
+Future<void> showNetworkServers(BuildContext context) => Palette.style == 3
+    // (Atlas: a sheet from the foot with a row for each country)
+    ? _sheet(context, const _PullClose(child: _Countries()))
+    : showGeneralDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: true,
+        barrierLabel: 'Серверы',
+        barrierColor: Colors.black54,
+        transitionDuration: Duration(milliseconds: reduceMotionNow ? 0 : 220),
+        pageBuilder: (context, _, _) => const _Popup(),
+        transitionBuilder: (context, a, _, child) {
+          final t = Curves.easeOutCubic.transform(a.value);
+          return Opacity(
+            opacity: t,
+            child: Transform.scale(scale: .94 + .06 * t, child: child),
+          );
+        },
+      );
 
 /// The window of [showNetworkServers]: the panel in a rounded card in the middle, a little in from the sides.
 class _Popup extends StatelessWidget {
@@ -534,4 +538,300 @@ class _FootFade extends StatelessWidget {
           ).createShader(r),
           child: child,
         );
+}
+
+/// Atlas's list of the servers: cards with an edge, tall enough for a finger. Auto first, then one for each country with its
+/// fastest answer; a country of several opens its servers under it, a country of one is chosen by the tap.
+class _Countries extends ConsumerStatefulWidget {
+  const _Countries();
+
+  @override
+  ConsumerState<_Countries> createState() => _CountriesState();
+}
+
+class _CountriesState extends ConsumerState<_Countries> {
+  final _open = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    // built anew only when something the list shows has changed: the state changes every second (the traffic, the
+    // probes), and the whole list made again under a scrolling finger stuttered
+    ref.watch(
+      engineProvider.select(
+        (e) =>
+            '${e.selected}|${e.current}|${e.autoNow}|${e.network}|${e.rules.pinned.join(',')}|'
+            '${e.shown.map((x) => '${x.tag}=${x.delay}').join(';')}',
+      ),
+    );
+    final s = ref.read(engineProvider);
+    final engine = ref.read(engineProvider.notifier);
+    final dark = isDark(context);
+    final card = dark ? const Color(0xFF1B1E24) : Colors.white;
+    final ink = Palette.ink(dark);
+    final soft = Palette.soft(dark);
+    // the page of the sheet and the cards on it, as on the home screen; each card with its edge
+    final page = Palette.paper(dark);
+    final edge = dark ? const Color(0xFF343A46) : const Color(0xFFDEE3ED);
+    final line = edge;
+    final accent = Palette.mark(dark);
+    final plate = Color.alphaBlend(accent.withValues(alpha: .1), card);
+    final auto = ConfigBuilder.autoFor(s.network);
+    final delays = {for (final e in s.states) e.tag: e.delay};
+    final groups = groupServers([
+      for (final e in s.shown) (tag: e.tag, delay: e.delay),
+    ]);
+    final type = {
+      for (final x in s.servers) '${x['tag']}': '${x['type']}'.toUpperCase(),
+    };
+    final white = s.shown.any((e) => ServerName.of(e.tag).whitelist);
+    final manySubs = s.subs.where((x) => x.enabled).length > 1;
+
+    Color pingColour(int? d) => d == null || d <= 0 || d >= 65000
+        ? soft
+        : d >= s.slowAt
+        ? Palette.alert
+        : d < 80
+        ? (dark ? const Color(0xFF34C77B) : const Color(0xFF16965A))
+        : d >= 100
+        ? (dark ? const Color(0xFFFFB830) : const Color(0xFFC88200))
+        : ink;
+    Widget ping(int? d, double size) => Figure(
+      d == null || d <= 0 || d >= 65000 ? '—' : '$d',
+      size: size,
+      colour: pingColour(d),
+    );
+    void pick(String tag) {
+      unawaited(engine.choose(tag));
+      Navigator.of(context).pop();
+    }
+
+    // a row is a card of its own, tall enough for a finger
+    Widget row({
+      required Widget lead,
+      required String title,
+      required String under,
+      required Widget end,
+      required VoidCallback onTap,
+      VoidCallback? onLongPress,
+      bool marked = false,
+      bool filled = false,
+      bool small = false,
+    }) => Padding(
+      padding: EdgeInsets.fromLTRB(small ? 18 : 0, 0, 0, 6),
+      child: Material(
+        color: filled ? plate : card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(17),
+          side: BorderSide(
+            color: marked || filled ? accent : edge,
+            width: filled ? 1.6 : 1.2,
+          ),
+        ),
+        // (no clip of its own on every card: the press is rounded by the ink well)
+        child: InkWell(
+          borderRadius: BorderRadius.circular(17),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: small ? 50 : 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              child: Row(
+                children: [
+                  SizedBox(width: 34, child: Center(child: lead)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: mono(
+                            context,
+                            small ? 14 : 15.5,
+                            weight: FontWeight.w800,
+                            spacing: 0,
+                          ),
+                        ),
+                        if (under.isNotEmpty)
+                          Text(
+                            under,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: mono(
+                              context,
+                              11,
+                              colour: marked ? accent : soft,
+                              spacing: 0,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  end,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final list = <Widget>[];
+    for (final g in groups) {
+      final key = '${g.name}|${g.flag}';
+      final one = g.servers.length == 1;
+      final here = g.servers.any((x) => x.tag == s.current);
+      final open = !one && _open.contains(key);
+      list.add(
+        row(
+          lead: flagMark(g.flag, width: 32),
+          title: g.name,
+          under: [
+            serversWord(g.servers.length),
+            if (here) 'сейчас здесь',
+          ].join(' · '),
+          marked: here,
+          end: ping(g.best, 19),
+          onTap: one
+              ? () => pick(g.servers.first.tag)
+              : () => setState(() => open ? _open.remove(key) : _open.add(key)),
+          onLongPress: one ? () => engine.togglePin(g.servers.first.tag) : null,
+        ),
+      );
+      if (!open) continue;
+      // an opened country: its servers under it, a step to the right
+      for (final x in g.servers) {
+        list.add(
+          row(
+            small: true,
+            lead: s.rules.pinned.contains(x.tag)
+                ? Icon(Icons.push_pin_rounded, size: 16, color: accent)
+                : flagMark(g.flag, width: 22),
+            title: ServerName.of(x.tag).title,
+            under: [
+              if (manySubs) shortSub(s.providers[x.tag] ?? ''),
+              type[x.tag] ?? '',
+              if (x.tag == s.current) 'сейчас',
+            ].where((e) => e.isNotEmpty).join(' · '),
+            marked: x.tag == s.current,
+            end: ping(x.delay, 16),
+            onTap: () => pick(x.tag),
+            onLongPress: () => engine.togglePin(x.tag),
+          ),
+        );
+      }
+    }
+
+    return Material(
+      color: page,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        // (not tall: the home screen stays in sight over it)
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .8,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 9),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: line,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 10, 14, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Серверы',
+                            style: mono(context, 19, weight: FontWeight.w800),
+                          ),
+                          Text(
+                            '${s.network == 'mobile' ? 'LTE' : 'Wi-Fi'} · ${serversWord(s.shown.length)}${white ? ' · через БС' : ''}',
+                            style: mono(
+                              context,
+                              11.5,
+                              colour: soft,
+                              spacing: 0,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // the fastest server now, as the bolt on the card
+                    IconButton(
+                      onPressed: () {
+                        unawaited(engine.chooseBest());
+                        Navigator.of(context).pop();
+                      },
+                      style: IconButton.styleFrom(
+                        backgroundColor: card,
+                        side: BorderSide(color: edge, width: 1.2),
+                        fixedSize: const Size(48, 48),
+                      ),
+                      color: accent,
+                      icon: const Icon(Icons.bolt_rounded, size: 24),
+                      tooltip: 'Самый быстрый',
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: row(
+                  filled: s.selected == auto,
+                  lead: Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 24,
+                    color: accent,
+                  ),
+                  title: 'Авто',
+                  under: s.autoNow == null
+                      ? 'выбирает лучший сервер'
+                      : 'сейчас ${ServerName.of(s.autoNow!).label}',
+                  end: ping(s.autoNow == null ? null : delays[s.autoNow], 19),
+                  onTap: () => pick(auto),
+                ),
+              ),
+              // exactly five cards of countries in sight, none cut by the foot; the others are scrolled to. The height is
+              // given, so only the cards in sight are laid out (a list as tall as its contents laid out every one)
+              Flexible(
+                child: SizedBox(
+                  height:
+                      math.min(5, list.length) *
+                      (math.max(
+                            56.0,
+                            14 + 38 * MediaQuery.textScalerOf(context).scale(1),
+                          ) +
+                          6),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount: list.length,
+                    itemBuilder: (context, i) => list[i],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -91,6 +91,7 @@ class AtlasMap extends StatefulWidget {
     this.homeAt,
     this.homeFlag,
     this.homeLabel,
+    this.onHomeTap,
     this.bridge = false,
     this.bridgePlace,
     this.bridgeCity,
@@ -114,6 +115,9 @@ class AtlasMap extends StatefulWidget {
   /// the phone's country's flag and its city (or the country) on the chip at the point; none: "Вы"
   final String? homeFlag;
   final String? homeLabel;
+
+  /// a tap on the user's own chip (their city is chosen by hand there)
+  final VoidCallback? onHomeTap;
 
   /// the server is a whitelist one: the way goes by a bridge in Russia (Moscow) first, the plain internet up to it and
   /// the VPN from it on
@@ -447,55 +451,59 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
             Positioned(
               left: homeBox.left,
               top: homeBox.top,
-              child: widget.homeLabel == null
-                  ? Text(
-                      'Вы',
-                      style: mono(
-                        context,
-                        12,
-                        weight: FontWeight.w700,
-                        colour: widget.colour.withValues(alpha: .9),
-                        spacing: 0,
-                      ),
-                    )
-                  : Container(
-                      padding: const EdgeInsets.fromLTRB(6, 3, 8, 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x26000000),
-                            blurRadius: 12,
-                            offset: Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.homeFlag != null) ...[
-                            flagMark(widget.homeFlag, width: 14),
-                            const SizedBox(width: 5),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onHomeTap,
+                child: widget.homeLabel == null
+                    ? Text(
+                        'Вы',
+                        style: mono(
+                          context,
+                          12,
+                          weight: FontWeight.w700,
+                          colour: widget.colour.withValues(alpha: .9),
+                          spacing: 0,
+                        ),
+                      )
+                    : Container(
+                        padding: const EdgeInsets.fromLTRB(6, 3, 8, 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x26000000),
+                              blurRadius: 12,
+                              offset: Offset(0, 4),
+                            ),
                           ],
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: maxText),
-                            child: Text(
-                              widget.homeLabel!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: mono(
-                                context,
-                                10.5,
-                                weight: FontWeight.w800,
-                                colour: const Color(0xFF14161C),
-                                spacing: 0,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.homeFlag != null) ...[
+                              flagMark(widget.homeFlag, width: 14),
+                              const SizedBox(width: 5),
+                            ],
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: maxText),
+                              child: Text(
+                                widget.homeLabel!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mono(
+                                  context,
+                                  10.5,
+                                  weight: FontWeight.w800,
+                                  colour: const Color(0xFF14161C),
+                                  spacing: 0,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+              ),
             ),
           // the bridge's name under its point
           if (bridgeBox != null)

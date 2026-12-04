@@ -518,7 +518,7 @@ class _ShellState extends ConsumerState<Shell>
   }
 }
 
-/// Atlas's bar: a floating pill in the accent, the tabs at its sides and the home tab in its middle (a pill with its
+/// Atlas's bar: a floating pill in the theme's colour, the tabs at its sides and the home tab in its middle (a pill with its
 /// name alone); the tab shown is white. The switch of the VPN is in the server's card.
 class _AtlasDock extends ConsumerWidget {
   const _AtlasDock({required this.tab, required this.onTab});
@@ -530,10 +530,19 @@ class _AtlasDock extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final dark = isDark(context);
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
-    // a dark bar under the light page: the tab shown in white, its mark in the ink
-    const ink = Color(0xFF14161C);
-    final bar = dark ? const Color(0xFF262A33) : ink;
-    const onAccent = Colors.white;
+    // a bar of the theme's own colour (white by day, dark as the cards by night); the tab shown on a soft plate: by day
+    // a faint wash of the accent with the name in it, by night a grey one with the name in white
+    final bar = dark ? const Color(0xFF1B1E24) : Colors.white;
+    final icon = dark ? const Color(0xFF9EA3AD) : const Color(0xFF7A808C);
+    final plate = dark
+        ? const Color(0xFF2C313C)
+        : Color.alphaBlend(Palette.red.withValues(alpha: .1), Colors.white);
+    // (a light accent, as the yellows and the neons, cannot be read on the pale plate: the ink there)
+    final shownName = dark
+        ? Colors.white
+        : Palette.red.computeLuminance() > .42
+        ? const Color(0xFF14161C)
+        : Palette.red;
     // the tab shown is a white pill with its name; the others are icons
     Widget item(int i, String paths, String name) {
       final shown = tab == i;
@@ -550,7 +559,7 @@ class _AtlasDock extends ConsumerWidget {
           padding: EdgeInsets.symmetric(horizontal: shown ? 22 : 0),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: shown ? Colors.white : Colors.transparent,
+            color: shown ? plate : Colors.transparent,
             borderRadius: BorderRadius.circular(23),
           ),
           child: Row(
@@ -559,10 +568,7 @@ class _AtlasDock extends ConsumerWidget {
               // (the tab shown is told by its name alone; the others by their icons)
               if (!shown)
                 IconTheme(
-                  data: IconThemeData(
-                    size: 23,
-                    color: onAccent.withValues(alpha: .6),
-                  ),
+                  data: IconThemeData(size: 23, color: icon),
                   child: NavIcon(paths),
                 ),
               if (shown) ...[
@@ -578,7 +584,7 @@ class _AtlasDock extends ConsumerWidget {
                     context,
                     13.5,
                     weight: FontWeight.w800,
-                    colour: ink,
+                    colour: shownName,
                     spacing: 0,
                   ).copyWith(height: 1.2),
                 ),
@@ -598,7 +604,7 @@ class _AtlasDock extends ConsumerWidget {
         borderRadius: BorderRadius.circular(31),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? .4 : .22),
+            color: Colors.black.withValues(alpha: dark ? .4 : .12),
             blurRadius: 24,
             offset: const Offset(0, 12),
           ),

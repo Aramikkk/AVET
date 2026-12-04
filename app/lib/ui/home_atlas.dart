@@ -7,6 +7,8 @@ import 'package:avet/config/networks.dart';
 import 'package:avet/data/city_names.dart';
 import 'package:avet/data/country_names.dart';
 import 'package:avet/data/server_name.dart';
+import 'package:avet/ui/shown.dart';
+import 'package:avet/ui/home_city.dart';
 import 'package:avet/ui/atlas_map.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/diag.dart';
@@ -62,7 +64,8 @@ class AtlasHome extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(engineProvider);
+    // (only while in sight, as the other tabs: hidden under them, the map and the deck were built anew every second)
+    final s = watchShown(ref, context);
     _AtlasWatch.outer = DateTime.now();
     _AtlasWatch.context = context;
     _AtlasWatch.ensure();
@@ -209,6 +212,9 @@ class AtlasHome extends ConsumerWidget {
                             ),
                           )
                         : null,
+                    onHomeTap: () => unawaited(
+                      openHomeCity(context, ref.read(engineProvider.notifier)),
+                    ),
                     homeLabel: at != null && at.city.isNotEmpty
                         ? (cityNamesRu[at.city] ?? at.city)
                         : countryNamesRu[s.homeCountry.toUpperCase()],
@@ -564,8 +570,9 @@ class AtlasHome extends ConsumerWidget {
                 row = false;
                 fit = math.min(1.0, room / need(false));
               }
-              // (never narrower than a phone's width: the labels of the stats row were cut)
-              final inner = math.max(math.min(colWidth / fit, 640.0), 411.0);
+              // (never narrower than a phone's width: the labels of the stats row were cut; and as wide as the column once
+              // shrunk: capped, the blocks of a car's screen stood narrow with empty sides)
+              final inner = math.max(math.min(colWidth / fit, 960.0), 411.0);
               final wideLower = [
                 SizedBox(height: deckHeight, child: const _Deck()),
                 tiles,
@@ -1007,6 +1014,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     duration: const Duration(milliseconds: 520),
   );
   bool _pulsing = false;
+
+  /// the server Auto was on at the last build, and when that was
+  String? _autoFront;
+  DateTime _autoSeenAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _pulseFrom = DateTime.fromMillisecondsSinceEpoch(0);
   double _drag = 0;
   double _from = 0;
@@ -1178,7 +1189,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(engineProvider);
+    final s = watchShown(ref, context);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final (light, deep) = AtlasHome.shades(dark);
@@ -1218,6 +1229,23 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     final behind = _order;
     final delays = {for (final e in s.states) e.tag: e.delay};
     final auto = (s.selected?.startsWith('auto') ?? false) && _taken == null;
+    // one pulse when Auto moves to another server while the page is in sight (a change that came while it was hidden or
+    // the app away is not told: the page was not built meanwhile)
+    final seen = DateTime.now();
+    if (auto &&
+        s.on &&
+        !_pulsing &&
+        !reduceMotionNow &&
+        _autoFront != null &&
+        s.current != null &&
+        s.current != _autoFront &&
+        seen.difference(_autoSeenAt) < const Duration(seconds: 8)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_pulsing) unawaited(_pulse.forward(from: 0));
+      });
+    }
+    _autoFront = auto && s.on ? s.current : null;
+    _autoSeenAt = seen;
     // the pulse goes on until the choice is Auto's again (it ends with the wave it is in), but not for more than eight seconds
     if (_pulsing &&
         (auto || DateTime.now().difference(_pulseFrom).inSeconds >= 8)) {
@@ -1572,7 +1600,9 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                                     HitTestBehavior.opaque,
                                                 onTap: s.on && !v.running
                                                     ? () => unawaited(
-                                                        engine.measureSpeed(),
+                                                        engine.measureSpeed(
+                                                          manual: true,
+                                                        ),
                                                       )
                                                     : null,
                                                 child: Column(
@@ -1806,7 +1836,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                 : '—',
                           ),
                           (
-                            Icons.hub_outlined,
+                            Icons.swap_vert_rounded,
                             'Соединения',
                             live && s.on
                                 ? '${s.vpnConnections} / ${s.open}'

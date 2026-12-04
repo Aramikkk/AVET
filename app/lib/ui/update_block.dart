@@ -37,6 +37,9 @@ class _UpdateBlockState extends State<UpdateBlock> {
   double _progress = 0;
   String _error = '';
 
+  /// the file was put into the Downloads: what is said then
+  String _saved = '';
+
   @override
   void initState() {
     super.initState();
@@ -118,17 +121,24 @@ class _UpdateBlockState extends State<UpdateBlock> {
     final r = await Updates.install(file);
     if (!mounted) return;
     setState(() {
-      _step = r == 'permission'
-          ? _Step.permission
-          : r == 'ok'
-          ? _Step.ready
-          : _Step.failed;
-      // (what failed is told: a car's system may have no installer, or no page that allows it)
-      if (r.startsWith('error')) {
-        _error = r.contains(':')
-            ? 'Не удалось запустить установку (${r.split(':').last}). Скачайте файл вручную.'
-            : 'Не удалось запустить установку';
-      }
+      // (a failed start stays on the same card: the file is here and can still be saved and opened by hand)
+      _step = r == 'ok' ? _Step.ready : _Step.permission;
+      _error = r.startsWith('error')
+          ? 'Не удалось запустить установку${r.contains(':') ? ' (${r.split(':').last})' : ''}.'
+          : '';
+    });
+  }
+
+  Future<void> _save() async {
+    final file = _file;
+    if (file == null) return;
+    final r = await Updates.saveToDownloads(file);
+    if (!mounted) return;
+    final name = file.path.split(RegExp(r'[\\/]')).last;
+    setState(() {
+      _saved = r == 'ok'
+          ? 'Файл $name сохранён в «Загрузки». Откройте его в файловом менеджере.'
+          : 'Сохранить не удалось (${r.split(':').last}). Скачайте файл с GitHub.';
     });
   }
 
@@ -187,9 +197,14 @@ class _UpdateBlockState extends State<UpdateBlock> {
           button = 'Открыть установку снова';
           action = _install;
         case _Step.permission:
-          head = 'Нужно разрешение';
-          sub =
-              'Разрешите AVET устанавливать приложения, вернитесь и нажмите кнопку ниже';
+          head = _error.isEmpty
+              ? 'Нужно разрешение'
+              : 'Установка не запустилась';
+          sub = _saved.isNotEmpty
+              ? _saved
+              : _error.isEmpty
+              ? 'Разрешите AVET устанавливать приложения, вернитесь и нажмите кнопку ниже. Нет такой настройки (в машине): сохраните файл в «Загрузки»'
+              : '$_error Сохраните файл в «Загрузки» и откройте вручную';
           button = 'Установить';
           action = _install;
         case _Step.failed:
@@ -323,6 +338,34 @@ class _UpdateBlockState extends State<UpdateBlock> {
                         14,
                         weight: FontWeight.w800,
                         colour: Palette.red,
+                        spacing: 0,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_step == _Step.permission)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed: _save,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: on,
+                      side: BorderSide(color: on, width: 1.5),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    child: Text(
+                      'Сохранить файл в «Загрузки»',
+                      style: mono(
+                        context,
+                        13,
+                        weight: FontWeight.w800,
+                        colour: on,
                         spacing: 0,
                       ),
                     ),

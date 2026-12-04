@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:avet/data/home_cities.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/broken.dart';
 import 'package:avet/config/config_builder.dart';
@@ -4285,6 +4286,50 @@ class Engine extends Notifier<EngineState> {
 
   bool _placeBusy = false;
 
+  /// the city the user put themselves in by hand (null: the place is found by itself)
+  static final manualCity = ValueNotifier<String?>(null);
+
+  File? get _manualFile =>
+      _dir == null ? null : File('$_dir/place_manual.json');
+
+  /// The city chosen before, put back on the map; true when there is one (then nothing else is asked).
+  bool _manualPlace() {
+    try {
+      final f = _manualFile;
+      if (f == null || !f.existsSync()) return false;
+      final j = jsonDecode(f.readAsStringSync()) as Map;
+      final city = '${j['city']}';
+      manualCity.value = city;
+      place.value = (
+        lat: (j['lat'] as num).toDouble(),
+        lon: (j['lon'] as num).toDouble(),
+        city: city,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The user's city chosen by hand, or (null) found by itself again.
+  void setHomeCity(HomeCity? city) {
+    try {
+      if (city == null) {
+        manualCity.value = null;
+        final f = _manualFile;
+        if (f != null && f.existsSync()) f.deleteSync();
+        _placeFresh = false;
+        unawaited(_locate());
+        return;
+      }
+      _manualFile?.writeAsStringSync(
+        jsonEncode({'city': city.name, 'lat': city.lat, 'lon': city.lon}),
+      );
+      manualCity.value = city.name;
+      place.value = (lat: city.lat, lon: city.lon, city: city.name);
+    } catch (_) {}
+  }
+
   /// The place from the phone itself; true when found. Asks for the coarse location once (the first time).
   Future<bool> _locateByPhone() async {
     try {
@@ -4554,6 +4599,7 @@ class Engine extends Notifier<EngineState> {
   }
 
   Future<void> _locate() async {
+    if (_manualPlace()) return;
     if (_placeFresh || _placeBusy) return;
     // the phone's own place first (coarse, by the network and the satellites): the address told a city of the
     // operator's region, not the phone's. The permission is asked once; without it the address is the way
@@ -4643,7 +4689,9 @@ class Engine extends Notifier<EngineState> {
 
   /// Measures the speed through the tunnel: a download and an upload to Cloudflare's speed test, six seconds at most
   /// each (some 15 and 5 MB); nothing of the user is sent.
-  Future<void> measureSpeed() async {
+  /// [manual]: asked for by a tap. The full test then, not cut by volume, and its figures as measured (the automatic
+  /// one stops at 15 MB each way, to spare the traffic).
+  Future<void> measureSpeed({bool manual = false}) async {
     if (speed.value.running || !state.on) return;
     final before = speed.value;
     speed.value = (
@@ -4689,12 +4737,13 @@ class Engine extends Notifier<EngineState> {
                 bytes += chunk.length;
                 // (the speeding up not counted: the first half second, or the first two megabytes on a fast line)
                 if (fromBytes < 0 &&
-                    (watch.elapsedMilliseconds > 500 || bytes > 2000000)) {
+                    (watch.elapsedMilliseconds > 500 ||
+                        (!manual && bytes > 2000000))) {
                   fromBytes = bytes;
                   fromUs = watch.elapsedMicroseconds;
                 }
                 // (by volume too: four seconds of a fast line were fifty megabytes)
-                if (bytes >= _speedBytes ~/ 2) stop();
+                if (!manual && bytes >= _speedBytes ~/ 2) stop();
               },
               onError: (_) => stop(),
               onDone: stop,
@@ -4761,7 +4810,7 @@ class Engine extends Notifier<EngineState> {
           up = probe * 8 / first / 1e6;
         } else {
           final size = (rough * 8)
-              .clamp(probe * 1.0, 4.0 * 1024 * 1024)
+              .clamp(probe * 1.0, (manual ? 12.0 : 4.0) * 1024 * 1024)
               .round();
           final s = await post(size);
           if (s > 0) up = size * 8 / s / 1e6;
@@ -4797,7 +4846,9 @@ class Engine extends Notifier<EngineState> {
       }
       // the same download past the VPN, by the phone's own network (the service binds it to that network)
       try {
-        direct = (await _vpn.invokeMethod<num>('speedDirect'))?.toDouble();
+        direct = (await _vpn.invokeMethod<num>('speedDirect', {
+          'full': manual,
+        }))?.toDouble();
       } catch (_) {}
       diag(
         'speed: down ${down?.toStringAsFixed(1)} up ${up?.toStringAsFixed(1)} direct ${direct?.toStringAsFixed(1)} Mbit/s',
@@ -4805,7 +4856,10 @@ class Engine extends Notifier<EngineState> {
       // What goes through the VPN goes over the same line: the line cannot be slower than what the tunnel just carried. The
       // direct test (one stream, three seconds, to Yandex's mirror) sometimes reads lower than the tunnel's (Cloudflare,
       // longer): the line is then at least the tunnel's figure.
-      if (down != null && direct != null && direct < down) direct = down;
+      // (a test asked by hand shows what was measured, the one made by itself keeps this)
+      if (!manual && down != null && direct != null && direct < down) {
+        direct = down;
+      }
       // nothing came through the VPN while the phone's own network works: the server is checked at once (the pings
       // still passed, and the stall watch saw no stuck connections of other apps)
       if (down == null && direct != null && direct > 0 && !_speedLimited) {

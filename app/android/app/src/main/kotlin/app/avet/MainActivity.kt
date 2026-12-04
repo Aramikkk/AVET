@@ -116,6 +116,15 @@ class MainActivity : FlutterActivity() {
                     val allowSettings = call.argument<Boolean>("allowSettings") ?: true
                     result.success(if (path == null) "error" else try { installApk(path, allowSettings) } catch (e: Exception) { "error:" + e.javaClass.simpleName })
                 }
+                // the downloaded update put into the phone's Downloads, to be opened by hand: a car's system has no page that
+                // lets an app install, while its file manager may
+                "saveToDownloads" -> {
+                    val path = call.argument<String>("path")
+                    Thread {
+                        val out = if (path == null) "error" else try { saveToDownloads(java.io.File(path)) } catch (e: Exception) { "error:" + e.javaClass.simpleName }
+                        runOnUiThread { result.success(out) }
+                    }.start()
+                }
                 // the names of the apps by their uids (the core names a connection's app by its uid)
                 "appLabels" -> {
                     val out = HashMap<String, String>()
@@ -294,6 +303,8 @@ class MainActivity : FlutterActivity() {
                 // the download speed past the VPN: a test file by the phone's own network (bound to it, not the
                 // tunnel), four seconds over four connections; Mbit/s or null
                 "speedDirect" -> {
+                    // (asked by hand: the four seconds whole, not cut by volume)
+                    val full = call.argument<Boolean>("full") == true
                     Thread {
                         var mbit: Double? = null
                         try {
@@ -345,11 +356,11 @@ class MainActivity : FlutterActivity() {
                                         conn.inputStream.use { input ->
                                             val buf = ByteArray(64 * 1024)
                                             // (by volume too: 15 MB over the four connections)
-                                            while (System.nanoTime() - start < 4_000_000_000L && bytes < 3_750_000L) {
+                                            while (System.nanoTime() - start < 4_000_000_000L && (full || bytes < 3_750_000L)) {
                                                 val n = input.read(buf)
                                                 if (n < 0) break
                                                 bytes += n
-                                                if (from == 0L && (System.nanoTime() - start > 500_000_000L || bytes > 500_000L)) {
+                                                if (from == 0L && (System.nanoTime() - start > 500_000_000L || (!full && bytes > 500_000L))) {
                                                     from = System.nanoTime()
                                                     fromBytes = bytes
                                                 }
@@ -479,6 +490,18 @@ class MainActivity : FlutterActivity() {
             pendingPermission?.success(resultCode == RESULT_OK)
             pendingPermission = null
         }
+    }
+    /** Copies [file] into the shared Downloads folder (through the system's media store, no permission needed): "ok" or "error". */
+    private fun saveToDownloads(file: java.io.File): String {
+        if (android.os.Build.VERSION.SDK_INT < 29) return "error:OldAndroid"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return "error:NoDownloads"
+        contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: return "error:NoDownloads"
+        return "ok"
     }
     /** Hands the downloaded APK to the system installer: "ok", "permission" (the page that allows it was opened) or "error". */
     private fun installApk(path: String, allowSettings: Boolean): String {
