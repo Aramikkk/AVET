@@ -1,12 +1,14 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=2349" alt="AVET — Android VPN client powered by sing-box" width="100%">
+<img src="docs/showcase/hero.jpg?v=2349" alt="AVET: an Android VPN client that knows which network you are on" width="100%">
 
 # AVET
 
-**An Android VPN client powered by [sing-box](https://github.com/SagerNet/sing-box) that knows which network you are on.**
+**An Android VPN client that knows which network you are on.**
 
-Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection, and per-app / per-site multi-server routing.
+**Separate Wi-Fi & LTE** — each network has its own servers, with whitelist bypass on mobile<br>
+**Set it and forget it** — when a server stops working, AVET moves to the best one itself<br>
+**Smart auto-selection** — weighs speed, stability and your habits
 
 [![Release](https://img.shields.io/github/v/release/Aramikkk/AVET?label=release&color=2ea44f&style=flat-square)](https://github.com/Aramikkk/AVET/releases/latest)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#installation)
@@ -17,7 +19,7 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 **[Download APK](https://github.com/Aramikkk/AVET/releases/latest)** · **[Features](#key-features)** · **[Screenshots](#interface)** · **[Architecture](#architecture)** · **[Build](#building-from-source)** · **[Discussions](https://github.com/Aramikkk/AVET/discussions)** · **[Русский](README.md)**
 
 <br>
-<img src="docs/home_anim.gif?v=2349" width="300" alt="AVET Home Screen (Atlas style)">
+<img src="docs/home_anim.gif?v=2350" width="300" alt="AVET Home Screen (Atlas style)">
 
 </div>
 

@@ -4,9 +4,11 @@
 
 # AVET
 
-**VPN-клиент для Android на ядре [sing-box](https://github.com/SagerNet/sing-box), который понимает, в какой сети вы находитесь.**
+**VPN-клиент для Android, который понимает, в какой сети вы находитесь.**
 
-Отдельные наборы серверов для Wi-Fi и LTE (включая обход белых списков), умный автовыбор и мульти-серверы по приложениям.
+**Wi-Fi и LTE раздельно** — у каждой сети свои серверы, на мобильной есть обход белых списков<br>
+**Включил и забыл** — сервер перестал работать, AVET сам перешёл на лучший<br>
+**Умный автовыбор** — учитывает скорость, стабильность и ваши привычки
 
 [![Версия](https://img.shields.io/github/v/release/Aramikkk/AVET?label=версия&color=2ea44f&style=flat-square)](https://github.com/Aramikkk/AVET/releases/latest)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#установка)
@@ -17,7 +19,7 @@
 **[Скачать APK](https://github.com/Aramikkk/AVET/releases/latest)** · **[Возможности](#ключевые-возможности)** · **[Интерфейс](#интерфейс)** · **[Архитектура](#архитектура)** · **[Сборка](#сборка-из-исходников)** · **[Обсуждения](https://github.com/Aramikkk/AVET/discussions)** · **[English](README.en.md)**
 
 <br>
-<img src="docs/home_anim.gif?v=2349" width="300" alt="Главный экран AVET в стиле Atlas">
+<img src="docs/home_anim.gif?v=2350" width="300" alt="Главный экран AVET в стиле Atlas">
 
 </div>
 
