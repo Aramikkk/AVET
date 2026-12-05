@@ -1,11 +1,17 @@
+/// The cities of Russia, and of the countries the routing can be set to.
+library;
+
+import 'package:avet/data/countries.dart';
+
 /// The cities the user can put themselves in by hand (a tap on their name on Atlas's map), when the phone's own place is
 /// wrong: a car whose SIM card tells a city a thousand kilometres away, a spoofed satellite signal.
 class HomeCity {
-  const HomeCity(this.name, this.lat, this.lon);
+  const HomeCity(this.name, this.lat, this.lon, [this.country = 'RU']);
 
   final String name;
   final double lat;
   final double lon;
+  final String country;
 }
 
 const homeCities = <HomeCity>[
@@ -98,21 +104,221 @@ const homeCities = <HomeCity>[
   HomeCity('Южно-Сахалинск', 46.96, 142.73),
   HomeCity('Якутск', 62.03, 129.73),
   HomeCity('Ярославль', 57.63, 39.87),
+  // abroad, by the countries of the routing's choice
+  HomeCity('Сидней', -33.87, 151.21, 'AU'),
+  HomeCity('Мельбурн', -37.81, 144.96, 'AU'),
+  HomeCity('Вена', 48.21, 16.37, 'AT'),
+  HomeCity('Зальцбург', 47.81, 13.04, 'AT'),
+  HomeCity('Баку', 40.41, 49.87, 'AZ'),
+  HomeCity('Гянджа', 40.68, 46.36, 'AZ'),
+  HomeCity('Тирана', 41.33, 19.82, 'AL'),
+  HomeCity('Буэнос-Айрес', -34.60, -58.38, 'AR'),
+  HomeCity('Ереван', 40.18, 44.51, 'AM'),
+  HomeCity('Гюмри', 40.79, 43.85, 'AM'),
+  HomeCity('Ванадзор', 40.81, 44.49, 'AM'),
+  HomeCity('Минск', 53.90, 27.57, 'BY'),
+  HomeCity('Гомель', 52.43, 30.98, 'BY'),
+  HomeCity('Брест', 52.10, 23.69, 'BY'),
+  HomeCity('Витебск', 55.19, 30.20, 'BY'),
+  HomeCity('Гродно', 53.68, 23.83, 'BY'),
+  HomeCity('Могилёв', 53.91, 30.34, 'BY'),
+  HomeCity('Брюссель', 50.85, 4.35, 'BE'),
+  HomeCity('Антверпен', 51.22, 4.40, 'BE'),
+  HomeCity('София', 42.70, 23.32, 'BG'),
+  HomeCity('Варна', 43.21, 27.92, 'BG'),
+  HomeCity('Бургас', 42.50, 27.47, 'BG'),
+  HomeCity('Сан-Паулу', -23.55, -46.63, 'BR'),
+  HomeCity('Рио-де-Жанейро', -22.91, -43.17, 'BR'),
+  HomeCity('Лондон', 51.51, -0.13, 'GB'),
+  HomeCity('Манчестер', 53.48, -2.24, 'GB'),
+  HomeCity('Будапешт', 47.50, 19.04, 'HU'),
+  HomeCity('Ханой', 21.03, 105.85, 'VN'),
+  HomeCity('Хошимин', 10.82, 106.63, 'VN'),
+  HomeCity('Дананг', 16.05, 108.21, 'VN'),
+  HomeCity('Нячанг', 12.24, 109.19, 'VN'),
+  HomeCity('Берлин', 52.52, 13.41, 'DE'),
+  HomeCity('Мюнхен', 48.14, 11.58, 'DE'),
+  HomeCity('Гамбург', 53.55, 9.99, 'DE'),
+  HomeCity('Франкфурт-на-Майне', 50.11, 8.68, 'DE'),
+  HomeCity('Кёльн', 50.94, 6.96, 'DE'),
+  HomeCity('Дюссельдорф', 51.23, 6.77, 'DE'),
+  HomeCity('Штутгарт', 48.78, 9.18, 'DE'),
+  HomeCity('Гонконг', 22.32, 114.17, 'HK'),
+  HomeCity('Афины', 37.98, 23.73, 'GR'),
+  HomeCity('Салоники', 40.64, 22.94, 'GR'),
+  HomeCity('Тбилиси', 41.72, 44.79, 'GE'),
+  HomeCity('Батуми', 41.65, 41.64, 'GE'),
+  HomeCity('Кутаиси', 42.27, 42.69, 'GE'),
+  HomeCity('Копенгаген', 55.68, 12.57, 'DK'),
+  HomeCity('Каир', 30.04, 31.24, 'EG'),
+  HomeCity('Хургада', 27.26, 33.81, 'EG'),
+  HomeCity('Шарм-эш-Шейх', 27.92, 34.33, 'EG'),
+  HomeCity('Тель-Авив', 32.09, 34.78, 'IL'),
+  HomeCity('Иерусалим', 31.77, 35.21, 'IL'),
+  HomeCity('Хайфа', 32.79, 34.99, 'IL'),
+  HomeCity('Дели', 28.61, 77.21, 'IN'),
+  HomeCity('Мумбаи', 19.08, 72.88, 'IN'),
+  HomeCity('Гоа', 15.50, 73.83, 'IN'),
+  HomeCity('Бангалор', 12.97, 77.59, 'IN'),
+  HomeCity('Джакарта', -6.21, 106.85, 'ID'),
+  HomeCity('Денпасар', -8.65, 115.22, 'ID'),
+  HomeCity('Тегеран', 35.69, 51.39, 'IR'),
+  HomeCity('Мешхед', 36.30, 59.61, 'IR'),
+  HomeCity('Исфахан', 32.65, 51.67, 'IR'),
+  HomeCity('Тебриз', 38.08, 46.29, 'IR'),
+  HomeCity('Дублин', 53.35, -6.26, 'IE'),
+  HomeCity('Мадрид', 40.42, -3.70, 'ES'),
+  HomeCity('Барселона', 41.39, 2.17, 'ES'),
+  HomeCity('Валенсия', 39.47, -0.38, 'ES'),
+  HomeCity('Аликанте', 38.35, -0.48, 'ES'),
+  HomeCity('Малага', 36.72, -4.42, 'ES'),
+  HomeCity('Рим', 41.90, 12.50, 'IT'),
+  HomeCity('Милан', 45.46, 9.19, 'IT'),
+  HomeCity('Неаполь', 40.85, 14.27, 'IT'),
+  HomeCity('Алматы', 43.24, 76.89, 'KZ'),
+  HomeCity('Астана', 51.17, 71.45, 'KZ'),
+  HomeCity('Шымкент', 42.34, 69.59, 'KZ'),
+  HomeCity('Караганда', 49.80, 73.10, 'KZ'),
+  HomeCity('Актау', 43.65, 51.17, 'KZ'),
+  HomeCity('Атырау', 47.10, 51.92, 'KZ'),
+  HomeCity('Уральск', 51.23, 51.37, 'KZ'),
+  HomeCity('Павлодар', 52.29, 76.97, 'KZ'),
+  HomeCity('Торонто', 43.65, -79.38, 'CA'),
+  HomeCity('Ванкувер', 49.28, -123.12, 'CA'),
+  HomeCity('Монреаль', 45.50, -73.57, 'CA'),
+  HomeCity('Доха', 25.29, 51.53, 'QA'),
+  HomeCity('Никосия', 35.19, 33.38, 'CY'),
+  HomeCity('Лимасол', 34.68, 33.04, 'CY'),
+  HomeCity('Ларнака', 34.92, 33.62, 'CY'),
+  HomeCity('Пафос', 34.78, 32.42, 'CY'),
+  HomeCity('Бишкек', 42.87, 74.59, 'KG'),
+  HomeCity('Ош', 40.51, 72.80, 'KG'),
+  HomeCity('Пекин', 39.90, 116.41, 'CN'),
+  HomeCity('Шанхай', 31.23, 121.47, 'CN'),
+  HomeCity('Гуанчжоу', 23.13, 113.26, 'CN'),
+  HomeCity('Шэньчжэнь', 22.54, 114.06, 'CN'),
+  HomeCity('Харбин', 45.80, 126.53, 'CN'),
+  HomeCity('Санья', 18.25, 109.51, 'CN'),
+  HomeCity('Рига', 56.95, 24.11, 'LV'),
+  HomeCity('Вильнюс', 54.69, 25.28, 'LT'),
+  HomeCity('Клайпеда', 55.70, 21.14, 'LT'),
+  HomeCity('Куала-Лумпур', 3.14, 101.69, 'MY'),
+  HomeCity('Мале', 4.18, 73.51, 'MV'),
+  HomeCity('Мехико', 19.43, -99.13, 'MX'),
+  HomeCity('Канкун', 21.16, -86.85, 'MX'),
+  HomeCity('Кишинёв', 47.01, 28.86, 'MD'),
+  HomeCity('Тирасполь', 46.84, 29.63, 'MD'),
+  HomeCity('Улан-Батор', 47.89, 106.91, 'MN'),
+  HomeCity('Янгон', 16.84, 96.17, 'MM'),
+  HomeCity('Мандалай', 21.96, 96.09, 'MM'),
+  HomeCity('Амстердам', 52.37, 4.90, 'NL'),
+  HomeCity('Роттердам', 51.92, 4.48, 'NL'),
+  HomeCity('Гаага', 52.08, 4.30, 'NL'),
+  HomeCity('Осло', 59.91, 10.75, 'NO'),
+  HomeCity('Дубай', 25.20, 55.27, 'AE'),
+  HomeCity('Абу-Даби', 24.45, 54.38, 'AE'),
+  HomeCity('Шарджа', 25.35, 55.42, 'AE'),
+  HomeCity('Варшава', 52.23, 21.01, 'PL'),
+  HomeCity('Краков', 50.06, 19.94, 'PL'),
+  HomeCity('Гданьск', 54.35, 18.65, 'PL'),
+  HomeCity('Вроцлав', 51.11, 17.04, 'PL'),
+  HomeCity('Лиссабон', 38.72, -9.14, 'PT'),
+  HomeCity('Порту', 41.15, -8.61, 'PT'),
+  HomeCity('Бухарест', 44.43, 26.10, 'RO'),
+  HomeCity('Эр-Рияд', 24.71, 46.68, 'SA'),
+  HomeCity('Джидда', 21.49, 39.19, 'SA'),
+  HomeCity('Белград', 44.79, 20.45, 'RS'),
+  HomeCity('Нови-Сад', 45.27, 19.83, 'RS'),
+  HomeCity('Сингапур', 1.35, 103.82, 'SG'),
+  HomeCity('Братислава', 48.15, 17.11, 'SK'),
+  HomeCity('Любляна', 46.06, 14.51, 'SI'),
+  HomeCity('Нью-Йорк', 40.71, -74.01, 'US'),
+  HomeCity('Вашингтон', 38.91, -77.04, 'US'),
+  HomeCity('Лос-Анджелес', 34.05, -118.24, 'US'),
+  HomeCity('Майами', 25.76, -80.19, 'US'),
+  HomeCity('Чикаго', 41.88, -87.63, 'US'),
+  HomeCity('Сан-Франциско', 37.77, -122.42, 'US'),
+  HomeCity('Душанбе', 38.56, 68.77, 'TJ'),
+  HomeCity('Худжанд', 40.28, 69.62, 'TJ'),
+  HomeCity('Бангкок', 13.76, 100.50, 'TH'),
+  HomeCity('Пхукет', 7.88, 98.39, 'TH'),
+  HomeCity('Паттайя', 12.93, 100.88, 'TH'),
+  HomeCity('Чиангмай', 18.79, 98.99, 'TH'),
+  HomeCity('Ашхабад', 37.96, 58.33, 'TM'),
+  HomeCity('Туркменабат', 39.07, 63.58, 'TM'),
+  HomeCity('Туркменбаши', 40.02, 52.97, 'TM'),
+  HomeCity('Стамбул', 41.01, 28.98, 'TR'),
+  HomeCity('Анкара', 39.93, 32.86, 'TR'),
+  HomeCity('Анталья', 36.90, 30.71, 'TR'),
+  HomeCity('Измир', 38.42, 27.14, 'TR'),
+  HomeCity('Аланья', 36.54, 32.00, 'TR'),
+  HomeCity('Ташкент', 41.30, 69.24, 'UZ'),
+  HomeCity('Самарканд', 39.65, 66.96, 'UZ'),
+  HomeCity('Бухара', 39.77, 64.42, 'UZ'),
+  HomeCity('Наманган', 41.00, 71.67, 'UZ'),
+  HomeCity('Киев', 50.45, 30.52, 'UA'),
+  HomeCity('Харьков', 49.99, 36.23, 'UA'),
+  HomeCity('Одесса', 46.48, 30.72, 'UA'),
+  HomeCity('Львов', 49.84, 24.03, 'UA'),
+  HomeCity('Хельсинки', 60.17, 24.94, 'FI'),
+  HomeCity('Тампере', 61.50, 23.76, 'FI'),
+  HomeCity('Париж', 48.86, 2.35, 'FR'),
+  HomeCity('Ницца', 43.71, 7.26, 'FR'),
+  HomeCity('Лион', 45.76, 4.84, 'FR'),
+  HomeCity('Марсель', 43.30, 5.37, 'FR'),
+  HomeCity('Загреб', 45.82, 15.98, 'HR'),
+  HomeCity('Подгорица', 42.44, 19.26, 'ME'),
+  HomeCity('Будва', 42.29, 18.84, 'ME'),
+  HomeCity('Бар', 42.09, 19.10, 'ME'),
+  HomeCity('Прага', 50.08, 14.44, 'CZ'),
+  HomeCity('Брно', 49.20, 16.61, 'CZ'),
+  HomeCity('Карловы Вары', 50.23, 12.87, 'CZ'),
+  HomeCity('Цюрих', 47.38, 8.54, 'CH'),
+  HomeCity('Женева', 46.20, 6.14, 'CH'),
+  HomeCity('Стокгольм', 59.33, 18.07, 'SE'),
+  HomeCity('Гётеборг', 57.71, 11.97, 'SE'),
+  HomeCity('Коломбо', 6.93, 79.86, 'LK'),
+  HomeCity('Таллин', 59.44, 24.75, 'EE'),
+  HomeCity('Нарва', 59.38, 28.19, 'EE'),
+  HomeCity('Сеул', 37.57, 126.98, 'KR'),
+  HomeCity('Пусан', 35.18, 129.08, 'KR'),
+  HomeCity('Токио', 35.68, 139.69, 'JP'),
+  HomeCity('Осака', 34.69, 135.50, 'JP'),
 ];
 
-/// The cities whose name holds [query] (ё read as е), those beginning with it first; all of them for an empty one.
-List<HomeCity> findCities(String query) {
+/// The city of that name, if it is in the list.
+HomeCity? cityNamed(String? name) {
+  for (final c in homeCities) {
+    if (c.name == name) return c;
+  }
+  return null;
+}
+
+/// The cities whose name holds [query] (ё read as е), those beginning with it first, then those of a country whose name
+/// begins with it. For an empty one all of them, those of [first] (a country) at the top.
+List<HomeCity> findCities(String query, {String first = ''}) {
   String plain(String s) => s.trim().toLowerCase().replaceAll('ё', 'е');
   final q = plain(query);
-  if (q.isEmpty) return homeCities;
-  final begin = <HomeCity>[], hold = <HomeCity>[];
+  if (q.isEmpty) {
+    if (first.isEmpty) return homeCities;
+    return [
+      for (final c in homeCities)
+        if (c.country == first) c,
+      for (final c in homeCities)
+        if (c.country != first) c,
+    ];
+  }
+  final begin = <HomeCity>[], hold = <HomeCity>[], there = <HomeCity>[];
   for (final c in homeCities) {
     final n = plain(c.name);
     if (n.startsWith(q)) {
       begin.add(c);
     } else if (n.contains(q)) {
       hold.add(c);
+    } else if (c.country != 'RU' &&
+        plain(countryOf(c.country).name).startsWith(q)) {
+      there.add(c);
     }
   }
-  return [...begin, ...hold];
+  return [...begin, ...hold, ...there];
 }

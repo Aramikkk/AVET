@@ -22,6 +22,7 @@ class WorldShapes {
   static const _small = {
     'SG': Offset(103.8, 1.35),
     'HK': Offset(114.2, 22.3),
+    'MV': Offset(73.5, 4.2),
     'LU': Offset(6.1, 49.8),
     'MT': Offset(14.4, 35.9),
     'MC': Offset(7.4, 43.7),

@@ -8,6 +8,7 @@ import 'package:avet/data/dns_servers.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/routing/routing.dart';
+import 'package:avet/ui/abroad.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/subscription/fetch.dart';
 import 'package:avet/subscription/links.dart';
@@ -1259,40 +1260,86 @@ class _Routing extends ConsumerWidget {
     return _Sub(
       title: 'Маршрутизация',
       children: [
-        caption('ОСТАЛЬНОЙ ТРАФИК'),
-        Paper(
-          radius: 16,
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-          child: Row(
-            children: [
-              Icon(Icons.call_split_rounded, color: ink),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  'Всё остальное',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mono(context, 12.5, weight: FontWeight.w700),
-                ),
-              ),
-              SizedBox(
-                width: 190,
-                child: SegmentedChoice(
-                  height: 38,
-                  compact: true,
-                  labels: const ['VPN', 'Напрямую'],
-                  icons: const [
-                    Icons.shield_outlined,
-                    Icons.arrow_outward_rounded,
-                  ],
-                  selected: r.restDirect ? 1 : 0,
-                  onChanged: (i) =>
-                      engine.setRules(r.copyWith(restDirect: i == 1)),
-                ),
-              ),
-            ],
+        caption('ГДЕ ВЫ НАХОДИТЕСЬ'),
+        const LandRow(),
+        if (r.land.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _switch(
+            context,
+            'Маршруты для этой страны',
+            r.landOn,
+            (v) => unawaited(engine.setLandOn(v)),
+            hint: r.landOn
+                ? 'Выключите, если не нужно: маршруты станут обычными.'
+                : 'Выключено: маршруты обычные, как в России.',
           ),
-        ),
+        ],
+        if (r.away || r.shut) ...[
+          AbroadNote(land: r.land),
+          caption('ЧЕРЕЗ РОССИЮ'),
+          for (final (key, title, hint) in const [
+            ('apps', 'Российские приложения', 'Яндекс, ВК, Госуслуги и другие'),
+            ('banks', 'Банки', 'Российские банки и СБП'),
+            ('markets', 'Маркетплейсы', 'Ozon, Wildberries, Авито'),
+            (
+              'domains',
+              'Сайты .ru, .su, .рф',
+              'И российские сервисы вне этих зон',
+            ),
+          ])
+            _switch(
+              context,
+              title,
+              !r.landOff.contains(key),
+              (v) => engine.setRules(
+                r.copyWith(
+                  landOff: v
+                      ? [
+                          for (final k in r.landOff)
+                            if (k != key) k,
+                        ]
+                      : [...r.landOff, key],
+                ),
+              ),
+              hint: hint,
+            ),
+          _hint(context, 'Применяется при следующем подключении.'),
+        ] else ...[
+          caption('ОСТАЛЬНОЙ ТРАФИК'),
+          Paper(
+            radius: 16,
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+            child: Row(
+              children: [
+                Icon(Icons.call_split_rounded, color: ink),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Всё остальное',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: mono(context, 12.5, weight: FontWeight.w700),
+                  ),
+                ),
+                SizedBox(
+                  width: 190,
+                  child: SegmentedChoice(
+                    height: 38,
+                    compact: true,
+                    labels: const ['VPN', 'Напрямую'],
+                    icons: const [
+                      Icons.shield_outlined,
+                      Icons.arrow_outward_rounded,
+                    ],
+                    selected: r.restDirect ? 1 : 0,
+                    onChanged: (i) =>
+                        engine.setRules(r.copyWith(restDirect: i == 1)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         caption('ПРИЛОЖЕНИЯ'),
         Paper(
           radius: 16,
@@ -1381,98 +1428,106 @@ class _Routing extends ConsumerWidget {
             ],
           ),
         ),
-        caption('ПРАВИЛА'),
-        Text(
-          'Правила применяются сверху вниз: решает первое подходящее.',
-          style: desc(context, 11.5),
-        ),
-        const SizedBox(height: 10),
-        _switch(
-          context,
-          'Маршрутизация по спискам',
-          r.routingList,
-          (v) => engine.setRules(r.copyWith(routingList: v)),
-          hint:
-              'Российские сайты и сервисы идут напрямую, заблокированные — через VPN.',
-        ),
-        _switch(
-          context,
-          'Только заблокированное через VPN',
-          r.blockedOnly,
-          (v) => engine.setRules(r.copyWith(blockedOnly: v)),
-          hint:
-              'Работает в Wi-Fi. В мобильной сети весь трафик идёт через VPN.',
-        ),
-        if (r.routingList)
-          _Collapsible(
-            title: 'Правила по спискам',
-            subtitle:
-                '${routeGroups.length - r.groupsOff.where((k) => routeGroups.any((g) => g.key == k)).length} из ${routeGroups.length} включено',
-            children: [
-              for (final g in routeGroups)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Row(
-                    children: [
-                      Icon(Icons.drag_handle_rounded, color: soft),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _names[g.key]?.$3 ?? '',
-                              style: mono(
-                                context,
-                                11,
-                                colour: _names[g.key]?.$3 == 'блокировать'
-                                    ? const Color(0xFFE8A09C)
-                                    : soft,
+        if (!r.away && !r.shut) ...[
+          caption('ПРАВИЛА'),
+          Text(
+            'Правила применяются сверху вниз: решает первое подходящее.',
+            style: desc(context, 11.5),
+          ),
+          const SizedBox(height: 10),
+          _switch(
+            context,
+            'Маршрутизация по спискам',
+            r.routingList,
+            (v) => engine.setRules(r.copyWith(routingList: v)),
+            hint:
+                'Российские сайты и сервисы идут напрямую, заблокированные — через VPN.',
+          ),
+          _switch(
+            context,
+            'Только заблокированное через VPN',
+            r.blockedOnly,
+            (v) => engine.setRules(r.copyWith(blockedOnly: v)),
+            hint:
+                'Работает в Wi-Fi. В мобильной сети весь трафик идёт через VPN.',
+          ),
+          if (r.routingList)
+            _Collapsible(
+              title: 'Правила по спискам',
+              subtitle:
+                  '${routeGroups.length - r.groupsOff.where((k) => routeGroups.any((g) => g.key == k)).length} из ${routeGroups.length} включено',
+              children: [
+                for (final g in routeGroups)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      children: [
+                        Icon(Icons.drag_handle_rounded, color: soft),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _names[g.key]?.$3 ?? '',
+                                style: mono(
+                                  context,
+                                  11,
+                                  colour: _names[g.key]?.$3 == 'блокировать'
+                                      ? const Color(0xFFE8A09C)
+                                      : soft,
+                                ),
                               ),
-                            ),
-                            Text(
-                              _names[g.key]?.$1 ?? g.key,
-                              style: mono(context, 14, weight: FontWeight.w700),
-                            ),
-                            Text(
-                              _names[g.key]?.$2 ?? '',
-                              style: desc(context, 10.5),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Switch(
-                        value: !r.groupsOff.contains(g.key),
-                        onChanged: (v) => engine.setRules(
-                          r.copyWith(
-                            groupsOff: v
-                                ? [
-                                    for (final k in r.groupsOff)
-                                      if (k != g.key) k,
-                                  ]
-                                : [...r.groupsOff, g.key],
+                              Text(
+                                _names[g.key]?.$1 ?? g.key,
+                                style: mono(
+                                  context,
+                                  14,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                _names[g.key]?.$2 ?? '',
+                                style: desc(context, 10.5),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                        Switch(
+                          value: !r.groupsOff.contains(g.key),
+                          onChanged: (v) => engine.setRules(
+                            r.copyWith(
+                              groupsOff: v
+                                  ? [
+                                      for (final k in r.groupsOff)
+                                        if (k != g.key) k,
+                                    ]
+                                  : [...r.groupsOff, g.key],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
+          _hint(context, 'Применяется при следующем подключении.'),
+        ],
+        caption(r.away ? 'САЙТЫ' : 'САЙТЫ И ПРИЛОЖЕНИЯ'),
+        if (!r.away) ...[
+          _MenuRow(
+            icon: Icons.call_split_rounded,
+            title: 'Свой сервер для приложений',
+            subtitle: 'Лучший сервер для каждого приложения',
+            onTap: () => _open(context, const _SiteServers()),
           ),
-        _hint(context, 'Применяется при следующем подключении.'),
-        caption('САЙТЫ И ПРИЛОЖЕНИЯ'),
-        _MenuRow(
-          icon: Icons.call_split_rounded,
-          title: 'Свой сервер для приложений',
-          subtitle: 'Лучший сервер для каждого приложения',
-          onTap: () => _open(context, const _SiteServers()),
-        ),
-        _MenuRow(
-          icon: Icons.smart_toy_outlined,
-          title: 'ИИ: один сервер',
-          subtitle: 'ChatGPT, Claude, Gemini и другие',
-          onTap: () => _open(context, const _AiServer()),
-        ),
+          _MenuRow(
+            icon: Icons.smart_toy_outlined,
+            title: 'ИИ: один сервер',
+            subtitle: 'ChatGPT, Claude, Gemini и другие',
+            onTap: () => _open(context, const _AiServer()),
+          ),
+        ],
         _MenuRow(
           icon: Icons.language_rounded,
           title: 'Направление сайтов',
@@ -2601,10 +2656,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.49',
+          '05.12',
+          'Вы в другой стране? Выберите её в «Маршрутизации»: всё пойдёт напрямую, а российские приложения, банки, маркетплейсы и сайты .ru через VPN-сервер в России. Для Китая, Ирана, Туркменистана и Мьянмы наоборот: всё через VPN, местные сайты напрямую. Если это не нужно, есть переключатель. Когда сеть телефона в другой стране, главная сама предложит сменить маршруты. На карте можно выбрать город другой страны или найти любой поиском. Выключенная кнопка VPN стала крупнее и мягко пульсирует.',
+          true,
+        ),
+        entry(
           '2.3.41',
           '04.12',
           'Список серверов (Atlas) переделан: открывается снизу, серверы по странам, крупные карточки. Город на карте можно выбрать вручную: нажмите на него. Новая нижняя панель в цвет темы. Замер скорости по нажатию полный, без урезания. Топология в оттенках акцентного цвета. Карточка на главной один раз пульсирует, когда «Авто» переходит на другой сервер. Прокрутка и переключение вкладок легче. Если обновление не даёт установиться (например, в машине), файл можно сохранить в «Загрузки».',
-          true,
+          false,
         ),
         entry(
           '2.3.27',
@@ -3200,8 +3261,9 @@ class _ServersSettings extends ConsumerWidget {
           ref.watch(engineProvider.select((e) => e.subs.length)) >= 0 &&
               engine.cisOff,
           (v) => engine.setWithoutCis(v),
-          hint:
-              'Выключает Россию и Беларусь в странах Wi-Fi и LTE. Включить одну из них для одной сети можно в «Управлении подписками».',
+          hint: r.needsRussia
+              ? 'Пока включены маршруты другой страны, Россия остаётся включённой.'
+              : 'Выключает Россию и Беларусь в странах Wi-Fi и LTE. Включить одну из них для одной сети можно в «Управлении подписками».',
         ),
         _switch(
           context,
@@ -4425,6 +4487,11 @@ class _CountriesState extends ConsumerState<_Countries> {
                         ),
                         if (_lte && !spare && mobileCodes.contains(c))
                           Text('БС', style: desc(context, 10.5)),
+                        if (c == 'RU' && s.rules.needsRussia)
+                          Text(
+                            'нужна для маршрутов',
+                            style: desc(context, 10.5),
+                          ),
                       ],
                     ),
                   ),

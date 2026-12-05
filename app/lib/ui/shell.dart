@@ -24,6 +24,7 @@ import 'package:avet/ui/toast.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/update/update.dart';
 import 'package:avet/ui/update_block.dart';
+import 'package:avet/ui/abroad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -480,6 +481,14 @@ class _ShellState extends ConsumerState<Shell>
                     ],
                   ),
                 ),
+                // over the home screen: the phone's network is of another country than the routes are made for
+                if (tab == 2 && !_pageOpen)
+                  const Positioned(
+                    left: 12,
+                    right: 12,
+                    top: 0,
+                    child: AbroadOffer(),
+                  ),
                 if (_holding)
                   Center(
                     child: SizedBox(

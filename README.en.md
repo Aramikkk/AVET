@@ -28,6 +28,7 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 | Feature | How AVET handles it |
 | :--- | :--- |
 | **Separate Wi-Fi & LTE Pools** | Maintains two independent server/country lists and switches automatically when your network changes. Automatically recognizes mobile whitelist-bypass servers (`LTE Only`, `white-list`, etc.) and applies per-network check intervals and switching thresholds. |
+| **Living or travelling abroad** | Pick your country: everything goes direct, while Russian apps, banks, marketplaces and .ru sites go through a VPN server in Russia. For countries where little opens directly (China, Iran, Turkmenistan, Myanmar) it is the other way round: everything through the VPN, local sites direct. |
 | **Smart Auto-Selection** | Four modes: Optimal, Fast, Stable, and Smart. Scores servers by speed, stability, and usage habits, avoids polling sleeping nodes to save battery, and detects full internet outages so it never churns servers when the base network is down. |
 | **Per-App / Per-Site Multi-Servers** | Assigns the best dedicated server for YouTube, Telegram, Instagram, AI services, and custom apps/domains—with isolated latency history and separate Wi-Fi/LTE pools. |
 | **Atlas UI** | Route map from your city to the exit country (including bypass entry hops), swipeable country card deck, live ping chart, and automatic VPN vs. direct speed tests. |
@@ -53,9 +54,27 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
   <img src="docs/showcase/atlas_1_home_lte.jpg" width="85%" alt="Atlas Home on LTE">
 </p>
 
+### Superlite
+
+Power saving: the home screen keeps the map, the server card and the key figures, without the other tabs and extra checks.
+
+<p align="center">
+  <img src="docs/showcase/atlas_6_superlight.jpg" width="85%" alt="Superlite: dark and light themes">
+</p>
+
+### Abroad
+
+Choose the country you are in at the top of *Settings → Routing*. Everything goes direct, while Russian apps, banks, marketplaces and .ru / .su / .рф sites go through a VPN server in Russia (your subscription needs a working one; whitelist-bypass servers are not used abroad). In heavily filtered countries (China, Iran, Turkmenistan, Myanmar) everything goes through the VPN and local sites go direct. One switch turns this off, the app offers to change routes when the phone's network is in another country, and you can pick or search any city for the map.
+
+<p align="center">
+  <img src="docs/showcase/abroad_routing.jpg" width="85%" alt="Choosing a country, routes for Armenia, choosing a city"><br><br>
+  <img src="docs/showcase/abroad_home.jpg" width="85%" alt="Home with routes for Armenia: Yerevan on the map">
+</p>
+
 ### Statistics, Connections, Topology & Traffic Map
 <p align="center">
-  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics">
+  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics"><br><br>
+  <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Traffic map by app">
 </p>
 
 ### Settings & Additional Styles (Glass, Mosaic, Studio)

@@ -222,6 +222,37 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 // the country the phone is in (the network's, else the SIM's, else the language's): where what goes direct leaves from
+                // the country of the mobile network the phone is on, nothing else: for "you seem to be abroad"
+                "netCountry" -> {
+                    val tm = getSystemService(android.telephony.TelephonyManager::class.java)
+                    result.success((tm?.networkCountryIso ?: "").uppercase())
+                }
+                // any city by its name, from the phone's own lookup; null when it cannot be asked
+                "searchCity" -> {
+                    val query = call.argument<String>("q") ?: ""
+                    Thread {
+                        val found = try {
+                            @Suppress("DEPRECATION")
+                            android.location.Geocoder(this, java.util.Locale("ru"))
+                                .getFromLocationName(query, 8)
+                                ?.filter { it.hasLatitude() && it.hasLongitude() }
+                                ?.mapNotNull { a ->
+                                    val name = a.locality ?: a.subAdminArea ?: a.adminArea ?: a.featureName
+                                    if (name == null) null else mapOf(
+                                        "name" to name,
+                                        "area" to (a.adminArea ?: ""),
+                                        "c" to (a.countryCode ?: ""),
+                                        "country" to (a.countryName ?: ""),
+                                        "lat" to a.latitude,
+                                        "lon" to a.longitude,
+                                    )
+                                }
+                        } catch (_: Exception) {
+                            null
+                        }
+                        runOnUiThread { result.success(found) }
+                    }.start()
+                }
                 "homeCountry" -> {
                     val tm = getSystemService(android.telephony.TelephonyManager::class.java)
                     var c = tm?.networkCountryIso ?: ""

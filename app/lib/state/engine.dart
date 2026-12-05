@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:avet/data/countries.dart';
 import 'package:avet/data/home_cities.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/broken.dart';
@@ -10,6 +11,7 @@ import 'package:avet/config/config_builder.dart';
 import 'package:avet/config/networks.dart';
 import 'package:avet/config/rule_lists.dart';
 import 'package:avet/config/rules.dart';
+import 'package:avet/routing/abroad.dart';
 import 'package:avet/core/control.dart';
 import 'package:avet/data/app_names.dart';
 import 'package:avet/data/dns_servers.dart';
@@ -56,6 +58,10 @@ class RuleSettings {
     this.siteGroups = true,
     this.aiGroup = false,
     this.routingList = true,
+    this.land = '',
+    this.landOff = const [],
+    this.landAsked = '',
+    this.landOn = true,
     this.blockedOnly = true,
     this.global = false,
     this.sharing = false,
@@ -350,9 +356,9 @@ class RuleSettings {
               if (!cis.contains(c)) c,
           ];
     return (
-      set(sub.offOr(this)),
-      set(sub.offLteOr(this)),
-      set(sub.offSpareOr(this)),
+      set(sub.offKept(this)),
+      set(sub.offLteKept(this)),
+      set(sub.offSpareKept(this)),
     );
   }
 
@@ -499,7 +505,49 @@ class RuleSettings {
   final List<String> groupsOff;
   final bool restDirect;
 
+  /// the country the user says they are in when it is not Russia (two letters; '': in Russia): everything goes direct
+  /// then, and the Russian apps, banks and sites go through a server in Russia
+  final String land;
+
+  /// the parts of that (see [Abroad.parts]) the user switched off
+  final List<String> landOff;
+
+  /// the country of the phone's network the home screen's offer to change the routes was answered for
+  final String landAsked;
+
+  /// the routes made for that country (switched off: the usual ones, as in Russia)
+  final bool landOn;
+
+  /// abroad, where the internet is open: everything direct, the Russian things through Russia
+  bool get away =>
+      landOn && land.isNotEmpty && !closedCountries.containsKey(land);
+
+  /// abroad, where it is closed: everything through the VPN
+  bool get shut => landOn && closedCountries.containsKey(land);
+
+  /// Whether Russia has to stay among the countries in use: the routes of another country go through it.
+  bool get needsRussia => landKey.isNotEmpty;
+
+  /// A list of countries switched off, without Russia while it is needed.
+  List<String> withRussia(List<String> off) => needsRussia
+      ? [
+          for (final c in off)
+            if (c != 'RU') c,
+        ]
+      : off;
+
+  /// what of this the tunnel is made by: another value, another config
+  String get landKey => away
+      ? 'away'
+      : shut
+      ? land
+      : '';
+
   RuleSettings copyWith({
+    String? land,
+    List<String>? landOff,
+    String? landAsked,
+    bool? landOn,
     int? adLevel,
     bool? phishing,
     bool? miners,
@@ -697,6 +745,10 @@ class RuleSettings {
     pingHttp: pingHttp ?? this.pingHttp,
     groupsOff: groupsOff ?? this.groupsOff,
     restDirect: restDirect ?? this.restDirect,
+    land: land ?? this.land,
+    landOff: landOff ?? this.landOff,
+    landAsked: landAsked ?? this.landAsked,
+    landOn: landOn ?? this.landOn,
   );
 
   RuleOptions get options => RuleOptions(
@@ -823,6 +875,10 @@ class RuleSettings {
     'pingHttp': pingHttp,
     'groupsOff': groupsOff,
     'restDirect': restDirect,
+    'land': land,
+    'landOff': landOff,
+    'landAsked': landAsked,
+    'landOn': landOn,
   };
 
   /// Reads the settings; a file that has no looks yet (an older one, or none) begins every look from its preset.
@@ -1075,6 +1131,10 @@ class RuleSettings {
     pingHttp: r['pingHttp'] != false,
     groupsOff: [for (final a in (r['groupsOff'] as List? ?? const [])) '$a'],
     restDirect: r['restDirect'] == true,
+    land: r['land'] as String? ?? '',
+    landOff: [for (final a in (r['landOff'] as List? ?? const [])) '$a'],
+    landAsked: r['landAsked'] as String? ?? '',
+    landOn: r['landOn'] != false,
   );
 }
 
@@ -1237,9 +1297,15 @@ class SubInfo {
 
 /// A subscription's countries switched off, or the general lists where it has none of its own yet.
 extension SubCountries on SubInfo? {
-  List<String> offOr(RuleSettings r) => this?.off ?? r.hidden;
-  List<String> offLteOr(RuleSettings r) => this?.offLte ?? r.hiddenLte;
-  List<String> offSpareOr(RuleSettings r) => this?.offSpare ?? r.hiddenSpare;
+  /// the lists as in force: Russia is never off while the routes of another country need it
+  List<String> offOr(RuleSettings r) => r.withRussia(offKept(r));
+  List<String> offLteOr(RuleSettings r) => r.withRussia(offLteKept(r));
+  List<String> offSpareOr(RuleSettings r) => r.withRussia(offSpareKept(r));
+
+  /// the lists as the user left them (what they are again back in Russia)
+  List<String> offKept(RuleSettings r) => this?.off ?? r.hidden;
+  List<String> offLteKept(RuleSettings r) => this?.offLte ?? r.hiddenLte;
+  List<String> offSpareKept(RuleSettings r) => this?.offSpare ?? r.hiddenSpare;
 }
 
 const _keep = Object();
@@ -1914,6 +1980,210 @@ class Engine extends Notifier<EngineState> {
     }
   }
 
+  /// the server whose exit was asked last: not asked again while it is in use
+  String? _ruSeen;
+  bool _ruBusy = false;
+  DateTime _ruAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  File? get _notRuFile => _dir == null ? null : File('$_dir/ru_aside.json');
+
+  /// The verdicts of the first check, which asked a foreign service and so put aside the servers made for those
+  /// abroad: forgotten, with what the core was told of them.
+  void _forgetOldVerdicts() {
+    try {
+      final old = File('$_dir/not_ru.json');
+      if (!old.existsSync()) return;
+      final tags = (jsonDecode(old.readAsStringSync()) as Map).keys.toSet();
+      final broken = File('$_dir/broken.json');
+      if (broken.existsSync()) {
+        final m = (jsonDecode(broken.readAsStringSync()) as Map)
+          ..removeWhere((k, _) => tags.contains(k));
+        broken.writeAsStringSync(jsonEncode(m));
+      }
+      old.deleteSync();
+    } catch (_) {}
+  }
+
+  /// The servers that say "Russia" and are put aside for now: found to leave elsewhere, or silent.
+  Set<String> _notRu() {
+    try {
+      final f = _notRuFile;
+      if (f == null || !f.existsSync()) return {};
+      final now = DateTime.now().millisecondsSinceEpoch;
+      return {
+        for (final e in (jsonDecode(f.readAsStringSync()) as Map).entries)
+          if (e.value is int && (e.value as int) > now) '${e.key}',
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  void _noteNotRu(String tag, Duration time) {
+    try {
+      final f = _notRuFile;
+      if (f == null) return;
+      final m = f.existsSync()
+          ? (jsonDecode(f.readAsStringSync()) as Map).cast<String, Object?>()
+          : <String, Object?>{};
+      m[tag] = DateTime.now().add(time).millisecondsSinceEpoch;
+      f.writeAsStringSync(jsonEncode(m));
+    } catch (_) {}
+  }
+
+  /// asked for the address Russian sites see: a Russian service, so a server made for those abroad (Russian sites
+  /// leave from Russia, the rest through another country) is judged by what matters
+  static const ruAddressHost = 'ipv4-internet.yandex.net';
+
+  /// The country Russian sites see the traffic through the VPN come from; null when it cannot be told.
+  Future<String?> _exitCountry() async {
+    Future<Object?> ask(String url) async {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 5);
+      try {
+        final req = await client
+            .getUrl(Uri.parse(url))
+            .timeout(const Duration(seconds: 6));
+        final res = await req.close().timeout(const Duration(seconds: 6));
+        return jsonDecode(await res.transform(utf8.decoder).join());
+      } catch (_) {
+        return null;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    final address = await ask('https://$ruAddressHost/api/v0/ip');
+    if (address is! String || InternetAddress.tryParse(address) == null) {
+      return null;
+    }
+    final where = await ask('https://api.country.is/$address');
+    final c = where is Map ? '${where['country'] ?? ''}'.toUpperCase() : '';
+    return c.length == 2 ? c : null;
+  }
+
+  /// Outside Russia a server is of use only when it really leaves from Russia (the banks look at the address, not at
+  /// the flag in its name): the one in use is asked, twice before it is put aside.
+  Future<void> _checkRuExit() async {
+    final tag = state.current;
+    if (!state.on ||
+        !state.rules.away ||
+        state.rules.homeServer ||
+        // (with nothing in Russia the question would go direct and speak of the phone's own address)
+        noRussia.value ||
+        tag == null ||
+        tag == _ruSeen ||
+        _ruBusy ||
+        _countryOf(tag) != 'RU') {
+      return;
+    }
+    final now = DateTime.now();
+    if (now.difference(_ruAt) < const Duration(seconds: 15)) return;
+    _ruAt = now;
+    _ruBusy = true;
+    try {
+      var got = await _exitCountry();
+      if (got != null && got != 'RU') {
+        await Future<void>.delayed(const Duration(seconds: 8));
+        got = await _exitCountry();
+      }
+      if (got == null || state.current != tag || !state.on) return;
+      _ruSeen = tag;
+      if (got == 'RU') return;
+      diag('abroad: $tag leaves from $got, not from Russia');
+      _noteNotRu(tag, const Duration(days: 3));
+      markBroken(_dir, tag, time: const Duration(hours: 12));
+      if (Abroad.russian(state.servers, _countryOf, notRu: _notRu()).isEmpty) {
+        // (the tunnel anew: the Russian things direct, and it says so)
+        await restart();
+      } else if (_autoLike) {
+        toast('Сервер выходит не в России: беру другой');
+        await _leaveSilent(tag);
+      } else {
+        toast('Этот сервер выходит не в России: банки могут не принять');
+      }
+    } finally {
+      _ruBusy = false;
+    }
+  }
+
+  /// the routes of another country are in force with no server in Russia to take: its things go direct
+  static final noRussia = ValueNotifier<bool>(false);
+
+  /// whether the phone's own way to the internet works (asked of a service that always goes direct)
+  Future<bool> _directAnswers() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final req = await client
+          .getUrl(Uri.parse('https://${placeServices.last}/v1/ip/country.json'))
+          .timeout(const Duration(seconds: 6));
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      await res.drain<void>();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Abroad, no server in Russia answers while the phone's own internet works: they are put aside for half an hour and
+  /// the tunnel starts anew, the Russian things direct.
+  Future<void> _giveUpRussia() async {
+    if (!state.on ||
+        !state.rules.away ||
+        state.rules.homeServer ||
+        noRussia.value ||
+        !await _directAnswers()) {
+      return;
+    }
+    diag('abroad: no server in Russia answers, its things go direct');
+    for (final x in Abroad.russian(
+      state.servers,
+      _countryOf,
+      notRu: _notRu(),
+    )) {
+      _noteNotRu('${x['tag']}', const Duration(minutes: 30));
+    }
+    await restart();
+  }
+
+  /// the country of the mobile network the phone is on now ('' when it cannot be told: no SIM, a tablet)
+  static final netCountry = ValueNotifier<String>('');
+
+  String get land => state.rules.land;
+
+  /// The user says they are in [code]; the routes follow (the tunnel starts anew when they change).
+  Future<bool> setLand(String code) => _setRoutes(
+    state.rules.copyWith(
+      land: code == 'RU' ? '' : code,
+      landOn: true,
+      landAsked: netCountry.value,
+    ),
+  );
+
+  /// The routes made for the chosen country, on or off.
+  Future<bool> setLandOn(bool on) =>
+      _setRoutes(state.rules.copyWith(landOn: on, landAsked: netCountry.value));
+
+  Future<bool> _setRoutes(RuleSettings next) async {
+    final changed = next.landKey != state.rules.landKey;
+    setRules(next);
+    if (changed) {
+      diag(
+        next.landKey.isEmpty
+            ? 'abroad: off'
+            : 'abroad: routes for ${next.land}',
+      );
+      if (state.on) await restart();
+    }
+    return true;
+  }
+
+  /// "Not now" to the home screen's offer: not asked again while the network is of the same country.
+  void declineLand() =>
+      setRules(state.rules.copyWith(landAsked: netCountry.value));
+
   DateTime _openTestAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// The app came to the front: the servers are measured if the setting says so.
@@ -2150,12 +2420,16 @@ class Engine extends Notifier<EngineState> {
     if (i < 0) return;
     final sub = subs[i];
     final r = state.rules;
+    if (code == 'RU' && !on && r.needsRussia) {
+      toast('Россия нужна, пока включены маршруты другой страны');
+      return;
+    }
     final list = [
       ...!mobile
-          ? sub.offOr(r)
+          ? sub.offKept(r)
           : spare
-          ? sub.offSpareOr(r)
-          : sub.offLteOr(r),
+          ? sub.offSpareKept(r)
+          : sub.offLteKept(r),
     ]..remove(code);
     if (!on) list.add(code);
     if (!mobile) {
@@ -2191,9 +2465,9 @@ class Engine extends Notifier<EngineState> {
       state.subs.every(
         (x) => const ['RU', 'BY'].every(
           (c) =>
-              x.offOr(state.rules).contains(c) &&
-              x.offLteOr(state.rules).contains(c) &&
-              x.offSpareOr(state.rules).contains(c),
+              x.offKept(state.rules).contains(c) &&
+              x.offLteKept(state.rules).contains(c) &&
+              x.offSpareKept(state.rules).contains(c),
         ),
       );
 
@@ -2997,6 +3271,42 @@ class Engine extends Notifier<EngineState> {
         dnsAuto: false,
       );
     }
+    // outside Russia: only the servers in Russia, for what asks for a Russian address; the groups of the services are
+    // for the foreign ones, which go direct there
+    final away = rules.away;
+    var russia = const <Map<String, Object?>>[];
+    var awayOut = ConfigBuilder.selectTag;
+    _forgetOldVerdicts();
+    if (away) {
+      rules = rules.copyWith(
+        siteGroups: false,
+        siteGroupsLte: false,
+        aiGroup: false,
+        customApps: const [],
+        byNetwork: false,
+        europeOnly: false,
+      );
+      russia = Abroad.russian(state.servers, _countryOf, notRu: _notRu());
+      final own = rules.homeServer
+          ? _wireguard()
+          : const <Map<String, Object?>>[];
+      if (own.isNotEmpty) {
+        awayOut = '${own.first['tag']}';
+      } else if (russia.isEmpty) {
+        awayOut = ConfigBuilder.directTag;
+      }
+      noRussia.value = own.isEmpty && russia.isEmpty;
+      if (noRussia.value) {
+        toast('Нет рабочего сервера в России: российское идёт напрямую');
+      }
+      _ruSeen = null;
+    }
+    // where the internet is closed: everything through the VPN, by the servers outside Russia
+    final shut = rules.shut;
+    String? shutRu;
+    if (shut) {
+      rules = rules.copyWith(byNetwork: false, europeOnly: false);
+    }
     // the main subscription's servers (the first of those in use), preferred in the choices when there are several
     final used = state.subs.where((x) => x.enabled).toList();
     final mainTags = used.length > 1 && !rules.noMain
@@ -3008,13 +3318,18 @@ class Engine extends Notifier<EngineState> {
     // one config for both networks: the service points the choice at the network's own group when it changes
     SubInfo? subOf(String tag) =>
         state.subs.where((x) => x.name == state.providers[tag]).firstOrNull;
-    final chosenWifi = _regionFiltered(state.servers, rules, subOf: subOf);
-    final chosenLte = _regionFiltered(
-      state.servers,
-      rules,
-      mobile: true,
-      subOf: subOf,
-    );
+    final chosenWifi = away
+        ? (russia.isNotEmpty ? russia : Abroad.idle(state.servers, _countryOf))
+        : shut
+        ? Abroad.ordinary(_regionFiltered(state.servers, rules, subOf: subOf))
+        : _regionFiltered(state.servers, rules, subOf: subOf);
+    final chosenLte = away
+        ? chosenWifi
+        : shut
+        ? Abroad.ordinary(
+            _regionFiltered(state.servers, rules, mobile: true, subOf: subOf),
+          )
+        : _regionFiltered(state.servers, rules, mobile: true, subOf: subOf);
     final wifi = rules.byNetwork
         ? Networks.serversFor(chosenWifi, NetworkKind.wifi)
         : chosenWifi;
@@ -3086,8 +3401,8 @@ class Engine extends Notifier<EngineState> {
         priorityMobile: lteMargin,
         priorityMobileTags: lteTags,
       ),
-      list: rules.routingList && !rules.global,
-      blockedOnly: rules.blockedOnly && !rules.global,
+      list: !away && !shut && rules.routingList && !rules.global,
+      blockedOnly: !away && !shut && rules.blockedOnly && !rules.global,
     );
     {
       // the services the home screen asks where the traffic leaves from always go through the VPN: with "only the
@@ -3096,18 +3411,26 @@ class Engine extends Notifier<EngineState> {
       final list = List<Object?>.of(route['rules']! as List);
       final at = list.indexWhere((r) => (r as Map)['ip_is_private'] == true);
       list.insert(at < 0 ? list.length : at, {
-        'domain': const ['api.country.is', 'ipinfo.io', 'ipwho.is'],
+        'domain': [
+          'api.country.is',
+          'ipinfo.io',
+          'ipwho.is',
+          if (away) ruAddressHost,
+        ],
         'action': 'route',
-        'outbound': ConfigBuilder.selectTag,
+        'outbound': awayOut,
       });
       // AVET's own look for an update (GitHub's releases) always through the VPN: with "only the blocked through the
       // VPN" it went direct, and a mobile network with a whitelist answered with a page of its own (HTTP 618)
-      list.insert(at < 0 ? list.length : at, {
-        'package_name': const ['app.avet'],
-        'domain_suffix': const ['github.com', 'githubusercontent.com'],
-        'action': 'route',
-        'outbound': ConfigBuilder.selectTag,
-      });
+      // (outside Russia GitHub opens by itself)
+      if (!away) {
+        list.insert(at < 0 ? list.length : at, {
+          'package_name': const ['app.avet'],
+          'domain_suffix': const ['github.com', 'githubusercontent.com'],
+          'action': 'route',
+          'outbound': ConfigBuilder.selectTag,
+        });
+      }
       // (and its check that the server carries traffic, and the speed test: through the server they measure)
       list.insert(at < 0 ? list.length : at, {
         'package_name': const ['app.avet'],
@@ -3122,6 +3445,54 @@ class Engine extends Notifier<EngineState> {
         'outbound': ConfigBuilder.directTag,
       });
       route['rules'] = list;
+    }
+    if (away) {
+      if (rules.global || awayOut == ConfigBuilder.directTag) {
+        // ("Global" outside Russia: everything through the server in Russia)
+        (built['route']! as Map)['final'] = awayOut;
+      } else {
+        Abroad.route(
+          built,
+          off: rules.landOff.toSet(),
+          outbound: awayOut,
+          testHost: Uri.parse(pingTarget(rules)).host,
+        );
+      }
+    }
+    if (shut) {
+      final said = {
+        for (final x in state.servers)
+          if (_countryOf('${x['tag']}') == 'RU') '${x['tag']}',
+      };
+      final own = rules.homeServer
+          ? _wireguard()
+          : const <Map<String, Object?>>[];
+      shutRu = Abroad.shut(
+        built,
+        zones: closedCountries[rules.land]!,
+        said: said,
+        russia: {
+          for (final x in Abroad.russian(
+            state.servers,
+            _countryOf,
+            notRu: _notRu(),
+          ))
+            '${x['tag']}',
+        },
+        // ("Global": nothing goes its own way)
+        off: rules.global ? Abroad.parts.keys.toSet() : rules.landOff.toSet(),
+        own: own.isEmpty ? null : '${own.first['tag']}',
+        url: pingTarget(rules),
+      );
+      noRussia.value =
+          shutRu == null &&
+          !rules.global &&
+          rules.landOff.length < Abroad.parts.length;
+      if (noRussia.value) {
+        toast('Нет рабочего сервера в России: российское идёт напрямую');
+      }
+    } else if (!away) {
+      noRussia.value = false;
     }
     ConfigBuilder.localDnsForDirect(built);
     if (rules.appMode != 0 && rules.apps.isNotEmpty) {
@@ -3166,6 +3537,13 @@ class Engine extends Notifier<EngineState> {
       route['rules'] = list;
       route['final'] = ConfigBuilder.directTag;
     }
+    if (away && !rules.global) {
+      if (awayOut == ConfigBuilder.directTag) {
+        (built['dns']! as Map)['final'] = 'local';
+      } else {
+        Abroad.dns(built, outbound: awayOut);
+      }
+    }
     // how long a server may take to answer: the groups' tests and the connections to the servers (by network: the
     // servers made for the mobile network have the LTE time, the others the Wi-Fi's; the groups by their name)
     {
@@ -3209,6 +3587,7 @@ class Engine extends Notifier<EngineState> {
         }
       }
     }
+    if (shutRu != null) Abroad.shutDns(built, shutRu);
     for (final i in built['inbounds']! as List) {
       if ((i as Map)['type'] == 'tun') {
         i['stack'] = rules.stack;
@@ -3405,6 +3784,18 @@ class Engine extends Notifier<EngineState> {
         state = state.copyWith(homeCountry: c);
       }
     } catch (_) {}
+    try {
+      final c = await _vpn.invokeMethod<String>('netCountry') ?? '';
+      netCountry.value = c.length == 2 ? c : '';
+      // (an answer to the offer holds for one stay: once the phone is where the routes are made for, it is forgotten)
+      final r = state.rules;
+      if (c.length == 2 &&
+          r.landAsked.isNotEmpty &&
+          r.landAsked != c &&
+          c == (r.land.isEmpty ? 'RU' : r.land)) {
+        setRules(r.copyWith(landAsked: ''));
+      }
+    } catch (_) {}
   }
 
   bool get batteryAsked => File('$_dir/battery_asked').existsSync();
@@ -3587,6 +3978,7 @@ class Engine extends Notifier<EngineState> {
       final net = (st?['network'] as String?) ?? '';
       final network = net.isEmpty ? 'wifi' : net;
       final s = await c.state(auto: ConfigBuilder.autoFor(network));
+      if (state.rules.away && _foreground) unawaited(_checkRuExit());
       if (state.on &&
           state.rules.ipCheck &&
           state.exitIp.isEmpty &&
@@ -4020,6 +4412,11 @@ class Engine extends Notifier<EngineState> {
   final Map<String, int> _downOf = {};
   DateTime _carryAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// the server whose 100 KB last came through, and when: it is not asked again for a while (some forty checks a day,
+  /// each of them on a server that was well)
+  String? _carriedTag;
+  DateTime _carriedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// Looks for the sign of a stall, and only then downloads the 100 KB: apps opened connections through the server in
   /// the last minute, and nothing at all comes through it now (no connection got a byte since the last look; some of
   /// the new ones got a few KB first and then stood still: DPI lets the start of a connection through and stalls the
@@ -4071,11 +4468,20 @@ class Engine extends Notifier<EngineState> {
     if (stuck < 5 || flowing > 0) return;
     if (now.difference(_frontAt) < const Duration(seconds: 30)) return;
     if (now.difference(_carryAt) < const Duration(minutes: 2)) return;
+    if (tag == _carriedTag &&
+        now.difference(_carriedAt) < const Duration(minutes: 10)) {
+      return;
+    }
     _carryAt = now;
     diag(
       'carry: $stuck new connections through $tag stand still, nothing flows: checking 100 KB',
     );
     await _checkCarries();
+  }
+
+  void _carried(String tag) {
+    _carriedTag = tag;
+    _carriedAt = DateTime.now();
   }
 
   Future<void> _checkCarries({bool waking = false}) async {
@@ -4095,12 +4501,14 @@ class Engine extends Notifier<EngineState> {
         diag(
           'carry: ${first == true ? '100 KB came through' : 'no verdict'} on $tag',
         );
+        if (first == true) _carried(tag);
         if (first == true && _toldNoCarry == tag) _toldNoCarry = null;
         return;
       }
       await Future<void>.delayed(const Duration(seconds: 4));
       if (state.current != tag || !state.on || state.offline) return;
       if (await _downloads() != false) {
+        _carried(tag);
         diag('carry: came through at the second try on $tag');
         return;
       }
@@ -4206,6 +4614,7 @@ class Engine extends Notifier<EngineState> {
     final pick = _fastest(except: silent);
     if (pick == null || !state.on) {
       diag('ping: $silent carries nothing, no other server answers');
+      await _giveUpRussia();
       return;
     }
     diag(
@@ -4289,6 +4698,40 @@ class Engine extends Notifier<EngineState> {
   /// the city the user put themselves in by hand (null: the place is found by itself)
   static final manualCity = ValueNotifier<String?>(null);
 
+  /// the country of that city
+  static String? manualCountry;
+
+  /// Any city by its name, asked of the phone's own lookup, each with the region and country it is in; null when it
+  /// cannot be asked.
+  Future<List<(HomeCity, String)>?> searchCities(String query) async {
+    try {
+      final raw = await _vpn.invokeListMethod<Object?>('searchCity', {
+        'q': query,
+      });
+      if (raw == null) return null;
+      final seen = <String>{};
+      final found = <(HomeCity, String)>[];
+      for (final e in raw) {
+        if (e is! Map) continue;
+        final name = '${e['name']}';
+        final area = '${e['area']}';
+        final lat = (e['lat'] as num?)?.toDouble();
+        final lon = (e['lon'] as num?)?.toDouble();
+        if (lat == null || lon == null || !seen.add('$name|$area')) continue;
+        found.add((
+          HomeCity(name, lat, lon, '${e['c']}'.toUpperCase()),
+          [
+            if (area.isNotEmpty && area != name) area,
+            if ('${e['country']}'.isNotEmpty) '${e['country']}',
+          ].join(', '),
+        ));
+      }
+      return found;
+    } catch (_) {
+      return null;
+    }
+  }
+
   File? get _manualFile =>
       _dir == null ? null : File('$_dir/place_manual.json');
 
@@ -4299,6 +4742,8 @@ class Engine extends Notifier<EngineState> {
       if (f == null || !f.existsSync()) return false;
       final j = jsonDecode(f.readAsStringSync()) as Map;
       final city = '${j['city']}';
+      final c = '${j['c'] ?? ''}';
+      manualCountry = c.length == 2 ? c : cityNamed(city)?.country;
       manualCity.value = city;
       place.value = (
         lat: (j['lat'] as num).toDouble(),
@@ -4315,6 +4760,7 @@ class Engine extends Notifier<EngineState> {
   void setHomeCity(HomeCity? city) {
     try {
       if (city == null) {
+        manualCountry = null;
         manualCity.value = null;
         final f = _manualFile;
         if (f != null && f.existsSync()) f.deleteSync();
@@ -4323,8 +4769,14 @@ class Engine extends Notifier<EngineState> {
         return;
       }
       _manualFile?.writeAsStringSync(
-        jsonEncode({'city': city.name, 'lat': city.lat, 'lon': city.lon}),
+        jsonEncode({
+          'city': city.name,
+          'lat': city.lat,
+          'lon': city.lon,
+          'c': city.country,
+        }),
       );
+      manualCountry = city.country.length == 2 ? city.country : null;
       manualCity.value = city.name;
       place.value = (lat: city.lat, lon: city.lon, city: city.name);
     } catch (_) {}

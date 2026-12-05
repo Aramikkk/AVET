@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:avet/ui/abroad.dart';
 import 'package:avet/ui/connections_page.dart';
 import 'package:avet/ui/home_atlas.dart';
 import 'package:avet/ui/home_mosaic.dart';
@@ -37,6 +38,11 @@ void main() {
     ('connections', const ConnectionsPage()),
     ('topology', const TopologyPage()),
     ('traffic', const TrafficPage()),
+    (
+      'abroad offer',
+      OfferCard(net: 'SA', back: false, onYes: () {}, onNo: () {}),
+    ),
+    ('countries', LandSheet(chosen: 'DE', onChosen: (_) {})),
   ];
   final problems = <String>[];
   for (final (sizeName, size) in sizes) {

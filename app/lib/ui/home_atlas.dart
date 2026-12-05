@@ -200,14 +200,16 @@ class AtlasHome extends ConsumerWidget {
                   final bridgeAt = mapTag == null
                       ? null
                       : Engine.bridges.value[mapTag];
+                  // (a city chosen abroad takes the map's home to its country)
+                  final home = Engine.manualCountry ?? s.homeCountry;
                   return AtlasMap(
                     // (a new accent paints the map anew: it kept the old one)
                     key: ValueKey(mapInk.toARGB32()),
-                    home: s.homeCountry,
+                    home: home,
                     homeAt: at == null ? null : Offset(at.lon, at.lat),
-                    homeFlag: s.homeCountry.length == 2
+                    homeFlag: home.length == 2
                         ? String.fromCharCodes(
-                            s.homeCountry.toUpperCase().codeUnits.map(
+                            home.toUpperCase().codeUnits.map(
                               (c) => 0x1F1E6 + c - 0x41,
                             ),
                           )
@@ -217,7 +219,7 @@ class AtlasHome extends ConsumerWidget {
                     ),
                     homeLabel: at != null && at.city.isNotEmpty
                         ? (cityNamesRu[at.city] ?? at.city)
-                        : countryNamesRu[s.homeCountry.toUpperCase()],
+                        : countryNamesRu[home.toUpperCase()],
                     server: mapName?.flag == null
                         ? ''
                         : _euSpread(
@@ -2561,29 +2563,108 @@ class _CapsuleState extends State<_Capsule>
     super.dispose();
   }
 
+  static const _width = 111.0;
+
+  /// the switch over the grey of a screen that is off is drawn above it, tied to this place
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+
+  void _tap() {
+    unawaited(HapticFeedback.lightImpact());
+    widget.onPower();
+  }
+
+  /// The power button: a circle at the right of the bolt; while the VPN is off it takes the whole capsule, in the
+  /// accent.
+  Widget _face(bool big) {
+    final c = widget.colour;
+    return AnimatedContainer(
+      duration: reduceMotionNow
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(27),
+        color: big
+            ? Palette.red
+            : widget.on
+            ? c
+            : c.withValues(alpha: .12),
+        border: big
+            ? Border.all(color: c.withValues(alpha: .85), width: 2)
+            : widget.on
+            ? null
+            : Border.all(color: c.withValues(alpha: .5), width: 1.5),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (widget.connecting)
+            RotationTransition(
+              turns: _spin,
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: CircularProgressIndicator(
+                  value: .3,
+                  strokeWidth: 3,
+                  strokeCap: StrokeCap.round,
+                  color: widget.deep,
+                ),
+              ),
+            ),
+          Icon(
+            Icons.power_settings_new_rounded,
+            size: big ? 30 : 24,
+            color: big
+                ? Palette.onAccent
+                : widget.on
+                ? widget.deep
+                : c,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.colour;
-    return Container(
+    final off = !widget.on;
+    // (only on the page in sight: it is drawn above everything of the page)
+    final above =
+        off &&
+        TickerMode.of(context) &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    if (above != _portal.isShowing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || above == _portal.isShowing) return;
+        above ? _portal.show() : _portal.hide();
+      });
+    }
+    final body = SizedBox(
+      width: _width,
       height: 54,
-      padding: const EdgeInsets.all(4),
-      decoration: widget.bare
-          ? null
-          : BoxDecoration(
-              color: c.withValues(alpha: .15),
-              borderRadius: BorderRadius.circular(27),
-              border: Border.all(color: c.withValues(alpha: .28)),
-            ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Stack(
         children: [
+          if (!widget.bare)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: c.withValues(alpha: .15),
+                  borderRadius: BorderRadius.circular(27),
+                  border: Border.all(color: c.withValues(alpha: .28)),
+                ),
+              ),
+            ),
           // the bolt: the fastest server now
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onBest,
-            child: SizedBox(
-              width: 48,
-              height: 46,
+          Positioned(
+            left: 5,
+            top: 4,
+            width: 48,
+            height: 46,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onBest,
               child: Center(
                 child: SizedBox(
                   width: 20,
@@ -2595,58 +2676,129 @@ class _CapsuleState extends State<_Capsule>
               ),
             ),
           ),
-          Container(width: 1, height: 26, color: c.withValues(alpha: .35)),
-          const SizedBox(width: 6),
-          // the power: on, a white button with the accent's mark
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              unawaited(HapticFeedback.lightImpact());
-              widget.onPower();
-            },
-            child: AnimatedContainer(
-              duration: reduceMotionNow
-                  ? Duration.zero
-                  : const Duration(milliseconds: 220),
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: widget.on ? c : c.withValues(alpha: .12),
-                border: widget.on
-                    ? null
-                    : Border.all(color: c.withValues(alpha: .5), width: 1.5),
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (widget.connecting)
-                    RotationTransition(
-                      turns: _spin,
-                      child: SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: CircularProgressIndicator(
-                          value: .3,
-                          strokeWidth: 3,
-                          strokeCap: StrokeCap.round,
-                          color: widget.deep,
-                        ),
-                      ),
-                    ),
-                  Icon(
-                    Icons.power_settings_new_rounded,
-                    size: 24,
-                    color: widget.on ? widget.deep : c,
-                  ),
-                ],
-              ),
+          Positioned(
+            left: 53,
+            top: 14,
+            width: 1,
+            height: 26,
+            child: ColoredBox(color: c.withValues(alpha: .35)),
+          ),
+          AnimatedPositioned(
+            duration: reduceMotionNow
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            left: off ? 0 : 60,
+            top: off ? 0 : 4,
+            width: off ? _width : 46,
+            height: off ? 54 : 46,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _tap,
+              child: _face(off),
             ),
           ),
         ],
       ),
     );
+    return OverlayPortal(
+      overlayLocation: OverlayChildLocation.rootOverlay,
+      controller: _portal,
+      overlayChildBuilder: (context) => Positioned(
+        left: 0,
+        top: 0,
+        child: CompositedTransformFollower(
+          link: _link,
+          showWhenUnlinked: false,
+          child: SizedBox(
+            width: _width,
+            height: 54,
+            child: _Breathing(
+              child: Material(
+                type: MaterialType.transparency,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _tap,
+                  child: _face(true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      child: CompositedTransformTarget(link: _link, child: body),
+    );
   }
+}
+
+/// A slow, slight pulse with a glow: the switch asking to be pressed while the VPN is off. It comes in as the screen
+/// turns grey.
+class _Breathing extends StatefulWidget {
+  const _Breathing({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Breathing> createState() => _BreathingState();
+}
+
+class _BreathingState extends State<_Breathing> with TickerProviderStateMixin {
+  late final _beat = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  );
+  late final _come = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (reduceMotionNow) {
+      _come.value = 1;
+    } else {
+      _come.forward();
+      _beat.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _beat.dispose();
+    _come.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _come,
+    child: RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _beat,
+        child: widget.child,
+        builder: (context, child) {
+          final v = Curves.easeInOut.transform(_beat.value);
+          return Transform.scale(
+            scale: 1 + .05 * v,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(27),
+                boxShadow: [
+                  BoxShadow(
+                    color: Palette.red.withValues(alpha: .2 + .4 * v),
+                    blurRadius: 8 + 14 * v,
+                    spreadRadius: 4 * v,
+                  ),
+                ],
+              ),
+              child: child,
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }
 
 /// Cuts only at the top (the rolling digits stay under what is above them); open below for "мс" and at the sides.

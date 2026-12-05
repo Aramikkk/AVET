@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:avet/data/countries.dart';
 import 'package:avet/data/home_cities.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/widgets.dart';
@@ -28,13 +31,46 @@ class _HomeCitySheet extends StatefulWidget {
 class _HomeCitySheetState extends State<_HomeCitySheet> {
   String _query = '';
 
+  /// found by the phone's lookup for what is typed (null: it cannot be asked)
+  List<(HomeCity, String)>? _online = const [];
+  bool _searching = false;
+  Timer? _wait;
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    _wait?.cancel();
+    final q = v.trim();
+    setState(() {
+      _query = v;
+      _online = const [];
+      _searching = q.length >= 3;
+    });
+    if (q.length < 3) return;
+    // (asked when the typing rests, not at every letter)
+    _wait = Timer(const Duration(milliseconds: 700), () async {
+      final found = await widget.engine.searchCities(q);
+      if (!mounted || _query.trim() != q) return;
+      setState(() {
+        _online = found;
+        _searching = false;
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
     final chosen = Engine.manualCity.value;
-    final found = findCities(_query);
+    // (those of the country the user says they are in come first)
+    final land = widget.engine.land;
+    final found = findCities(_query, first: land);
     final media = MediaQuery.of(context);
 
     Widget row(String title, bool on, VoidCallback tap, [String? hint]) =>
@@ -69,10 +105,10 @@ class _HomeCitySheetState extends State<_HomeCitySheet> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
-                onChanged: (v) => setState(() => _query = v),
+                onChanged: _typed,
                 style: mono(context, 14, colour: ink),
                 decoration: InputDecoration(
-                  hintText: 'Найти город',
+                  hintText: 'Найти любой город',
                   prefixIcon: const Icon(Icons.search_rounded),
                   isDense: true,
                   border: OutlineInputBorder(
@@ -97,12 +133,31 @@ class _HomeCitySheetState extends State<_HomeCitySheet> {
                       c.name,
                       chosen == c.name,
                       () => widget.engine.setHomeCity(c),
+                      c.country == 'RU' ? null : countryOf(c.country).name,
                     ),
-                  if (found.isEmpty)
+                  for (final (c, where)
+                      in _online ?? const <(HomeCity, String)>[])
+                    // (those the list above has already are not repeated)
+                    if (!found.any(
+                      (x) => x.name == c.name && x.country == c.country,
+                    ))
+                      row(
+                        c.name,
+                        false,
+                        () => widget.engine.setHomeCity(c),
+                        where.isEmpty ? null : where,
+                      ),
+                  if (_searching ||
+                      _online == null ||
+                      (found.isEmpty && _online!.isEmpty))
                     Padding(
                       padding: const EdgeInsets.all(22),
                       child: Text(
-                        'Такого города в списке нет: выберите ближайший.',
+                        _searching
+                            ? 'Ищу по названию…'
+                            : _online == null
+                            ? 'Поиск по сети сейчас недоступен: выберите город из списка.'
+                            : 'Такого города не нашлось.',
                         style: mono(context, 12, colour: soft, spacing: 0),
                       ),
                     ),
