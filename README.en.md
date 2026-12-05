@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg" alt="AVET — Android VPN client powered by sing-box" width="100%">
+<img src="docs/showcase/hero.jpg?v=2349" alt="AVET — Android VPN client powered by sing-box" width="100%">
 
 # AVET
 
@@ -17,7 +17,7 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 **[Download APK](https://github.com/Aramikkk/AVET/releases/latest)** · **[Features](#key-features)** · **[Screenshots](#interface)** · **[Architecture](#architecture)** · **[Build](#building-from-source)** · **[Discussions](https://github.com/Aramikkk/AVET/discussions)** · **[Русский](README.md)**
 
 <br>
-<img src="docs/home_anim.gif" width="300" alt="AVET Home Screen (Atlas style)">
+<img src="docs/home_anim.gif?v=2349" width="300" alt="AVET Home Screen (Atlas style)">
 
 </div>
 
@@ -28,10 +28,10 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 | Feature | How AVET handles it |
 | :--- | :--- |
 | **Separate Wi-Fi & LTE Pools** | Maintains two independent server/country lists and switches automatically when your network changes. Automatically recognizes mobile whitelist-bypass servers (`LTE Only`, `white-list`, etc.) and applies per-network check intervals and switching thresholds. |
-| **Living or travelling abroad** | Pick your country: everything goes direct, while Russian apps, banks, marketplaces and .ru sites go through a VPN server in Russia. For countries where little opens directly (China, Iran, Turkmenistan, Myanmar) it is the other way round: everything through the VPN, local sites direct. |
-| **Smart Auto-Selection** | Four modes: Optimal, Fast, Stable, and Smart. Scores servers by speed, stability, and usage habits, avoids polling sleeping nodes to save battery, and detects full internet outages so it never churns servers when the base network is down. |
+| **Set it and forget it** | Turn the VPN on and there is no need to open the app again. Auto watches the server itself: when it stops answering, it moves to the best working one within seconds. A server that answers pings but carries nothing is caught too: AVET checks it with a real download and leaves it. When the internet itself is gone, servers are not churned. Small ping spikes do not make it jump around, and subscriptions refresh on schedule. |
+| **Smart Auto-Selection** | Four modes: Optimal, Fast, Stable, and Smart. Scores servers by speed, stability, and usage habits and avoids polling sleeping nodes to save battery. |
 | **Per-App / Per-Site Multi-Servers** | Assigns the best dedicated server for YouTube, Telegram, Instagram, AI services, and custom apps/domains—with isolated latency history and separate Wi-Fi/LTE pools. |
-| **Atlas UI** | Route map from your city to the exit country (including bypass entry hops), swipeable country card deck, live ping chart, and automatic VPN vs. direct speed tests. |
+| **Living or travelling abroad** | Pick your country: everything goes direct, while Russian apps, banks, marketplaces and .ru sites go through a VPN server in Russia. For countries where little opens directly (China, Iran, Turkmenistan, Myanmar) it is the other way round: everything through the VPN, local sites direct. |
 | **Protocols & Subscriptions** | VLESS, VMess, Trojan, Shadowsocks, Hysteria/Hysteria2 (with port hopping), WireGuard, REALITY, XHTTP, ECH, SHA-256 cert pinning, mux, IPv6. Supports multiple subscriptions (`clash://`, `sing-box://`, `v2rayng://`, `hiddify://`, `sub://`), fast TCP pre-checks, and in-tunnel subscription refresh. |
 | **Telemetry & Power Saving** | Background speed/ping/loss history, traffic treemap, live flow topology, ad/phishing/miner blocking, LAN proxy sharing, Superlite & Night modes, core memory cap, and clipboard settings backup. |
 
@@ -50,8 +50,8 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 ## Interface
 
 <p align="center">
-  <img src="docs/showcase/atlas_1_home.jpg" width="85%" alt="Atlas Home on Wi-Fi"><br><br>
-  <img src="docs/showcase/atlas_1_home_lte.jpg" width="85%" alt="Atlas Home on LTE">
+  <img src="docs/showcase/atlas_1_home.jpg?v=2349" width="85%" alt="Atlas Home on Wi-Fi"><br><br>
+  <img src="docs/showcase/atlas_1_home_lte.jpg?v=2349" width="85%" alt="Atlas Home on LTE">
 </p>
 
 ### Superlite
@@ -59,7 +59,7 @@ Separate server pools for Wi-Fi and mobile (LTE) networks, smart auto-selection,
 Power saving: the home screen keeps the map, the server card and the key figures, without the other tabs and extra checks.
 
 <p align="center">
-  <img src="docs/showcase/atlas_6_superlight.jpg" width="85%" alt="Superlite: dark and light themes">
+  <img src="docs/showcase/atlas_6_superlight.jpg?v=2349" width="85%" alt="Superlite: dark and light themes">
 </p>
 
 ### Abroad
@@ -67,23 +67,23 @@ Power saving: the home screen keeps the map, the server card and the key figures
 Choose the country you are in at the top of *Settings → Routing*. Everything goes direct, while Russian apps, banks, marketplaces and .ru / .su / .рф sites go through a VPN server in Russia (your subscription needs a working one; whitelist-bypass servers are not used abroad). In heavily filtered countries (China, Iran, Turkmenistan, Myanmar) everything goes through the VPN and local sites go direct. One switch turns this off, the app offers to change routes when the phone's network is in another country, and you can pick or search any city for the map.
 
 <p align="center">
-  <img src="docs/showcase/abroad_routing.jpg" width="85%" alt="Choosing a country, routes for Armenia, choosing a city"><br><br>
-  <img src="docs/showcase/abroad_home.jpg" width="85%" alt="Home with routes for Armenia: Yerevan on the map">
+  <img src="docs/showcase/abroad_routing.jpg?v=2349" width="85%" alt="Choosing a country, routes for Armenia, choosing a city"><br><br>
+  <img src="docs/showcase/abroad_home.jpg?v=2349" width="85%" alt="Home with routes for Armenia: Yerevan on the map">
 </p>
 
 ### Statistics, Connections, Topology & Traffic Map
 <p align="center">
-  <img src="docs/showcase/atlas_2_stats.jpg" width="85%" alt="Statistics"><br><br>
-  <img src="docs/showcase/atlas_5_traffic.jpg" width="85%" alt="Traffic map by app">
+  <img src="docs/showcase/atlas_2_stats.jpg?v=2349" width="85%" alt="Statistics"><br><br>
+  <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>
 
 ### Settings & Additional Styles (Glass, Mosaic, Studio)
 <p align="center">
-  <img src="docs/showcase/settings_subscriptions.jpg" width="90%" alt="Subscriptions & Servers"><br><br>
-  <img src="docs/showcase/settings_auto_routing.jpg" width="90%" alt="Auto-select, Routing & Ping"><br><br>
-  <img src="docs/showcase/settings_general.jpg" width="90%" alt="DNS, Power Saving & General"><br><br>
-  <img src="docs/showcase/settings_themes.jpg" width="90%" alt="Themes"><br><br>
-  <img src="docs/showcase/styles.jpg" width="90%" alt="Glass, Mosaic & Studio">
+  <img src="docs/showcase/settings_subscriptions.jpg?v=2349" width="90%" alt="Subscriptions & Servers"><br><br>
+  <img src="docs/showcase/settings_auto_routing.jpg?v=2349" width="90%" alt="Auto-select, Routing & Ping"><br><br>
+  <img src="docs/showcase/settings_general.jpg?v=2349" width="90%" alt="DNS, Power Saving & General"><br><br>
+  <img src="docs/showcase/settings_themes.jpg?v=2349" width="90%" alt="Themes"><br><br>
+  <img src="docs/showcase/styles.jpg?v=2349" width="90%" alt="Glass, Mosaic & Studio">
 </p>
 
 ---
