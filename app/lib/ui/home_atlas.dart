@@ -7,6 +7,7 @@ import 'package:avet/config/networks.dart';
 import 'package:avet/data/city_names.dart';
 import 'package:avet/data/country_names.dart';
 import 'package:avet/data/server_name.dart';
+import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/shown.dart';
 import 'package:avet/ui/home_city.dart';
 import 'package:avet/ui/atlas_map.dart';
@@ -141,27 +142,58 @@ class AtlasHome extends ConsumerWidget {
               ),
             ),
           ),
-          // the settings: the gear in the accent at the edge, no plate, a wide place to tap (56 square)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => unawaited(openPage(context, const SettingsPage())),
-            child: Container(
-              width: 56,
-              height: 56,
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.settings_rounded,
-                size: 25,
-                color: Palette.mark(dark),
+          // the subscriptions loaded again, and the settings: black in the light theme, white in the dark one, no
+          // plates, a wide place to tap (48 by 56)
+          for (final (hint, icon, tap) in [
+            (
+              'Обновить подписки',
+              Icons.sync_rounded,
+              s.updating.isNotEmpty
+                  ? null
+                  : () => unawaited(
+                      ref.read(engineProvider.notifier).refreshAll(),
+                    ),
+            ),
+            (
+              'Настройки',
+              Icons.settings_rounded,
+              () => unawaited(openPage(context, const SettingsPage())),
+            ),
+          ])
+            Semantics(
+              button: true,
+              label: hint,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: tap,
+                child: Container(
+                  width: 48,
+                  height: 56,
+                  alignment: Alignment.center,
+                  // (while they load, a ring turns in the sign's place)
+                  child: icon == Icons.sync_rounded && s.updating.isNotEmpty
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: dark ? Colors.white : Colors.black,
+                          ),
+                        )
+                      : Icon(
+                          icon,
+                          size: 25,
+                          color: dark ? Colors.white : Colors.black,
+                        ),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
 
     // --- the map as the ground: it fades into the paper at its foot
-    Widget map(double height) => SizedBox(
+    Widget map(double height, {EdgeInsets? frame}) => SizedBox(
       height: height,
       child: ClipRect(
         child: ShaderMask(
@@ -233,7 +265,7 @@ class AtlasHome extends ConsumerWidget {
                         ? null
                         : Offset(bridgeAt.lon, bridgeAt.lat),
                     topReserve: top + 62,
-                    bottomReserve: 46,
+                    bottomReserve: frame?.bottom ?? 46,
                     bridgeCity: bridgeAt == null || bridgeAt.city.isEmpty
                         ? null
                         : (cityNamesRu[bridgeAt.city] ?? bridgeAt.city),
@@ -241,7 +273,7 @@ class AtlasHome extends ConsumerWidget {
                     colour: mapInk,
                     glow: Palette.mark(dark),
                     // (the points below the subscriptions' line: a name over a point stands clear of it)
-                    frame: EdgeInsets.fromLTRB(40, top + 44, 40, 56),
+                    frame: frame ?? EdgeInsets.fromLTRB(40, top + 44, 40, 56),
                   );
                 },
               ),
@@ -271,35 +303,39 @@ class AtlasHome extends ConsumerWidget {
           mainCountry != null &&
           ServerName.of(tag).country != mainCountry;
       return Expanded(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                ms == null ? (s.on ? '…' : '—') : '$ms',
-                maxLines: 1,
-                style: big(
-                  17.5,
-                  slow
-                      ? Palette.alert
-                      : elsewhere
-                      ? Palette.mark(dark)
-                      : ink,
+        // (a little room between the names where the row is narrow)
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  ms == null ? (s.on ? '…' : '—') : '$ms',
+                  maxLines: 1,
+                  style: big(
+                    17.5,
+                    slow
+                        ? Palette.alert
+                        : elsewhere
+                        ? Palette.mark(dark)
+                        : ink,
+                  ),
                 ),
               ),
-            ),
-            // (room over the name)
-            const SizedBox(height: 3),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                serviceNames[k] ?? k,
-                maxLines: 1,
-                style: mono(context, 11, colour: soft, spacing: 0),
+              // (room over the name)
+              const SizedBox(height: 3),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  serviceNames[k] ?? k,
+                  maxLines: 1,
+                  style: mono(context, 11, colour: soft, spacing: 0),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
@@ -360,67 +396,66 @@ class AtlasHome extends ConsumerWidget {
         ),
       ),
     );
-    final tiles = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: SizedBox(
-        height: 84 * MediaQuery.textScalerOf(context).scale(1),
-        child: Builder(
-          builder: (context) => Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SecondTick(
-                builder: (context) => tile(
-                  'В сети',
-                  s.on && s.since != null
-                      ? clockText(DateTime.now().difference(s.since!))
-                      : '—',
-                  // (Superlight keeps no flows: the core's own totals there)
-                  s.on
-                      ? bytesText(
-                          s.rules.superLight
-                              ? s.totalUp + s.totalDown
-                              : s.vpnBytes + s.directBytes,
-                        )
-                      : 'VPN выключен',
-                ),
-              ),
-              const SizedBox(width: 8),
-              tile(
-                'Стабильность',
-                s.on ? '${(100 - s.loss).round().clamp(0, 100)}%' : '—',
-                s.on && answered.length > 1
-                    ? 'разброс ±${jitter.round()} мс'
-                    : 'по пингу',
-                // (in the accent; red only when it is not steady at all)
-                colour: s.on && s.loss > 30
-                    ? Palette.alert
-                    : Palette.mark(dark),
-              ),
-              const SizedBox(width: 8),
-              tile(
-                'Активные',
-                s.on ? '${s.answering.length}' : '—',
+    final tilesRow = SizedBox(
+      height: 84 * MediaQuery.textScalerOf(context).scale(1),
+      child: Builder(
+        builder: (context) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SecondTick(
+              builder: (context) => tile(
+                'В сети',
+                s.on && s.since != null
+                    ? clockText(DateTime.now().difference(s.since!))
+                    : '—',
+                // (Superlight keeps no flows: the core's own totals there)
                 s.on
-                    ? (s.sleeping.isEmpty
-                          ? 'из ${s.shown.length} серверов'
-                          : 'из ${s.shown.length} · спят ${s.sleeping.length}')
-                    : 'серверов',
-                // (a tap lists the servers answering, as the other looks' "активных" does)
-                onTap: s.on && s.answering.isNotEmpty
-                    ? () => unawaited(showAnsweringServers(context))
-                    : null,
+                    ? bytesText(
+                        s.rules.superLight
+                            ? s.totalUp + s.totalDown
+                            : s.vpnBytes + s.directBytes,
+                      )
+                    : 'VPN выключен',
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            tile(
+              'Стабильность',
+              s.on ? '${(100 - s.loss).round().clamp(0, 100)}%' : '—',
+              s.on && answered.length > 1
+                  ? 'разброс ±${jitter.round()} мс'
+                  : 'по пингу',
+              // (in the accent; red only when it is not steady at all)
+              colour: s.on && s.loss > 30 ? Palette.alert : Palette.mark(dark),
+            ),
+            const SizedBox(width: 8),
+            tile(
+              'Активные',
+              s.on ? '${s.answering.length}' : '—',
+              s.on
+                  ? (s.sleeping.isEmpty
+                        ? 'из ${s.shown.length} серверов'
+                        : 'из ${s.shown.length} · спят ${s.sleeping.length}')
+                  : 'серверов',
+              // (a tap lists the servers answering, as the other looks' "активных" does)
+              onTap: s.on && s.answering.isNotEmpty
+                  ? () => unawaited(showAnsweringServers(context))
+                  : null,
+            ),
+          ],
         ),
       ),
+    );
+    final tiles = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: tilesRow,
     );
 
     final sharing = s.rules.sharing && !s.rules.superLight;
 
     // (on a small screen without the multi-servers' row: so the rest fits without a scroll)
-    Widget footWith({required bool sitesRow}) => Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+    Widget footWith({required bool sitesRow, double margin = 16}) => Container(
+      margin: EdgeInsets.symmetric(horizontal: margin),
       // (the modes alone stand in the middle of the block: the room over the multi-servers' row left them low)
       padding: sitesRow || sharing
           ? const EdgeInsets.fromLTRB(6, 16, 6, 4)
@@ -532,15 +567,8 @@ class AtlasHome extends ConsumerWidget {
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 12,
-                    child: IgnorePointer(
-                      child: Center(
-                        child: Opacity(
-                          opacity: .85,
-                          child: AppWordmark(height: 20),
-                        ),
-                      ),
-                    ),
+                    bottom: 0,
+                    child: Center(child: _Mark()),
                   ),
                   Positioned(left: 0, right: 0, top: 0, child: header),
                 ],
@@ -561,27 +589,139 @@ class AtlasHome extends ConsumerWidget {
             if (box.maxHeight.isFinite &&
                 windowWidth >= 700 &&
                 windowWidth >= box.maxHeight) {
+              // nearly square (a foldable opened): halves left the blocks pushed aside and the map cut down the middle.
+              // The map is the whole ground, the pair framed in a band under the header with a point at either side;
+              // under it the card in the middle with the other servers at its sides, then the blocks across the width.
+              if (windowWidth < MediaQuery.sizeOf(context).height * 1.25) {
+                final band = (box.maxHeight * .14).clamp(90.0, 150.0);
+                final cardHeight = 354 * scale + 14;
+                final from = top + 56 + band;
+                final room = box.maxHeight - from - 8;
+                var row = sites.isNotEmpty && !s.rules.superLight;
+                double need(bool row) =>
+                    cardHeight +
+                    (sharing
+                        ? math.max(fullFoot, 160 * scale + 84 * scale + 10)
+                        : row
+                        ? fullFoot
+                        : bareFoot) +
+                    24;
+                var fit = math.min(1.0, room / need(row));
+                if (row && fit < .66) {
+                  row = false;
+                  fit = math.min(1.0, room / need(false));
+                }
+                final overhang = s.rules.superLight
+                    ? 0.0
+                    : math.max(
+                        0.0,
+                        MediaQuery.sizeOf(context).height - box.maxHeight,
+                      );
+                return CustomPaint(
+                  foregroundPainter: _PaintMark(),
+                  child: PullPing(
+                    local: true,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          bottom: -overhang,
+                          child: map(
+                            box.maxHeight + overhang,
+                            frame: EdgeInsets.fromLTRB(
+                              64,
+                              top + 56,
+                              64,
+                              box.maxHeight + overhang - from,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: from,
+                          bottom: 0,
+                          // (laid out as wide as the screen is once shrunk to the height there is: the blocks take the
+                          // whole width)
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.topCenter,
+                            child: SizedBox(
+                              width: math.max(windowWidth / fit, 411.0),
+                              height: room / fit,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
+                                    height: cardHeight,
+                                    child: const _Deck(sides: true),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  tiles,
+                                  const SizedBox(height: 12),
+                                  footWith(sitesRow: row),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          // (just over the card, clear of the route and the names on the map)
+                          top: from - 8,
+                          child: const Center(child: _Mark()),
+                        ),
+                        Positioned(left: 0, right: 0, top: 0, child: header),
+                      ],
+                    ),
+                  ),
+                );
+              }
               final colWidth = windowWidth / 2;
               final room = box.maxHeight - (top + 56) - 8;
-              double need(bool row) =>
-                  deckHeight + (row ? fullFoot : bareFoot) + 36;
+              final cardHeight = 354 * scale + 14;
               var row = sites.isNotEmpty && !s.rules.superLight;
+              double strip(bool row) => (row || sharing ? 124 : 84) * scale;
+              double need(bool row) => cardHeight + strip(row) + 12;
               var fit = math.min(1.0, room / need(row));
               // (too small to read with the multi-servers' row: it goes, the rest is larger)
               if (row && fit < .66) {
                 row = false;
                 fit = math.min(1.0, room / need(false));
               }
-              // (never narrower than a phone's width: the labels of the stats row were cut; and as wide as the column once
-              // shrunk: capped, the blocks of a car's screen stood narrow with empty sides)
-              final inner = math.max(math.min(colWidth / fit, 960.0), 411.0);
+              // (as wide as the column once shrunk, and never too narrow for the countries beside the card)
+              final inner = math.max(math.min(colWidth / fit, 960.0), 560.0);
               final wideLower = [
-                SizedBox(height: deckHeight, child: const _Deck()),
-                tiles,
-                footWith(sitesRow: row),
+                SizedBox(
+                  height: cardHeight,
+                  child: const _Deck(sides: true, oneSide: true),
+                ),
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: SizedBox(
+                    height: strip(row),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 52, child: tilesRow),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 48,
+                          child: footWith(sitesRow: row, margin: 0),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ];
-              // the dock under the page stands under the left half only (the shell reads this), and the map goes down
-              // over the room it leaves on the right
+              // the dock stands across the whole width, as on the other tabs (narrowed on this one it jumped at a swipe):
+              // the map goes down behind it on the right, its points and the name kept above
               // (Superlight's own panel keeps the whole width: nothing of the map goes under it)
               final overhang = s.rules.superLight
                   ? 0.0
@@ -589,7 +729,6 @@ class AtlasHome extends ConsumerWidget {
                       0.0,
                       MediaQuery.sizeOf(context).height - box.maxHeight,
                     );
-              AtlasWide.set(true);
               return CustomPaint(
                 foregroundPainter: _PaintMark(),
                 child: PullPing(
@@ -610,7 +749,7 @@ class AtlasHome extends ConsumerWidget {
                             width: inner,
                             height: room / fit,
                             child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: wideLower,
                             ),
@@ -625,23 +764,21 @@ class AtlasHome extends ConsumerWidget {
                         child: Stack(
                           children: [
                             Positioned.fill(
-                              child: map(box.maxHeight + overhang),
+                              child: map(
+                                box.maxHeight + overhang,
+                                frame: EdgeInsets.fromLTRB(
+                                  40,
+                                  top + 44,
+                                  40,
+                                  56 + overhang,
+                                ),
+                              ),
                             ),
                             Positioned(
                               left: 0,
                               right: 0,
-                              bottom:
-                                  12 +
-                                  MediaQuery.viewPaddingOf(context).bottom +
-                                  8,
-                              child: IgnorePointer(
-                                child: Center(
-                                  child: Opacity(
-                                    opacity: .85,
-                                    child: AppWordmark(height: 20),
-                                  ),
-                                ),
-                              ),
+                              bottom: overhang + 8,
+                              child: Center(child: _Mark()),
                             ),
                           ],
                         ),
@@ -652,7 +789,6 @@ class AtlasHome extends ConsumerWidget {
                 ),
               );
             }
-            AtlasWide.set(false);
             final body = [
               if (small)
                 mapBox
@@ -665,15 +801,8 @@ class AtlasHome extends ConsumerWidget {
                       Positioned(
                         left: 0,
                         right: 0,
-                        bottom: 12,
-                        child: IgnorePointer(
-                          child: Center(
-                            child: Opacity(
-                              opacity: .85,
-                              child: AppWordmark(height: 20),
-                            ),
-                          ),
-                        ),
+                        bottom: 0,
+                        child: Center(child: _Mark()),
                       ),
                       Positioned(left: 0, right: 0, top: 0, child: header),
                     ],
@@ -859,16 +988,6 @@ class _ShareRowState extends State<_ShareRow> {
   }
 }
 
-/// Whether Atlas's home is in its wide layout (blocks left, map right): the shell puts the dock under the left half then.
-class AtlasWide {
-  static final active = ValueNotifier<bool>(false);
-
-  static void set(bool on) {
-    if (active.value == on) return;
-    SchedulerBinding.instance.addPostFrameCallback((_) => active.value = on);
-  }
-}
-
 /// Atlas's home stood still (the numbers, the map and the deck as a picture, minutes old) while the tabs still slid:
 /// this tells which step stopped — the page not built again though the state changed, built but its inside (under
 /// the LayoutBuilder) not, or built and not drawn — writes it to the log, and starts the page anew.
@@ -985,7 +1104,13 @@ class _PaintMark extends CustomPainter {
 /// Swiped down, the front card slides away and the next country is taken; swiped up, the one before comes back. A tap
 /// opens the list of all the servers; "Вручную" tapped gives the choice back to Auto.
 class _Deck extends ConsumerStatefulWidget {
-  const _Deck();
+  const _Deck({this.sides = false, this.oneSide = false});
+
+  /// a wide screen: the other servers stand in a column at either side of the card (nothing peeps from behind it)
+  final bool sides;
+
+  /// the servers in one column at the left (a car's screen: low, and the map has the right half)
+  final bool oneSide;
 
   /// the server the deck shows in front now (the map follows it)
   static final shown = ValueNotifier<String?>(null);
@@ -1039,6 +1164,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
   /// the servers swiped away, the last one last: swiped up, the deck goes back to it
   /// (what was chosen, Auto's group or a server; and the server it showed)
   final _history = <(String, String)>[];
+
+  /// the servers at the sides, in the order they were put there: kept while the front stays
+  List<String> _side = const [];
+  String? _sideFront;
 
   /// the order of the cards behind, kept while the front stays (so they do not change places as the pings move)
   List<String> _order = const [];
@@ -1230,6 +1359,21 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     }
     final behind = _order;
     final delays = {for (final e in s.states) e.tag: e.delay};
+    if (widget.sides && s.on) {
+      final frontKey = front == null ? null : _cardKey(front);
+      final others = [
+        for (final e in _bestOf(s).entries)
+          if (e.key != frontKey) e.value,
+      ];
+      if (front != _sideFront ||
+          _side.length < math.min(10, others.length) ||
+          _side.any((t) => !shown.contains(t))) {
+        int ms(String t) => delays[t] ?? 1 << 30;
+        others.sort((a, b) => ms(a).compareTo(ms(b)));
+        _side = others.length > 10 ? others.sublist(0, 10) : others;
+        _sideFront = front;
+      }
+    }
     final auto = (s.selected?.startsWith('auto') ?? false) && _taken == null;
     // one pulse when Auto moves to another server while the page is in sight (a change that came while it was hidden or
     // the app away is not told: the page was not built meanwhile)
@@ -1553,9 +1697,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                           // (at the left, not in the middle: when the room is a little short, as under a name in two lines, the
                           // block is made smaller toward the left edge and keeps its line with the name)
                           alignment: Alignment.centerLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
+                          // (with the servers at the sides the card is short: shrunk as a whole, the ping's figure left
+                          // its right edge; there each half fits itself)
+                          child: _Fit(
+                            on: !widget.sides,
                             child: SizedBox(
                               width: room.maxWidth,
                               child: Row(
@@ -1727,6 +1872,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       crossAxisAlignment:
                                           CrossAxisAlignment.end,
                                       children: [
@@ -1923,8 +2070,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     // up: the one left last; with none, the deck is a ring and the last of the countries behind comes (so the swipe up
     // always has a card to bring, as the swipe down)
     final left = _history.isNotEmpty ? _history.last.$2 : _before(s, front);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+    final deck = Padding(
+      padding: EdgeInsets.symmetric(horizontal: widget.sides ? 0 : 22),
       child: LayoutBuilder(
         builder: (context, box) {
           // the wallet: the next country peeps from behind the front card at the top (its head and name); the one left
@@ -1935,8 +2082,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
           // the edges peeping above and below it
           // (only the next countries peep, above: two thin edges, each [edge] tall; below the card a little room)
           const tabH = 14.0;
-          const edge = 18.0;
-          const peep = edge * 2;
+          final edge = widget.sides ? 0.0 : 18.0;
+          final peep = edge * 2;
           _full = math.max(150, box.maxHeight - peep - tabH);
           final stripH = tabH + 24;
           // (the way the front card goes, the same both ways: out of the window whole, up or down)
@@ -2206,6 +2353,112 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
             ),
           );
         },
+      ),
+    );
+    if (!widget.sides) return deck;
+    // a server at a side: a tap takes it, as a swipe does
+    Widget side(String? tag) {
+      if (tag == null) return const SizedBox.shrink();
+      final n = ServerName.of(tag);
+      return Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: !s.on
+              ? null
+              : () {
+                  final was = front;
+                  final chosen = s.selected ?? front;
+                  unawaited(HapticFeedback.mediumImpact());
+                  setState(() {
+                    if (was != null && chosen != null) {
+                      _history.add((chosen, was));
+                    }
+                    if (_history.length > 10) _history.removeAt(0);
+                    _take(tag);
+                  });
+                },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xFF1B1E24) : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? .25 : .06),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  flagMark(n.flag, width: 24),
+                  const SizedBox(width: 10),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _edgeName(tag),
+                        maxLines: 1,
+                        style: mono(
+                          context,
+                          13,
+                          weight: FontWeight.w800,
+                          spacing: 0,
+                        ),
+                      ),
+                      Text(
+                        delays[tag] == null ? '—' : '${delays[tag]} мс',
+                        style: mono(
+                          context,
+                          11.5,
+                          colour: Palette.soft(dark),
+                          spacing: 0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget column(int from, [int count = 5]) => SizedBox(
+      width: 156,
+      // (level with the card: the room under it is left under them too)
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = from; i < from + count; i++) ...[
+              if (i > from) const SizedBox(height: 8),
+              Expanded(child: side(i < _side.length ? _side[i] : null)),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          column(0, widget.oneSide ? 6 : 5),
+          const SizedBox(width: 10),
+          Expanded(child: deck),
+          if (!widget.oneSide) ...[const SizedBox(width: 10), column(5)],
+        ],
       ),
     );
   }
@@ -2536,14 +2789,16 @@ class _Capsule extends StatefulWidget {
 
 class _CapsuleState extends State<_Capsule>
     with SingleTickerProviderStateMixin {
-  late final _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
+  // (made at the start: made at its first use, a switch that never turned got it made while being thrown away)
+  late final AnimationController _spin;
 
   @override
   void initState() {
     super.initState();
+    _spin = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
     if (widget.connecting) _spin.repeat();
   }
 
@@ -2860,4 +3115,40 @@ class _CapsuleWithTab extends CustomPainter {
 
   @override
   bool shouldRepaint(_CapsuleWithTab old) => old.colour != colour;
+}
+
+/// The app's mark on the map: a tap opens About (a place to tap wider than the mark itself).
+class _Mark extends StatelessWidget {
+  const _Mark();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'О программе',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => openAbout(context),
+      child: const Padding(
+        padding: EdgeInsets.fromLTRB(28, 12, 28, 12),
+        child: Opacity(opacity: .85, child: AppWordmark(height: 20)),
+      ),
+    ),
+  );
+}
+
+/// [child] shrunk as a whole to the room there is (toward the left), when [on].
+class _Fit extends StatelessWidget {
+  const _Fit({required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => on
+      ? FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: child,
+        )
+      : child;
 }

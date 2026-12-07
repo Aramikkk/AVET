@@ -2641,7 +2641,10 @@ class _About extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 18),
+        // the developer can be thanked on a card: at the top, in the accent
+        const _Thanks(),
+        const SizedBox(height: 14),
         const UpdateBlock(),
         const SizedBox(height: 14),
         Text(
@@ -2656,10 +2659,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.61',
+          '07.12',
+          'Широкие экраны переделаны: на разложенном складном карточка посередине и другие серверы по бокам, в машине страны и карточка слева, карта справа. На главной (Atlas) кнопка «обновить подписки» рядом с настройками, нажатие на AVET открывает «О программе». Вкладки переключаются коротким свайпом. Цифры пинга не дёргаются из-за пары миллисекунд, опрос раз в 5 секунд. После обновления подписки сохраняются выключенные страны. Список соединений не разрастается за несколько дней. Мульти серверы на новой установке выключены. Ядро обновлено до sing-box 1.14.7.',
+          true,
+        ),
+        entry(
           '2.3.49',
           '05.12',
           'Вы в другой стране? Выберите её в «Маршрутизации»: всё пойдёт напрямую, а российские приложения, банки, маркетплейсы и сайты .ru через VPN-сервер в России. Для Китая, Ирана, Туркменистана и Мьянмы наоборот: всё через VPN, местные сайты напрямую. Если это не нужно, есть переключатель. Когда сеть телефона в другой стране, главная сама предложит сменить маршруты. На карте можно выбрать город другой страны или найти любой поиском. Выключенная кнопка VPN стала крупнее и мягко пульсирует.',
-          true,
+          false,
         ),
         entry(
           '2.3.41',
@@ -2751,45 +2760,84 @@ class _About extends StatelessWidget {
           'Новое приложение на своём ядре sing-box: вкладки, режимы, подписки, маршрутизация, статистика, топология. Стили Glass, Mosaic и Studio, плитка быстрых настроек.',
           false,
         ),
-        const SizedBox(height: 22),
-        // the developer can be thanked on a card, as in the old app
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => unawaited(showDonateSheet(context)),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-            decoration: BoxDecoration(
-              color: Palette.plate(dark),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: Palette.ink(dark).withValues(alpha: .28),
+      ],
+    );
+  }
+}
+
+/// "Thank the developer": a card in the accent with a heart; a tap brings the cards to copy.
+class _Thanks extends StatelessWidget {
+  const _Thanks();
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Palette.mark(isDark(context));
+    // (with no accent the card is black or white: the words take the other one)
+    final on = accent.computeLuminance() > .55 ? Colors.black : Colors.white;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(showDonateSheet(context)),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color.lerp(accent, Colors.white, .16)!, accent],
+            ),
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: [
+              BoxShadow(
+                color: accent.withValues(alpha: .32),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
               ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.favorite_rounded, color: Palette.red),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Поблагодарить разработчика',
-                        style: mono(context, 14, weight: FontWeight.w700),
-                      ),
-                      Text(
-                        'Перевод на карту, по желанию',
-                        style: desc(context, 11.5),
-                      ),
-                    ],
-                  ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: on.withValues(alpha: .18),
                 ),
-                Icon(Icons.chevron_right_rounded, color: soft),
-              ],
-            ),
+                child: Icon(Icons.favorite_rounded, color: on, size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Поблагодарить разработчика',
+                      style: mono(
+                        context,
+                        15,
+                        weight: FontWeight.w800,
+                        colour: on,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'AVET бесплатный. Перевод на карту — по желанию',
+                      style: mono(
+                        context,
+                        11.5,
+                        colour: on.withValues(alpha: .85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: on, size: 26),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

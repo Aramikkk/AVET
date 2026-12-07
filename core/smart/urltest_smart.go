@@ -97,6 +97,11 @@ type smartState struct {
 	fullNext bool
 }
 
+// fewResults: the round brought results of less than half of the group, too few to blame the network by.
+func fewResults(results, all int) bool {
+	return results*2 < all
+}
+
 // networkDown tells a round in which the network failed, not the servers: of at least three servers tested, none
 // answered. Then every server "stopped answering" at once, and taking that as theirs made the choice run from server to
 // server (nine in seven minutes on a Wi-Fi that had lost its internet, where even the direct connections did not open)
@@ -449,6 +454,9 @@ func (g *URLTestGroup) smartRound() {
 		}
 	}
 	partial := s.tested != nil
+	// a round meant to be of all can still bring few results, the rest having been measured not long ago: the few that
+	// never answer (the whitelist servers looked at over Wi-Fi) are down themselves, not the network
+	few := !partial && !s.down && fewResults(len(fresh), len(g.outbounds))
 	if networkDown(answered, len(fresh)) && partial && s.down {
 		// still down: all of them again next round, nothing taken in
 		s.fullNext = true
@@ -457,7 +465,7 @@ func (g *URLTestGroup) smartRound() {
 		// only some servers were tested and none answered: taken as theirs (one provider's servers can be down together),
 		// and all of them are tested next round before the network is blamed
 		s.fullNext = true
-	} else if networkDown(answered, len(fresh)) {
+	} else if networkDown(answered, len(fresh)) && !few {
 		if !s.down {
 			s.down, s.downSince = true, now
 			if s.logger != nil {

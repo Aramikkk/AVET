@@ -100,26 +100,23 @@ rep(
     "\tif g.smart != nil && g.smart.opt.selects {\n\t\treturn g.smartSelect(network)\n\t}\n",
 )
 rep(
-    "\tresult := URLTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force)\n\tg.performUpdateCheck()",
-    "\ttargets := g.outbounds\n\tif force {\n\t\tg.smartWarmUp()\n\t} else {\n\t\ttargets = g.smartTargets()\n\t}\n\tresult := URLTestOutbounds(ctx, g.outbound, g.history, g.logger, targets, g.link, g.interval, force)\n\tg.smartRound()\n\tg.performUpdateCheck()",
+    "\tresult := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force)\n\tg.performUpdateCheck()",
+    "\ttargets := g.outbounds\n\tif force {\n\t\tg.smartWarmUp()\n\t} else {\n\t\ttargets = g.smartTargets()\n\t}\n\tresult := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, targets, g.link, g.interval, force)\n\tg.smartRound()\n\tg.performUpdateCheck()",
 )
-rep(
-    "\ts.group.history.DeleteURLTestHistory(outbound.Tag())\n\treturn nil, err",
-    "\ts.group.history.DeleteURLTestHistory(outbound.Tag())\n\ts.group.smartLost(outbound.Tag())\n\treturn nil, err",
-    2,
-)
+# a failed connection (not one the caller gave up) goes into the server's window, in DialContext and in ListenPacket
+for network in ("N.NetworkName(network)", "N.NetworkUDP"):
+    rep(
+        "\t\ts.group.history.DeleteURLTestHistory(RealTag(outbound, " + network + "))\n",
+        "\t\ts.group.history.DeleteURLTestHistory(RealTag(outbound, " + network + "))\n\t\ts.group.smartLost(outbound.Tag())\n",
+    )
 # the plain choice by delay: the others have to be faster by the margin than the main subscription's servers
 rep(
     "\tvar minDelay uint16\n\tvar minOutbound adapter.Outbound\n",
     "\tvar minDelay int\n\tvar minOutbound adapter.Outbound\n",
 )
 rep(
-    "\t\t\t\tminOutbound = g.selectedOutboundTCP\n\t\t\t\tminDelay = history.Delay\n",
-    "\t\t\t\tminOutbound = g.selectedOutboundTCP\n\t\t\t\tminDelay = int(history.Delay) + g.priority.penalty(g.selectedOutboundTCP.Tag())\n",
-)
-rep(
-    "\t\t\t\tminOutbound = g.selectedOutboundUDP\n\t\t\t\tminDelay = history.Delay\n",
-    "\t\t\t\tminOutbound = g.selectedOutboundUDP\n\t\t\t\tminDelay = int(history.Delay) + g.priority.penalty(g.selectedOutboundUDP.Tag())\n",
+    "\t\t\tminOutbound = selectedOutbound\n\t\t\tminDelay = history.Delay\n",
+    "\t\t\tminOutbound = selectedOutbound\n\t\t\tminDelay = int(history.Delay) + g.priority.penalty(selectedOutbound.Tag())\n",
 )
 rep(
     "\t\tif minDelay == 0 || minDelay > history.Delay+g.tolerance {\n\t\t\tminDelay = history.Delay\n\t\t\tminOutbound = detour\n\t\t}\n",
@@ -127,3 +124,13 @@ rep(
 )
 write(p, s)
 print("smart patch applied")
+
+# a server that answered is written into the history at once, not only with the whole round (sing-box 1.14.5 and later
+# writes a round in one piece): the app shows the pings as they come in
+s = read(p)
+rep(
+    "\t\t\t\t\tb.result[tag] = testResult.delay\n\t\t\t\t\tb.access.Unlock()\n",
+    "\t\t\t\t\tb.result[tag] = testResult.delay\n\t\t\t\t\tb.access.Unlock()\n"
+    "\t\t\t\t\tb.history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: time.Now(), Delay: testResult.delay})\n",
+)
+write(p, s)

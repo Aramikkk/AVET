@@ -33,9 +33,9 @@ s = rep(s, "\t\ts.group = group\n\t\tgroup.priority = s.priority\n", "\t\ts.grou
 s = rep(s, "\tsmart                        *smartState\n\tpriority                     *priorityOptions\n}\n\nfunc NewURLTestGroup(", "\tsmart                        *smartState\n\tpriority                     *priorityOptions\n\ttestTimeout                  time.Duration\n}\n\n// timeout is how long one test of one server may take.\nfunc (g *URLTestGroup) timeout() time.Duration {\n\tif g.testTimeout > 0 {\n\t\treturn g.testTimeout\n\t}\n\treturn C.TCPTimeout\n}\n\nfunc NewURLTestGroup(")
 s = rep(s, "testCtx, cancel := context.WithTimeout(b.ctx, C.TCPTimeout)", "testCtx, cancel := context.WithTimeout(b.ctx, b.testTimeout)")
 # the timeout of the group travels to the batch in the context
-s = rep(s, "\taccess   sync.Mutex\n\tresult   map[string]uint16\n}\n", "\taccess   sync.Mutex\n\tresult   map[string]uint16\n\ttestTimeout time.Duration\n}\n\ntype testTimeoutKey struct{}\n")
+s = rep(s, "\tdeleted  []string\n}\n", "\tdeleted  []string\n\ttestTimeout time.Duration\n}\n\ntype testTimeoutKey struct{}\n")
 s = rep(s, "\tb, _ := batch.New(ctx, batch.WithConcurrencyNum[any](10))\n\ttestBatch := &urlTestBatch{\n", "\tb, _ := batch.New(ctx, batch.WithConcurrencyNum[any](10))\n\ttimeout := C.TCPTimeout\n\tif d, ok := ctx.Value(testTimeoutKey{}).(time.Duration); ok && d > 0 {\n\t\ttimeout = d\n\t}\n\ttestBatch := &urlTestBatch{\n\t\ttestTimeout: timeout,\n")
-s = rep(s, "result := URLTestOutbounds(ctx, g.outbound, g.history, g.logger, targets, g.link, g.interval, force)", "result := URLTestOutbounds(context.WithValue(ctx, testTimeoutKey{}, g.timeout()), g.outbound, g.history, g.logger, targets, g.link, g.interval, force)")
+s = rep(s, "result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, targets, g.link, g.interval, force)", "result := urlTestOutbounds(context.WithValue(ctx, testTimeoutKey{}, g.timeout()), g.outbound, g.history, g.logger, targets, g.link, g.interval, force)")
 write(p, s)
 
 # the test itself is bounded by its context (the group's timeout), not by a client timeout of 15 s of its own; a test

@@ -127,6 +127,13 @@ class FlowLine {
 /// out from the readings of the connection list (the core forgets a connection when it closes, so each reading adds
 /// only what each connection moved since the last).
 class FlowTracker {
+  /// the most lines kept: after days of a session they ran into thousands, and the pages (and the file they are saved
+  /// to every few seconds) grew heavy. A little over it, the smallest closed ones are put together ([rest]).
+  static const keptLines = 400;
+
+  /// the site the small lines are put together under (one for each app and server)
+  static const rest = 'прочее';
+
   final flows = <FlowKey, FlowLine>{};
 
   /// bytes by server (a server's tag, or "direct") since the session began
@@ -220,8 +227,9 @@ class FlowTracker {
         c.direct ? directBytes += delta : vpnBytes += delta;
       }
     }
-    // a connection that closed is no longer followed
+    // a connection that closed is no longer followed (nor remembered as counted: its id does not come again)
     seen.removeWhere((id, _) => !live.contains(id));
+    _counted.removeWhere((id) => !live.contains(id));
     for (final key in {...open.keys, ...gained.keys, ...fresh.keys}) {
       final f = flows.putIfAbsent(key, () => FlowLine(key));
       final g = gained[key] ?? 0;
@@ -236,6 +244,24 @@ class FlowTracker {
         f.open = 0;
         f.speed = 0;
       }
+    }
+    _bound();
+  }
+
+  /// Puts the smallest closed lines together once there are too many: what they moved stays with their app and server.
+  void _bound() {
+    if (flows.length <= keptLines + 50) return;
+    final small = [
+      for (final f in flows.values)
+        if (f.open == 0 && f.key.host != rest) f,
+    ]..sort((a, b) => a.bytes.compareTo(b.bytes));
+    for (final f in small.take(flows.length - keptLines)) {
+      flows.remove(f.key);
+      final key = FlowKey(f.key.app, rest, f.key.server);
+      final into = flows.putIfAbsent(key, () => FlowLine(key));
+      into.bytes += f.bytes;
+      into.connections += f.connections;
+      if (f.lastMoved.isAfter(into.lastMoved)) into.lastMoved = f.lastMoved;
     }
   }
 }

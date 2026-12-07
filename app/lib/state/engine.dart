@@ -55,7 +55,7 @@ class RuleSettings {
     this.adLevel = 0,
     this.phishing = false,
     this.miners = false,
-    this.siteGroups = true,
+    this.siteGroups = false,
     this.aiGroup = false,
     this.routingList = true,
     this.land = '',
@@ -1153,6 +1153,7 @@ class SubInfo {
     this.hours = 0,
     this.web = '',
     this.support = '',
+    this.agent = '',
     List<String>? bs,
     this.spares,
     this.off,
@@ -1180,6 +1181,9 @@ class SubInfo {
   /// the provider's site and its support page (from its headers)
   String web;
   String support;
+
+  /// the client name that got its servers last time: asked first (a provider that refuses the others)
+  String agent;
 
   /// off: its servers are not used
   bool enabled;
@@ -1244,6 +1248,7 @@ class SubInfo {
     'hours': hours,
     'web': web,
     'support': support,
+    'agent': agent,
     'bs': bs,
     'spares': spares,
     'off': off,
@@ -1266,6 +1271,7 @@ class SubInfo {
     hours: j['hours'] as int? ?? 0,
     web: '${j['web'] ?? ''}',
     support: '${j['support'] ?? ''}',
+    agent: '${j['agent'] ?? ''}',
     bs: [for (final c in (j['bs'] as List? ?? const [])) '$c'],
     spares: j['spares'] as bool?,
     off: (j['off'] as List?)?.map((c) => '$c').toList(),
@@ -1287,6 +1293,7 @@ class SubInfo {
     hours: hours,
     web: web,
     support: support,
+    agent: agent,
     bs: [...bs],
     spares: spares,
     off: off == null ? null : [...off!],
@@ -1351,6 +1358,7 @@ class EngineState {
     this.selected,
     this.autoNow,
     this.pings = const [],
+    this.heldPing,
     this.up = 0,
     this.down = 0,
     this.open = 0,
@@ -1399,6 +1407,9 @@ class EngineState {
 
   /// the last answers of the probe through the server in use (null: lost), the newest last
   final List<int?> pings;
+
+  /// the figure on the screen, held while the answers stay near it (see [steady])
+  final int? heldPing;
   final int up;
   final int down;
   final int open;
@@ -1465,7 +1476,13 @@ class EngineState {
     return s.startsWith('auto') ? autoNow : s;
   }
 
-  int? get ping => pings.isEmpty ? null : pings.last;
+  int? get ping =>
+      pings.isEmpty || pings.last == null ? null : steady(heldPing, pings.last);
+
+  /// A delay as it is shown: the figure that was there stays until the new one is 20 ms or more away from it (a figure
+  /// that moved by a few milliseconds at every poll only drew the eye). No answer is shown as it is.
+  static int? steady(int? shown, int? now) =>
+      shown != null && now != null && (now - shown).abs() < 20 ? shown : now;
 
   /// the share of the probes lost in the history kept, in percent
   double get loss => pings.length < 8
@@ -1534,6 +1551,7 @@ class EngineState {
     Object? selected = _keep,
     Object? autoNow = _keep,
     List<int?>? pings,
+    int? heldPing,
     int? up,
     int? down,
     int? open,
@@ -1573,6 +1591,7 @@ class EngineState {
     selected: identical(selected, _keep) ? this.selected : selected as String?,
     autoNow: identical(autoNow, _keep) ? this.autoNow : autoNow as String?,
     pings: pings ?? this.pings,
+    heldPing: heldPing ?? this.heldPing,
     up: up ?? this.up,
     down: down ?? this.down,
     open: open ?? this.open,
@@ -1691,9 +1710,20 @@ class Engine extends Notifier<EngineState> {
   static final homeShown = ValueNotifier<bool>(true);
   DateTime _sitesAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// The services' delays are looked at again and again only while a mode of several servers is on (they follow the
+  /// groups' choice). Otherwise once, when the app is opened; and again while nothing has answered yet.
+  bool get _sitesFollow {
+    final r = state.rules;
+    return r.aiGroup ||
+        (state.network == 'mobile' ? r.siteGroupsLte : r.siteGroups) ||
+        !state.sitesMeasured ||
+        state.sites.values.every((v) => v == null);
+  }
+
   void _seenHome() {
     if (homeShown.value &&
         state.on &&
+        _sitesFollow &&
         DateTime.now().difference(_sitesAt) > const Duration(seconds: 20)) {
       unawaited(measureSites());
     }
@@ -2949,22 +2979,31 @@ class Engine extends Notifier<EngineState> {
       final got = await SubscriptionFetch.fetch(
         url,
         deviceId: idFile.readAsStringSync().trim(),
+        prefer: state.subs.where((x) => x.url == url).firstOrNull?.agent ?? '',
       );
       _logSubscription();
       _retryThroughTunnel.remove(url);
       final subs = [...state.subs];
       final at = subs.indexWhere((x) => x.url == url);
+      // what the user chose for it stays: its name, the countries switched off, the ones marked as whitelist
+      final old = at < 0 ? null : subs[at];
       final info = SubInfo(
         url,
-        custom: at < 0 ? null : subs[at].custom,
-        enabled: at < 0 ? true : subs[at].enabled,
+        custom: old?.custom,
+        enabled: old?.enabled ?? true,
+        bs: old?.bs,
+        spares: old?.spares,
+        off: old?.off,
+        offLte: old?.offLte,
+        offSpare: old?.offSpare,
+        agent: got.agent,
         used: SubscriptionFetch.lastUsed,
         total: SubscriptionFetch.lastTotal,
         title: got.title,
         expire: got.expire,
         body: got.body,
         at: DateTime.now().millisecondsSinceEpoch,
-        hours: at < 0 ? 0 : subs[at].hours,
+        hours: old?.hours ?? 0,
         web: SubscriptionFetch.lastWeb,
         support: SubscriptionFetch.lastSupport,
       );
@@ -3872,11 +3911,11 @@ class Engine extends Notifier<EngineState> {
     final light = state.rules.superLight;
     final rare = state.rules.rarePolls;
     _poll = Timer.periodic(
-      Duration(seconds: rare ? 6 : 3),
+      Duration(seconds: rare ? 10 : 5),
       (_) => unawaited(_refresh()),
     );
     _probe = Timer.periodic(
-      Duration(seconds: rare ? 6 : 3),
+      Duration(seconds: rare ? 10 : 5),
       (_) => unawaited(_probeOnce()),
     );
     _conn = Timer.periodic(
@@ -3889,7 +3928,7 @@ class Engine extends Notifier<EngineState> {
     );
     if (!light) {
       _sites = Timer.periodic(Duration(seconds: rare ? 45 : 20), (_) {
-        if (homeShown.value) unawaited(measureSites());
+        if (homeShown.value && _sitesFollow) unawaited(measureSites());
       });
       homeShown
         ..removeListener(_seenHome)
@@ -4108,7 +4147,16 @@ class Engine extends Notifier<EngineState> {
         client.close(force: true);
       }
       _sitesAt = DateTime.now();
-      if (state.on) state = state.copyWith(sites: out, sitesMeasured: true);
+      // (the figures hold as the main one does; the check below looks at what was really measured)
+      if (state.on) {
+        state = state.copyWith(
+          sites: {
+            for (final e in out.entries)
+              e.key: EngineState.steady(state.sites[e.key], e.value),
+          },
+          sitesMeasured: true,
+        );
+      }
       _retestSilent(out);
     } finally {
       _measuring = false;
@@ -4254,6 +4302,9 @@ class Engine extends Notifier<EngineState> {
     }
   }
 
+  /// the server whose figure is held
+  String? _heldTag;
+
   Future<void> _probeOnce() async {
     final c = _control;
     final tag = state.current;
@@ -4288,9 +4339,13 @@ class Engine extends Notifier<EngineState> {
       // (a probe that began before a speed test and ended in it is not counted)
       if (speed.value.running) return;
       history?.ping.add(d);
-      unawaited(_sendNotice(d));
+      // another server has a figure of its own
+      final held = tag == _heldTag ? EngineState.steady(state.heldPing, d) : d;
+      if (d != null) _heldTag = tag;
+      unawaited(_sendNotice(EngineState.steady(held, d)));
       final list = [...state.pings, d];
       state = state.copyWith(
+        heldPing: held,
         pings: list.length > keptPings
             ? list.sublist(list.length - keptPings)
             : list,

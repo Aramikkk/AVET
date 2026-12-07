@@ -34,7 +34,7 @@ s = rep(s, "\t\t\t\ttestChan := make(chan urlTestResult, 1)\n\t\t\t\tgo func() {
         "\t\t\t\tif pingErr := tcpPing(testCtx, tag); pingErr != nil {\n"
         "\t\t\t\t\tif b.ctx.Err() != nil {\n\t\t\t\t\t\treturn nil, nil\n\t\t\t\t\t}\n"
         "\t\t\t\t\tb.logger.Debug(\"outbound \", tag, \" unavailable (tcp ping): \", pingErr)\n"
-        "\t\t\t\t\tb.history.DeleteURLTestHistory(tag)\n\t\t\t\t\treturn nil, nil\n\t\t\t\t}\n"
+        "\t\t\t\t\tb.access.Lock()\n\t\t\t\t\tb.deleted = append(b.deleted, tag)\n\t\t\t\t\tb.access.Unlock()\n\t\t\t\t\treturn nil, nil\n\t\t\t\t}\n"
         "\t\t\t\ttestChan := make(chan urlTestResult, 1)\n\t\t\t\tgo func() {\n")
 write(p, s)
 

@@ -56,6 +56,14 @@
   <img src="docs/showcase/atlas_1_home_lte.jpg?v=2349" width="85%" alt="Atlas Home on LTE">
 </p>
 
+### Wide screens: foldables and car displays
+
+On an unfolded foldable the server card sits in the middle with the best servers of other countries at its sides over a full-screen map. On a car display or a phone held sideways the countries and the card are on the left, the map on the right.
+
+<p align="center">
+  <img src="docs/showcase/atlas_7_unfolded.jpg?v=2361" width="90%" alt="Unfolded foldable: dark and light themes">
+</p>
+
 ### Superlite
 
 Power saving: the home screen keeps the map, the server card and the key figures, without the other tabs and extra checks.
@@ -93,7 +101,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 ## Architecture
 
 - **`app/`** — Flutter + Riverpod UI, subscription parsers, routing rules, and native Kotlin `VpnService` / Quick Settings Tile.
-- **`core/`** — Custom `avcore.aar` built on `sing-box` v1.14.4 with targeted patches:
+- **`core/`** — Custom `avcore.aar` built on `sing-box` v1.14.7 with targeted patches:
   - isolated latency history for multi-server groups (`site-*`, `ai-*`);
   - `smart/` — habit-aware `urltest` with base-network outage detection;
   - `tcpping/` — fast TCP port pre-check before full proxy handshakes;

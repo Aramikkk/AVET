@@ -167,6 +167,7 @@ abstract final class SubscriptionFetch {
     String url, {
     required String deviceId,
     String deviceOs = 'Android',
+    String prefer = '',
   }) async {
     ({
       String body,
@@ -180,7 +181,12 @@ abstract final class SubscriptionFetch {
     trace.clear();
     // every client name twice: with the device's headers (the id some panels limit by), and plainly
     for (final withDevice in const [true, false]) {
-      for (final agent in agents) {
+      for (final agent in [
+        // the name that worked last time first
+        if (agents.contains(prefer)) prefer,
+        for (final a in agents)
+          if (a != prefer) a,
+      ]) {
         try {
           final client = HttpClient()
             ..userAgent = agent

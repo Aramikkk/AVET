@@ -410,71 +410,49 @@ class _ShellState extends ConsumerState<Shell>
                           curve: const Cubic(0.32, 0.72, 0, 1),
                           alignment: Alignment.topCenter,
                           heightFactor: _pageOpen ? 0 : 1,
-                          // (Atlas's wide layout: the dock stands under the left half, the map goes down on the right)
-                          child: ValueListenableBuilder<bool>(
-                            valueListenable: AtlasWide.active,
-                            builder: (context, wide, dockChild) =>
-                                wide &&
-                                    tab == 2 &&
-                                    !light &&
+                          child: RepaintBoundary(
+                            // (Atlas's Superlight needs no panel: the switch is on its card, the mode in its foot)
+                            child:
+                                light &&
                                     ref.watch(
                                           engineProvider.select(
                                             (e) => e.rules.style,
                                           ),
                                         ) ==
                                         3
-                                ? Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: FractionallySizedBox(
-                                      widthFactor: .5,
-                                      child: dockChild,
-                                    ),
+                                ? SizedBox(
+                                    height:
+                                        MediaQuery.viewPaddingOf(
+                                          context,
+                                        ).bottom +
+                                        6,
                                   )
-                                : dockChild!,
-                            child: RepaintBoundary(
-                              // (Atlas's Superlight needs no panel: the switch is on its card, the mode in its foot)
-                              child:
-                                  light &&
-                                      ref.watch(
+                                : ref.watch(
                                             engineProvider.select(
                                               (e) => e.rules.style,
                                             ),
                                           ) ==
-                                          3
-                                  ? SizedBox(
-                                      height:
-                                          MediaQuery.viewPaddingOf(
-                                            context,
-                                          ).bottom +
-                                          6,
-                                    )
-                                  : ref.watch(
-                                              engineProvider.select(
-                                                (e) => e.rules.style,
-                                              ),
-                                            ) ==
-                                            3 &&
-                                        !light
-                                  ? _AtlasDock(
-                                      tab: tab,
-                                      onTab: (i) {
-                                        _nav.currentState?.popUntil(
-                                          (r) => r.isFirst,
-                                        );
-                                        setState(() => _tab = i);
-                                      },
-                                    )
-                                  : _Dock(
-                                      tab: tab,
-                                      tabs: !light,
-                                      onTab: (i) {
-                                        _nav.currentState?.popUntil(
-                                          (r) => r.isFirst,
-                                        );
-                                        setState(() => _tab = i);
-                                      },
-                                    ),
-                            ),
+                                          3 &&
+                                      !light
+                                ? _AtlasDock(
+                                    tab: tab,
+                                    onTab: (i) {
+                                      _nav.currentState?.popUntil(
+                                        (r) => r.isFirst,
+                                      );
+                                      setState(() => _tab = i);
+                                    },
+                                  )
+                                : _Dock(
+                                    tab: tab,
+                                    tabs: !light,
+                                    onTab: (i) {
+                                      _nav.currentState?.popUntil(
+                                        (r) => r.isFirst,
+                                      );
+                                      setState(() => _tab = i);
+                                    },
+                                  ),
                           ),
                         ),
                       ),

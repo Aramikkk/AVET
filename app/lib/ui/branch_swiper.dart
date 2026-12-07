@@ -307,12 +307,17 @@ class _BranchSwiperState extends State<BranchSwiper>
     final velocity = details.primaryVelocity ?? 0;
     final next = _neighbour(_raw);
     final rest = _raw + projectedTravel(velocity) / width;
-    // it goes on to the next tab when it would come to rest past the middle, or at once for a flick (a quick short swipe
-    // has little distance but a lot of speed: it was left to slide back, as if the swipe had not been seen)
-    final flick = velocity.abs() / width > .9 && (velocity < 0) == (_raw < 0);
+    // A short swipe is enough: the finger went a sixth of the width, or would come to rest a quarter of the way over, or
+    // left with some speed (the pages asked for half the way or a quick flick, and a short calm swipe slid back as if it
+    // had not been seen). A finger that is going back when it lifts has changed its mind.
+    final speed = velocity / width;
+    final onward = (velocity < 0) == (_raw < 0);
+    final back = !onward && speed.abs() > .3;
     final commit =
         next != null &&
-        ((rest.abs() > .4 && (rest < 0) == (_raw < 0)) || flick);
+        !back &&
+        (_raw.abs() > .16 ||
+            (onward && (rest.abs() > .25 || speed.abs() > .35)));
     if (commit) {
       _from = _drag.abs();
       _swipeVelocity = velocity.abs() / width;

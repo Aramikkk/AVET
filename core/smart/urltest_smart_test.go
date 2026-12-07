@@ -226,3 +226,13 @@ func TestBrokenServersLoseTheirPlace(t *testing.T) {
 		t.Fatalf("the ms score must also put it behind: %v vs %v", sc, sn)
 	}
 }
+
+func TestFewResultsDoNotBlameTheNetwork(t *testing.T) {
+	// three of nine servers looked at (the three that never answer here): not enough
+	if !fewResults(3, 9) {
+		t.Fatal("3 of 9 are few")
+	}
+	if fewResults(9, 9) || fewResults(5, 9) {
+		t.Fatal("5 and more of 9 are enough")
+	}
+}

@@ -5,7 +5,7 @@
 # taken as the site's), so Auto jumped from server to server.
 set -euo pipefail
 cd "$(dirname "$0")"
-SINGBOX=v1.14.4
+SINGBOX=v1.14.7
 if [[ -d C:/dev/tools/gopath/pkg/mod ]]; then
   MODCACHE="${GOMODCACHE:-C:/dev/tools/gopath/pkg/mod}"
 else
@@ -25,7 +25,8 @@ chmod -R u+w patched/sing-box
 "$PY_BIN" - <<'PY'
 p='patched/sing-box/protocol/group/urltest.go'
 s=open(p,encoding='utf8').read()
-s=s.replace('\t"slices"\n','\t"slices"\n\t"strings"\n',1)
+assert '\t"net"\n' in s
+s=s.replace('\t"net"\n','\t"net"\n\t"strings"\n',1)
 a="\t\ts.group = group\n"
 assert a in s
 s=s.replace(a,a+'\t\tif strings.HasPrefix(s.Tag(), "site-") || strings.HasPrefix(s.Tag(), "ai-") {\n\t\t\tgroup.history = urltest.NewHistoryStorage()\n\t\t}\n',1)
