@@ -170,7 +170,7 @@
 
 <p align="center">
   <img src="docs/showcase/mini_home.jpg?v=101" width="280" alt="AVET Mini на Wi-Fi">
-  <img src="docs/showcase/mini_home_lte.jpg?v=2368" width="280" alt="AVET Mini на LTE: серверы белых списков и обычные">
+  <img src="docs/showcase/mini_home_lte.jpg?v=101" width="280" alt="AVET Mini на LTE: серверы белых списков и обычные">
 </p>
 
 **Установка:** `AVET-Mini-<версия>-arm64.apk` для большинства телефонов или `-v7a.apk` для старых 32-битных (Android 7.0+). 32-битная сборка пока не проверена на настоящем устройстве. Mini можно поставить рядом с AVET: включённым в каждый момент остаётся один из них.
