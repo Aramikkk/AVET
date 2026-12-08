@@ -19,6 +19,7 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         Diag.init(this)
         Diag.log("I app: screen created")
+        AvetService.screens++
         if (intent?.getBooleanExtra("connect", false) == true) wantConnect = true
         // the notification of the running VPN needs the user's leave on Android 13 and later
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -26,6 +27,11 @@ class MainActivity : FlutterActivity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
         }
+    }
+
+    override fun onDestroy() {
+        AvetService.screens--
+        super.onDestroy()
     }
 
     /**

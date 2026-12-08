@@ -434,12 +434,25 @@ class _FlowPictureState extends State<_FlowPicture> {
                             alignment: Alignment.centerRight,
                             child: server == 'direct'
                                 ? (widget.home.isEmpty
-                                      ? Text(
-                                          'Напрямую',
-                                          style: mono(
-                                            context,
-                                            11,
-                                            weight: FontWeight.w800,
+                                      // (no country known, as on a computer: a mark as wide as the flags; the word ran
+                                      // over its bar)
+                                      ? Semantics(
+                                          label: 'Напрямую',
+                                          child: Container(
+                                            width: 40,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              color: Palette.soft(
+                                                dark,
+                                              ).withValues(alpha: .18),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Icon(
+                                              Icons.north_east_rounded,
+                                              size: 20,
+                                              color: Palette.ink(dark),
+                                            ),
                                           ),
                                         )
                                       : flagMark(

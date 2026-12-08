@@ -1,0 +1,28 @@
+# copied from ../app by sync.sh: edit them there
+/lib/config/
+/lib/core/
+/lib/data/
+/lib/platform/
+/lib/routing/
+/lib/state/
+/lib/subscription/
+/lib/update/
+/android/gradle/
+/android/gradlew
+/android/gradlew.bat
+/android/gradle.properties
+/android/build.gradle.kts
+/android/settings.gradle.kts
+/android/key.properties
+/android/local.properties
+/android/app/libs/
+/android/app/src/main/kotlin/
+/android/app/src/main/java/
+/android/app/src/main/res/
+# built
+/build/
+/.dart_tool/
+/android/.gradle/
+/android/.kotlin/
+.flutter-plugins-dependencies
+android/app/src/main/jniLibs/

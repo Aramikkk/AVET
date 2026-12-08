@@ -65,7 +65,7 @@ class _DnsPageState extends ConsumerState<_DnsPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Адрес DNS для трафика, который идёт напрямую, мимо VPN. Пусто: DNS телефона. Со следующего подключения.',
+            'Адрес DNS для трафика, который идёт напрямую, мимо VPN. Пусто: DNS ${onComputer ? 'компьютера' : 'телефона'}. Со следующего подключения.',
             style: desc(context, 11),
           ),
           const SizedBox(height: 12),

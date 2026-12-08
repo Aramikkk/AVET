@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/data/countries.dart';
 import 'package:avet/data/home_cities.dart';
 import 'package:avet/state/engine.dart';
@@ -126,7 +127,9 @@ class _HomeCitySheetState extends State<_HomeCitySheet> {
                       'Определять автоматически',
                       chosen == null,
                       () => widget.engine.setHomeCity(null),
-                      'По телефону, а без разрешения по адресу сети',
+                      onComputer
+                          ? 'По адресу сети'
+                          : 'По телефону, а без разрешения по адресу сети',
                     ),
                   for (final c in found)
                     row(

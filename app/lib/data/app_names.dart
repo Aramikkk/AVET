@@ -1,3 +1,4 @@
+import 'package:avet/platform/window_chrome.dart';
 import 'package:flutter/services.dart';
 
 /// The names the apps go by in the pictures: a package's well-known name, or the label the system gives the app whose uid
@@ -18,9 +19,35 @@ abstract final class AppNames {
     'com.anthropic.claude': 'Claude',
   };
 
+  /// programs of Windows whose file's name is not what they are called
+  static const _programs = {
+    'chrome': 'Chrome',
+    'msedge': 'Edge',
+    'msedgewebview2': 'Edge WebView',
+    'firefox': 'Firefox',
+    'browser': 'Яндекс Браузер',
+    'opera': 'Opera',
+    'brave': 'Brave',
+    'telegram': 'Telegram',
+    'discord': 'Discord',
+    'whatsapp': 'WhatsApp',
+    'code': 'VS Code',
+    'steam': 'Steam',
+    'steamwebhelper': 'Steam',
+    'epicgameslauncher': 'Epic Games',
+    'claude': 'Claude',
+    'svchost': 'Windows',
+    'explorer': 'Проводник',
+  };
+
   static final _resolved = <String, String>{};
   static final _asked = <String>{};
   static final _icons = <String, Uint8List>{};
+
+  /// where the programs of a computer seen in the connections are: their icons are read from there
+  static final _paths = <String, String>{};
+
+  static void seen(String app, String path) => _paths[app] = path;
 
   /// An app's icon (PNG), once the system has given it.
   static Uint8List? iconOf(String app) => _icons[app];
@@ -33,20 +60,44 @@ abstract final class AppNames {
     final named = _resolved[app] ?? _known[app];
     if (named != null) return named;
     if (_isUid(app)) return 'Приложение $app';
+    // a program of Windows: by its file's name
+    if (app.toLowerCase().endsWith('.exe')) {
+      // (the days counted before kept the whole path)
+      final file = app.substring(app.lastIndexOf(r'\') + 1);
+      final name = file.substring(0, file.length - 4);
+      if (name.isEmpty) return app;
+      return _programs[name.toLowerCase()] ??
+          name[0].toUpperCase() + name.substring(1);
+    }
     final last = app.split('.').last;
     return last.isEmpty ? app : last[0].toUpperCase() + last.substring(1);
   }
 
-  /// Whether [app] is a uid not yet asked about.
-  static bool needs(String app) => _isUid(app) && !_asked.contains(app);
+  /// Whether [app] is a uid, or a program of a computer, not yet asked about.
+  static bool needs(String app) =>
+      (_isUid(app) || _paths.containsKey(app)) && !_asked.contains(app);
 
-  /// Asks the system for the labels of the uids among [apps] (once each); true when something new came.
+  /// Asks the system for the labels of the uids among [apps], and for the icons of the programs (once each); true when
+  /// something new came.
   static Future<bool> resolve(Iterable<String> apps) async {
+    final programs = {
+      for (final a in apps)
+        if (needs(a) && !_isUid(a)) a,
+    };
+    _asked.addAll(programs);
+    var drawn = false;
+    for (final a in programs) {
+      final icon = await programIcon(_paths[a]!);
+      if (icon != null) {
+        _icons[a] = icon;
+        drawn = true;
+      }
+    }
     final uids = {
       for (final a in apps)
-        if (needs(a)) a,
+        if (needs(a) && _isUid(a)) a,
     };
-    if (uids.isEmpty) return false;
+    if (uids.isEmpty) return drawn;
     _asked.addAll(uids);
     try {
       final got = await _channel.invokeMapMethod<String, String>('appLabels', {

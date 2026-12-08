@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:avet/data/app_names.dart';
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/app_icon.dart';
 import 'package:avet/ui/settings_page.dart';
@@ -52,9 +55,23 @@ class _AppPickerState extends ConsumerState<AppPicker> {
       ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
       _cache = list;
       if (mounted) setState(() => _apps = list);
+      if (onComputer) unawaited(_icons(list));
     } catch (_) {
       if (mounted) setState(() => _apps = const []);
     }
+  }
+
+  /// (a computer) the programs' icons, read one by one after the list is on the screen
+  Future<void> _icons(List<_InstalledApp> list) async {
+    for (var i = 0; i < list.length; i++) {
+      final icon = await programIcon(list[i].pkg);
+      if (!mounted) return;
+      if (icon != null) {
+        list[i] = _InstalledApp(list[i].pkg, list[i].label, icon);
+        if (i % 8 == 7) setState(() {});
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -68,7 +85,14 @@ class _AppPickerState extends ConsumerState<AppPicker> {
     final q = _query.toLowerCase();
     final shown =
         [
-          for (final a in _apps ?? const <_InstalledApp>[])
+          for (final a in [
+            ...?_apps,
+            // (a program picked by its file that the list does not have)
+            if (onComputer && _apps != null)
+              for (final p in chosen)
+                if (!_apps!.any((a) => a.pkg == p))
+                  _InstalledApp(p, AppNames.label(p), null),
+          ])
             if (q.isEmpty ||
                 a.label.toLowerCase().contains(q) ||
                 a.pkg.toLowerCase().contains(q))
@@ -109,6 +133,26 @@ class _AppPickerState extends ConsumerState<AppPicker> {
               ),
             ),
           ),
+          if (onComputer)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(26, 0, 26, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Выбрать файл программы'),
+                  onPressed: () async {
+                    final file = await pickProgram();
+                    if (file == null || list.contains(file)) return;
+                    engine.setRules(
+                      widget.custom
+                          ? r.copyWith(customApps: [...list, file])
+                          : r.copyWith(apps: [...list, file]),
+                    );
+                  },
+                ),
+              ),
+            ),
           Expanded(
             child: _apps == null
                 ? Center(

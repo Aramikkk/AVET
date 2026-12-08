@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/scan_qr.dart';
 import 'package:avet/ui/widgets.dart';
@@ -30,18 +31,19 @@ Future<void> showAddSubscription(BuildContext context, WidgetRef ref) async {
             ),
           ),
           const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () async {
-                // (the camera: the link is read from a QR code and put in the field; it is added with the button)
-                final text = await scanQr(ctx);
-                if (text != null) c.text = text;
-              },
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: const Text('Сканировать QR-код'),
+          if (!onComputer)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () async {
+                  // (the camera: the link is read from a QR code and put in the field; it is added with the button)
+                  final text = await scanQr(ctx);
+                  if (text != null) c.text = text;
+                },
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: const Text('Сканировать QR-код'),
+              ),
             ),
-          ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(

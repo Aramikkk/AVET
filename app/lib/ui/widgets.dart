@@ -5,6 +5,7 @@ import 'package:avet/ui/backdrops.dart';
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/slow_clock.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// The Matrix look: dotted paper, plates with a thin line, monospaced capitals, one red.
@@ -418,6 +419,8 @@ TextStyle mono(
       .textFonts[Palette.textFont.clamp(0, Palette.textFonts.length - 1)];
   // (the pages of the settings are in the chosen face too; Mosaic and Studio keep Manrope)
   final family = page ? face : (proportional ? 'Manrope' : face);
+  // (a computer's screen is read from farther off than a phone: the small lines are made larger there)
+  if (defaultTargetPlatform == TargetPlatform.windows && size < 14) size += 1.5;
   return TextStyle(
     fontFamily: family,
     fontSize: page

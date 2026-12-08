@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/config/config_builder.dart';
 import 'package:avet/data/server_groups.dart';
 import 'package:avet/data/server_name.dart';
@@ -122,7 +123,11 @@ class _Panel extends ConsumerWidget {
     final caption = session
         ? 'через них шёл трафик'
         : all
-        ? '${s.network == 'mobile' ? 'сеть LTE' : 'сеть Wi-Fi'}${rows.any((r) => ServerName.of(r.tag).whitelist) ? ' · через БС' : ''}'
+        ? '${onComputer
+              ? 'все страны'
+              : s.network == 'mobile'
+              ? 'сеть LTE'
+              : 'сеть Wi-Fi'}${rows.any((r) => ServerName.of(r.tag).whitelist) ? ' · через БС' : ''}'
         : s.sleeping.isEmpty
         ? 'отвечают на пинг'
         : 'отвечают на пинг · ещё ${s.sleeping.length} спят до проверки';
@@ -402,6 +407,8 @@ class _Row extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         onLongPress: onLongPress,
+        // (a mouse's right button does what holding does)
+        onSecondaryTap: onLongPress,
         child: Container(
           padding: compact
               ? const EdgeInsets.fromLTRB(11, 7, 13, 7)
@@ -632,6 +639,7 @@ class _CountriesState extends ConsumerState<_Countries> {
           borderRadius: BorderRadius.circular(17),
           onTap: onTap,
           onLongPress: onLongPress,
+          onSecondaryTap: onLongPress,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: small ? 50 : 56),
             child: Padding(
@@ -763,7 +771,7 @@ class _CountriesState extends ConsumerState<_Countries> {
                             style: mono(context, 19, weight: FontWeight.w800),
                           ),
                           Text(
-                            '${s.network == 'mobile' ? 'LTE' : 'Wi-Fi'} · ${serversWord(s.shown.length)}${white ? ' · через БС' : ''}',
+                            '${networkName(s.network)} · ${serversWord(s.shown.length)}${white ? ' · через БС' : ''}',
                             style: mono(
                               context,
                               11.5,

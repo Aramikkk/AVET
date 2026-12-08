@@ -7,6 +7,7 @@ import 'package:avet/config/networks.dart';
 import 'package:avet/data/dns_servers.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/data/sub_name.dart';
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/routing/routing.dart';
 import 'package:avet/ui/abroad.dart';
 import 'package:avet/state/engine.dart';
@@ -26,12 +27,14 @@ import 'package:avet/ui/update_block.dart';
 import 'package:avet/ui/backdrops.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/wordmark.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 part 'subscriptions_part.dart';
 part 'dns_part.dart';
+part 'games_part.dart';
 
 /// The head of a page opened over the tabs: the way back and the name.
 class PageHeader extends StatelessWidget {
@@ -277,6 +280,9 @@ void openAbout(BuildContext context) => _open(context, const _About());
 void openSiteServers(BuildContext context) =>
     _open(context, const _SiteServers());
 
+/// The page of the subscriptions, for a way to it from outside the settings.
+Widget subscriptionsPage() => const _Subscription();
+
 /// Settings: a menu of the groups, each opening its own page.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -312,7 +318,9 @@ class SettingsPage extends ConsumerWidget {
                 row(
                   Icons.tune_rounded,
                   'Управление подписками',
-                  'Страны для Wi-Fi и LTE',
+                  defaultTargetPlatform == TargetPlatform.windows
+                      ? 'Какие страны использовать'
+                      : 'Страны для Wi-Fi и LTE',
                   const _Countries(),
                 ),
                 row(
@@ -507,12 +515,13 @@ class _General extends ConsumerWidget {
         'Определение IP после подключения',
         const _AppGroup(),
       ),
-      (
-        Icons.vibration_rounded,
-        'Отклик',
-        'Вибрация и уведомление',
-        const _Feedback(),
-      ),
+      if (!onComputer)
+        (
+          Icons.vibration_rounded,
+          'Отклик',
+          'Вибрация и уведомление',
+          const _Feedback(),
+        ),
       (
         Icons.battery_charging_full_rounded,
         'Экономия',
@@ -522,7 +531,9 @@ class _General extends ConsumerWidget {
       (
         Icons.login_rounded,
         'Входящие',
-        'Туннель, раздача, IPv6, мультиплексирование',
+        defaultTargetPlatform == TargetPlatform.windows
+            ? 'Туннель, IPv6, мультиплексирование'
+            : 'Туннель, раздача, IPv6, мультиплексирование',
         const _Inbound(),
       ),
       (
@@ -539,12 +550,13 @@ class _General extends ConsumerWidget {
       ),
     ],
     after: [
-      _MenuRow(
-        icon: Icons.battery_charging_full_rounded,
-        title: 'Работа в фоне',
-        subtitle: 'Без ограничений батареи: VPN и статистика без пауз',
-        onTap: () => unawaited(showBatterySheet(context, ref)),
-      ),
+      if (!onComputer)
+        _MenuRow(
+          icon: Icons.battery_charging_full_rounded,
+          title: 'Работа в фоне',
+          subtitle: 'Без ограничений батареи: VPN и статистика без пауз',
+          onTap: () => unawaited(showBatterySheet(context, ref)),
+        ),
       _MenuRow(
         icon: Icons.translate_rounded,
         title: 'Язык',
@@ -702,7 +714,7 @@ class _Economy extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'При достижении лимита ядро перезапускается. Меньше лимит: легче телефону, но перезапуски чаще. Действует после перезапуска приложения.',
+                'При достижении лимита ядро перезапускается. Меньше лимит: легче ${onComputer ? 'компьютеру' : 'телефону'}, но перезапуски чаще. Действует после перезапуска приложения.',
                 style: desc(context, 11.5),
               ),
               const SizedBox(height: 12),
@@ -775,7 +787,8 @@ class _Inbound extends ConsumerWidget {
           'Строгие маршруты',
           r.strict,
           (v) => engine.setRules(r.copyWith(strict: v)),
-          hint: 'Весь трафик телефона идёт в туннель, без обходных путей.',
+          hint:
+              'Весь трафик ${onComputer ? 'компьютера' : 'телефона'} идёт в туннель, без обходных путей.',
         ),
         _switch(
           context,
@@ -785,60 +798,65 @@ class _Inbound extends ConsumerWidget {
           hint:
               'Приветствие TLS отправляется частями: помогает обойти фильтры, которые читают его целиком.',
         ),
-        const SizedBox(height: 18),
-        Text(
-          'РАЗДАЧА',
-          style: mono(
+        if (defaultTargetPlatform != TargetPlatform.windows) ...[
+          const SizedBox(height: 18),
+          Text(
+            'РАЗДАЧА',
+            style: mono(
+              context,
+              11,
+              colour: soft,
+              spacing: 2.4,
+              weight: FontWeight.w800,
+            ),
+          ),
+          _switch(
             context,
-            11,
-            colour: soft,
-            spacing: 2.4,
-            weight: FontWeight.w800,
+            'Раздача',
+            r.sharing,
+            (v) => engine.setRules(r.copyWith(sharing: v)),
+            hint:
+                'Прокси на порту ${r.sharePort} для других устройств в локальной сети.',
           ),
-        ),
-        _switch(
-          context,
-          'Раздача',
-          r.sharing,
-          (v) => engine.setRules(r.copyWith(sharing: v)),
-          hint:
-              'Прокси на порту ${r.sharePort} для других устройств в локальной сети.',
-        ),
-        const SizedBox(height: 8),
-        Text('Порт раздачи', style: mono(context, 14, weight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Paper(
-          radius: 14,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: TextField(
-            controller: TextEditingController(text: '${r.sharePort}'),
-            onSubmitted: (v) {
-              final p = int.tryParse(v.trim());
-              if (p != null && p >= 1024 && p <= 65535) {
-                engine.setRules(r.copyWith(sharePort: p));
-              }
-            },
-            style: mono(context, 13),
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(border: InputBorder.none),
+          const SizedBox(height: 8),
+          Text(
+            'Порт раздачи',
+            style: mono(context, 14, weight: FontWeight.w700),
           ),
-        ),
-        _hint(context, 'Порт от 1024 до 65535. Со следующего подключения.'),
-        const SizedBox(height: 8),
-        Text(
-          'Пароль раздачи',
-          style: mono(context, 14, weight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        _TextSetting(
-          initial: r.sharePass,
-          hint: 'Без пароля: прокси открыт для всех в сети',
-          onDone: (v) => engine.setRules(r.copyWith(sharePass: v)),
-        ),
-        _hint(
-          context,
-          'Логин: avet. Введите его, пароль, адрес телефона и порт в настройках прокси другого устройства.',
-        ),
+          const SizedBox(height: 8),
+          Paper(
+            radius: 14,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: TextField(
+              controller: TextEditingController(text: '${r.sharePort}'),
+              onSubmitted: (v) {
+                final p = int.tryParse(v.trim());
+                if (p != null && p >= 1024 && p <= 65535) {
+                  engine.setRules(r.copyWith(sharePort: p));
+                }
+              },
+              style: mono(context, 13),
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(border: InputBorder.none),
+            ),
+          ),
+          _hint(context, 'Порт от 1024 до 65535. Со следующего подключения.'),
+          const SizedBox(height: 8),
+          Text(
+            'Пароль раздачи',
+            style: mono(context, 14, weight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          _TextSetting(
+            initial: r.sharePass,
+            hint: 'Без пароля: прокси открыт для всех в сети',
+            onDone: (v) => engine.setRules(r.copyWith(sharePass: v)),
+          ),
+          _hint(
+            context,
+            'Логин: avet. Введите его, пароль, адрес телефона и порт в настройках прокси другого устройства.',
+          ),
+        ],
         const SizedBox(height: 18),
         Text(
           'IPV6',
@@ -990,15 +1008,18 @@ class _Launch extends ConsumerWidget {
       (
         Icons.bolt_rounded,
         'Автозапуск',
-        'При открытии приложения и запуске телефона',
+        onComputer
+            ? 'При открытии приложения и входе в Windows'
+            : 'При открытии приложения и запуске телефона',
         const _Autostart(),
       ),
-      (
-        Icons.pause_circle_outline_rounded,
-        'Паузы и дом',
-        'Автопауза в домашнем Wi-Fi',
-        const _Pauses(),
-      ),
+      if (!onComputer)
+        (
+          Icons.pause_circle_outline_rounded,
+          'Паузы и дом',
+          'Автопауза в домашнем Wi-Fi',
+          const _Pauses(),
+        ),
       (Icons.lan_rounded, 'Сеть', 'MTU и режим «Глобально»', const _Net()),
     ],
   );
@@ -1021,14 +1042,24 @@ class _Autostart extends ConsumerWidget {
           (v) => engine.setRules(r.copyWith(autoStart: v)),
           hint: 'VPN включается автоматически при открытии приложения.',
         ),
-        _switch(
-          context,
-          'Подключаться при запуске телефона',
-          r.boot,
-          (v) => engine.setRules(r.copyWith(boot: v)),
-          hint:
-              'После перезагрузки VPN включается сам (нужно разрешение VPN). Берутся серверы последнего подключения.',
-        ),
+        if (onComputer)
+          _switch(
+            context,
+            'Запускать вместе с Windows',
+            r.pcAutostart,
+            (v) => engine.setRules(r.copyWith(pcAutostart: v)),
+            hint:
+                'AVET открывается значком у часов при входе в Windows и подключается.',
+          ),
+        if (!onComputer)
+          _switch(
+            context,
+            'Подключаться при запуске телефона',
+            r.boot,
+            (v) => engine.setRules(r.copyWith(boot: v)),
+            hint:
+                'После перезагрузки VPN включается сам (нужно разрешение VPN). Берутся серверы последнего подключения.',
+          ),
       ],
     );
   }
@@ -1172,7 +1203,7 @@ class _Net extends ConsumerWidget {
         ),
         _hint(
           context,
-          'Порт управления ядром 9090, доступен только на этом телефоне.',
+          'Порт управления ядром 9090, доступен только на этом ${onComputer ? 'компьютере' : 'телефоне'}.',
         ),
       ],
     );
@@ -1260,6 +1291,10 @@ class _Routing extends ConsumerWidget {
     return _Sub(
       title: 'Маршрутизация',
       children: [
+        if (defaultTargetPlatform == TargetPlatform.windows) ...[
+          caption('ИГРЫ'),
+          const _Games(),
+        ],
         caption('ГДЕ ВЫ НАХОДИТЕСЬ'),
         const LandRow(),
         if (r.land.isNotEmpty) ...[
@@ -1448,8 +1483,9 @@ class _Routing extends ConsumerWidget {
             'Только заблокированное через VPN',
             r.blockedOnly,
             (v) => engine.setRules(r.copyWith(blockedOnly: v)),
-            hint:
-                'Работает в Wi-Fi. В мобильной сети весь трафик идёт через VPN.',
+            hint: defaultTargetPlatform == TargetPlatform.windows
+                ? 'Остальное идёт напрямую.'
+                : 'Работает в Wi-Fi. В мобильной сети весь трафик идёт через VPN.',
           ),
           if (r.routingList)
             _Collapsible(
@@ -1552,20 +1588,23 @@ class _SiteServers extends ConsumerWidget {
       children: [
         _switch(
           context,
-          'Wi-Fi: свой сервер для каждого приложения',
+          defaultTargetPlatform == TargetPlatform.windows
+              ? 'Свой сервер для каждого приложения'
+              : 'Wi-Fi: свой сервер для каждого приложения',
           r.siteGroups,
           (v) => engine.setRules(r.copyWith(siteGroups: v)),
           hint:
               'Instagram, Telegram, YouTube и другие получают свой лучший сервер, а не общий.',
         ),
-        _switch(
-          context,
-          'LTE: свой сервер для каждого приложения',
-          r.siteGroupsLte,
-          (v) => engine.setRules(r.copyWith(siteGroupsLte: v)),
-          hint:
-              'То же для мобильной сети. Переключается и кнопкой на главном экране.',
-        ),
+        if (!(defaultTargetPlatform == TargetPlatform.windows))
+          _switch(
+            context,
+            'LTE: свой сервер для каждого приложения',
+            r.siteGroupsLte,
+            (v) => engine.setRules(r.copyWith(siteGroupsLte: v)),
+            hint:
+                'То же для мобильной сети. Переключается и кнопкой на главном экране.',
+          ),
         if (r.siteGroups || r.siteGroupsLte) ...[
           const SizedBox(height: 8),
           Text(
@@ -2042,7 +2081,11 @@ class _AiServer extends ConsumerWidget {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    lte ? 'Мобильная сеть' : 'Wi-Fi',
+                    onComputer
+                        ? 'Страны'
+                        : lte
+                        ? 'Мобильная сеть'
+                        : 'Wi-Fi',
                     style: mono(context, 14.5, weight: FontWeight.w800),
                   ),
                 ],
@@ -2080,11 +2123,13 @@ class _AiServer extends ConsumerWidget {
         if (r.aiGroup) ...[
           const SizedBox(height: 8),
           network(false),
-          network(true),
+          if (!(defaultTargetPlatform == TargetPlatform.windows)) network(true),
         ],
         _hint(
           context,
-          'Основная и запасные страны выбираются отдельно для каждой сети. Без выбора сервер подбирается по пингу. Со следующего подключения.',
+          defaultTargetPlatform == TargetPlatform.windows
+              ? 'Без выбора сервер подбирается по пингу. Со следующего подключения.'
+              : 'Основная и запасные страны выбираются отдельно для каждой сети. Без выбора сервер подбирается по пингу. Со следующего подключения.',
         ),
       ],
     );
@@ -2659,10 +2704,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.68',
+          '08.12',
+          'Появился AVET для Windows 10 и 11 и лёгкий AVET Mini для слабых телефонов. С выключенным экраном фоновые замеры идут в десять раз реже: батарея расходуется меньше. Уведомление не врёт, пока приложение свёрнуто, а VPN, включённый из шторки, приложение сразу видит. Карточка с кнопкой включения есть и до первого подключения. Тонкие линии между вкладками, мульти-серверами и режимами.',
+          true,
+        ),
+        entry(
           '2.3.61',
           '07.12',
           'Широкие экраны переделаны: на разложенном складном карточка посередине и другие серверы по бокам, в машине страны и карточка слева, карта справа. На главной (Atlas) кнопка «обновить подписки» рядом с настройками, нажатие на AVET открывает «О программе». Вкладки переключаются коротким свайпом. Цифры пинга не дёргаются из-за пары миллисекунд, опрос раз в 5 секунд. После обновления подписки сохраняются выключенные страны. Список соединений не разрастается за несколько дней. Мульти серверы на новой установке выключены. Ядро обновлено до sing-box 1.14.7.',
-          true,
+          false,
         ),
         entry(
           '2.3.49',
@@ -3111,7 +3162,11 @@ class _AutoChoice extends ConsumerWidget {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    lte ? 'Мобильная сеть' : 'Wi-Fi',
+                    onComputer
+                        ? 'Как выбирать'
+                        : lte
+                        ? 'Мобильная сеть'
+                        : 'Wi-Fi',
                     style: mono(context, 14.5, weight: FontWeight.w800),
                   ),
                   const Spacer(),
@@ -3209,7 +3264,9 @@ class _AutoChoice extends ConsumerWidget {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'Проверяются только лучшие серверы, остальные спят и не тратят батарею.',
+                            onComputer
+                                ? 'Проверяются только лучшие серверы, остальные спят.'
+                                : 'Проверяются только лучшие серверы, остальные спят и не тратят батарею.',
                             style: desc(context, 11.5),
                           ),
                         ],
@@ -3282,7 +3339,13 @@ class _AutoChoice extends ConsumerWidget {
       );
     }
 
-    return _Sub(title: 'Автовыбор', children: [network(false), network(true)]);
+    return _Sub(
+      title: 'Автовыбор',
+      children: [
+        network(false),
+        if (!(defaultTargetPlatform == TargetPlatform.windows)) network(true),
+      ],
+    );
   }
 }
 
@@ -3311,16 +3374,19 @@ class _ServersSettings extends ConsumerWidget {
           (v) => engine.setWithoutCis(v),
           hint: r.needsRussia
               ? 'Пока включены маршруты другой страны, Россия остаётся включённой.'
+              : defaultTargetPlatform == TargetPlatform.windows
+              ? 'Выключает Россию и Беларусь.'
               : 'Выключает Россию и Беларусь в странах Wi-Fi и LTE. Включить одну из них для одной сети можно в «Управлении подписками».',
         ),
-        _switch(
-          context,
-          'Серверы по типу сети',
-          r.byNetwork,
-          (v) => engine.setRules(r.copyWith(byNetwork: v)),
-          hint:
-              'На мобильном интернете — только «LTE Only», на Wi-Fi — остальные. Переключается при смене сети.',
-        ),
+        if (!(defaultTargetPlatform == TargetPlatform.windows))
+          _switch(
+            context,
+            'Серверы по типу сети',
+            r.byNetwork,
+            (v) => engine.setRules(r.copyWith(byNetwork: v)),
+            hint:
+                'На мобильном интернете — только «LTE Only», на Wi-Fi — остальные. Переключается при смене сети.',
+          ),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -3346,7 +3412,9 @@ class _ServersSettings extends ConsumerWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Трафик идёт на выбранный сервер, затем на сервер выхода: провайдер не видит адрес выхода. Серверы для мобильной сети (БС) остаются доступными.',
+                onComputer
+                    ? 'Трафик идёт на выбранный сервер, затем на сервер выхода: провайдер не видит адрес выхода.'
+                    : 'Трафик идёт на выбранный сервер, затем на сервер выхода: провайдер не видит адрес выхода. Серверы для мобильной сети (БС) остаются доступными.',
                 style: desc(context, 11),
               ),
               const SizedBox(height: 12),
@@ -3572,7 +3640,9 @@ class _PingSettings extends ConsumerWidget {
         ]),
         block([
           caption(
-            'Таймаут ответа сервера: Wi-Fi',
+            defaultTargetPlatform == TargetPlatform.windows
+                ? 'Таймаут ответа сервера'
+                : 'Таймаут ответа сервера: Wi-Fi',
             hint:
                 'Сколько ждать ответа сервера, прежде чем считать его недоступным.',
           ),
@@ -3583,19 +3653,20 @@ class _PingSettings extends ConsumerWidget {
             (v) => engine.setRules(r.copyWith(pingTimeout: v)),
           ),
         ]),
-        block([
-          caption(
-            'Таймаут ответа сервера: LTE',
-            hint:
-                'В мобильной сети (особенно в машине) ответ медленнее: если серверы «не отвечают», поставьте 60–90 секунд. Со следующего подключения.',
-          ),
-          choice(
-            const [10, 30, 60, 90, 120],
-            (v) => '$v с',
-            r.pingTimeoutLte,
-            (v) => engine.setRules(r.copyWith(pingTimeoutLte: v)),
-          ),
-        ]),
+        if (!(defaultTargetPlatform == TargetPlatform.windows))
+          block([
+            caption(
+              'Таймаут ответа сервера: LTE',
+              hint:
+                  'В мобильной сети (особенно в машине) ответ медленнее: если серверы «не отвечают», поставьте 60–90 секунд. Со следующего подключения.',
+            ),
+            choice(
+              const [10, 30, 60, 90, 120],
+              (v) => '$v с',
+              r.pingTimeoutLte,
+              (v) => engine.setRules(r.copyWith(pingTimeoutLte: v)),
+            ),
+          ]),
         block([
           caption('Проверять серверы каждые'),
           choice(
@@ -3607,7 +3678,9 @@ class _PingSettings extends ConsumerWidget {
         ]),
         block([
           caption(
-            'Wi-Fi: пинг считается плохим от',
+            defaultTargetPlatform == TargetPlatform.windows
+                ? 'Пинг считается плохим от'
+                : 'Wi-Fi: пинг считается плохим от',
             hint:
                 'Значок пинга и шкалы краснеют, когда задержка достигает этого значения.',
           ),
@@ -3618,19 +3691,20 @@ class _PingSettings extends ConsumerWidget {
             (v) => engine.setRules(r.copyWith(slowMs: v)),
           ),
         ]),
-        block([
-          caption(
-            'LTE: пинг считается плохим от',
-            hint:
-                'В мобильной сети пинг выше, поэтому порог задаётся отдельно.',
-          ),
-          choice(
-            const [300, 500, 800],
-            (v) => '$v мс',
-            r.slowMsLte,
-            (v) => engine.setRules(r.copyWith(slowMsLte: v)),
-          ),
-        ]),
+        if (!(defaultTargetPlatform == TargetPlatform.windows))
+          block([
+            caption(
+              'LTE: пинг считается плохим от',
+              hint:
+                  'В мобильной сети пинг выше, поэтому порог задаётся отдельно.',
+            ),
+            choice(
+              const [300, 500, 800],
+              (v) => '$v мс',
+              r.slowMsLte,
+              (v) => engine.setRules(r.copyWith(slowMsLte: v)),
+            ),
+          ]),
       ],
     );
   }
@@ -3885,8 +3959,9 @@ class _Themes extends ConsumerWidget {
                     unawaited(engine.restart());
                   }
                 },
-                hint:
-                    'Вдобавок к лёгкому виду: ядро, пинг, соединения и мульти серверы опрашиваются в 2–3 раза реже, серверы проверяются вдвое реже. Всё остаётся на месте, только обновляется не так часто. Меньше расход батареи, памяти и процессора.',
+                hint: onComputer
+                    ? 'Вдобавок к лёгкому виду: ядро, пинг, соединения и мульти серверы опрашиваются в 2–3 раза реже, серверы проверяются вдвое реже. Всё остаётся на месте, только обновляется не так часто. Меньше расход памяти и процессора.'
+                    : 'Вдобавок к лёгкому виду: ядро, пинг, соединения и мульти серверы опрашиваются в 2–3 раза реже, серверы проверяются вдвое реже. Всё остаётся на месте, только обновляется не так часто. Меньше расход батареи, памяти и процессора.',
                 icon: Icons.av_timer_rounded,
               ),
             ],
@@ -4327,19 +4402,21 @@ class _Themes extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: 10),
-        Paper(
-          radius: 18,
-          padding: EdgeInsets.zero,
-          child: _switch(
-            context,
-            'Иконка в цвет акцента',
-            r.tintIcon,
-            (v) => engine.setRules(r.copyWith(tintIcon: v)),
-            hint:
-                'Иконка на рабочем столе повторяет цвет акцента. Она меняется, когда вы выходите из приложения; на пару секунд может пропасть.',
-            icon: Icons.palette_outlined,
+        // (the icon on a phone's desktop; Windows' is the program's own)
+        if (!onComputer)
+          Paper(
+            radius: 18,
+            padding: EdgeInsets.zero,
+            child: _switch(
+              context,
+              'Иконка в цвет акцента',
+              r.tintIcon,
+              (v) => engine.setRules(r.copyWith(tintIcon: v)),
+              hint:
+                  'Иконка на рабочем столе повторяет цвет акцента. Она меняется, когда вы выходите из приложения; на пару секунд может пропасть.',
+              icon: Icons.palette_outlined,
+            ),
           ),
-        ),
         const SizedBox(height: 24),
       ],
     );
@@ -4603,7 +4680,9 @@ class _CountriesState extends ConsumerState<_Countries> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${_lte ? 'LTE' : 'Wi-Fi'}: $active/${codes.length}',
+                  defaultTargetPlatform == TargetPlatform.windows
+                      ? '$active/${codes.length}'
+                      : '${_lte ? 'LTE' : 'Wi-Fi'}: $active/${codes.length}',
                   style: desc(context, 11),
                 ),
                 const SizedBox(height: 10),
@@ -4706,16 +4785,22 @@ class _CountriesState extends ConsumerState<_Countries> {
       children: [
         _hint(
           context,
-          'Страны с серверами подписки и пинг до них. Отмеченные используются, снятые нет. Отдельно для Wi-Fi и LTE.',
+          defaultTargetPlatform == TargetPlatform.windows
+              ? 'Страны с серверами подписки и пинг до них. Отмеченные используются, снятые нет.'
+              : 'Страны с серверами подписки и пинг до них. Отмеченные используются, снятые нет. Отдельно для Wi-Fi и LTE.',
         ),
         const SizedBox(height: 12),
-        SegmentedChoice(
-          height: 40,
-          labels: const ['Wi-Fi', 'LTE'],
-          icons: const [Icons.wifi_rounded, Icons.signal_cellular_alt_rounded],
-          selected: _lte ? 1 : 0,
-          onChanged: (i) => setState(() => _lte = i == 1),
-        ),
+        if (!(defaultTargetPlatform == TargetPlatform.windows))
+          SegmentedChoice(
+            height: 40,
+            labels: const ['Wi-Fi', 'LTE'],
+            icons: const [
+              Icons.wifi_rounded,
+              Icons.signal_cellular_alt_rounded,
+            ],
+            selected: _lte ? 1 : 0,
+            onChanged: (i) => setState(() => _lte = i == 1),
+          ),
         const SizedBox(height: 14),
         if (cards.isEmpty)
           _hint(context, 'Сначала добавьте подписку.')
@@ -5046,7 +5131,7 @@ class _Backup extends ConsumerWidget {
       title: 'Резервная копия',
       children: [
         Text(
-          'Настройки приложения текстом: можно сохранить в заметках или перенести на другой телефон. Ссылок подписок, паролей и ключей в нём нет.',
+          'Настройки приложения текстом: можно сохранить в заметках или перенести на другое устройство. Ссылок подписок, паролей и ключей в нём нет.',
           style: desc(context, 11.5),
         ),
         const SizedBox(height: 14),

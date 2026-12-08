@@ -6,6 +6,7 @@ import 'package:avet/core/control.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/data/history.dart';
 import 'package:avet/state/broken.dart';
+import 'package:avet/state/collector_pace.dart';
 import 'package:avet/state/engine.dart' show Engine, RuleSettings;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,7 @@ Future<void> collectorMain(List<String> args) async {
   final collector = _Collector(args.isEmpty ? '' : args.first);
   const MethodChannel('avet/collector').setMethodCallHandler((call) async {
     if (call.method == 'flush') collector.save(force: true);
+    if (call.method == 'screen') collector.screen(call.arguments == true);
     return true;
   });
   await collector.run();
@@ -30,6 +32,7 @@ class _Collector {
 
   final String dir;
   Control? _control;
+  final _pace = CollectorPace();
   String _secret = '';
   final flows = FlowTracker();
   late final HistoryStore history = HistoryStore(File('$dir/history.json'))
@@ -84,6 +87,13 @@ class _Collector {
     } catch (_) {}
     _loadSession();
     _watchTraffic();
+    // (started with the screen already off: the service tells only of changes)
+    try {
+      final on = await const MethodChannel(
+        'avet/collector',
+      ).invokeMethod<bool>('screenOn');
+      if (on == false) _pace.screen(false);
+    } catch (_) {}
     Timer.periodic(
       const Duration(seconds: 2),
       (_) => unawaited(_connections()),
@@ -112,7 +122,19 @@ class _Collector {
     }
   }
 
+  /// The screen went off (the rounds are made rarely) or came on (at their usual pace, the first ping at once).
+  void screen(bool on) {
+    _pace.screen(on);
+    if (!on) return;
+    // (the connection kept from before the sleep may be dead: a ping over it would count a loss that was none)
+    _probeClient?.close(force: true);
+    _probeClient = null;
+    _lostInRow = 0;
+    unawaited(_probeOnce());
+  }
+
   void save({bool force = false}) {
+    if (!force && !_pace.due('save', DateTime.now())) return;
     try {
       File('$dir/session.json').writeAsStringSync(
         jsonEncode({
@@ -172,6 +194,7 @@ class _Collector {
   Future<void> _connections() async {
     final c = _control;
     if (c == null || _asking) return;
+    if (!_pace.due('connections', DateTime.now())) return;
     _asking = true;
     try {
       final raw = await c.call('GET', '/connections');
@@ -213,7 +236,9 @@ class _Collector {
     }
     final client = _probeClient!;
     try {
-      if (_probeWarm) {
+      // (with the screen off the pings are far apart and the kept connection is closed between them: opened first,
+      // or the figure would hold the opening too)
+      if (_probeWarm || !_pace.lit) {
         _probeWarm = false;
         try {
           await _headOnce(client, url);
@@ -237,6 +262,7 @@ class _Collector {
 
   Future<void> _probeOnce() async {
     if (_probing || rules.superLight) return;
+    if (!_pace.due('probe', DateTime.now())) return;
     _probing = true;
     try {
       final target = Engine.pingTarget(rules);

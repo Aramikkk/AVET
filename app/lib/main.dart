@@ -1,8 +1,10 @@
-import 'dart:ui' show FramePhase, PlatformDispatcher;
+import 'dart:ui' show FramePhase, PlatformDispatcher, PointerDeviceKind;
 
 // the library of the collector the service runs while the screen is closed: it must be part of the app, or the engine cannot find it
 // ignore: unused_import
 import 'package:avet/collector.dart' show collectorMain;
+import 'package:avet/platform/window_chrome.dart';
+import 'package:avet/ui/pc_mouse.dart';
 import 'package:avet/state/diag.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/figures.dart';
@@ -11,6 +13,7 @@ import 'package:avet/ui/motion.dart' show RouteLog;
 import 'package:avet/ui/shell.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/toast.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -95,6 +98,8 @@ void main() {
 /// What 100% of the font setting is: the text as it was at 85%, which suits the screens better.
 // (100% is what 105% was before: the text a step larger for all)
 const _baseText = .85 * 1.05;
+
+final _rootNavigator = GlobalKey<NavigatorState>();
 
 class AvetApp extends ConsumerWidget {
   const AvetApp({super.key});
@@ -272,6 +277,7 @@ class AvetApp extends ConsumerWidget {
     digitStyleNow =
         DigitStyle.values[look.$4.clamp(0, DigitStyle.values.length - 1)];
     return MaterialApp(
+      navigatorKey: _rootNavigator,
       navigatorObservers: [_rootLog],
       // (no stretch at the end of a list: its first frame took ~28 ms to draw, a hitch at every edge)
       scrollBehavior: const _NoStretch(),
@@ -298,10 +304,14 @@ class AvetApp extends ConsumerWidget {
               .withLightness((hsl.lightness + .06).clamp(0.0, .72))
               .toColor();
         }
+        paintWindow(Palette.paper(dark), dark);
         final mq = MediaQuery.of(context);
         return MediaQuery(
           data: mq.copyWith(textScaler: TextScaler.linear(look.$5 * _baseText)),
-          child: child ?? const SizedBox.shrink(),
+          child: PcBack(
+            navigator: _rootNavigator,
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       home: const _Boot(),
@@ -358,6 +368,14 @@ class _PlainTransition extends PageTransitionsBuilder {
 /// The app's scrolling without the overscroll's stretch (or glow): a list stops at its end.
 class _NoStretch extends MaterialScrollBehavior {
   const _NoStretch();
+
+  // (on a computer a list can also be dragged with the mouse, not only turned with its wheel)
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    ...super.dragDevices,
+    if (defaultTargetPlatform == TargetPlatform.windows)
+      PointerDeviceKind.mouse,
+  };
 
   @override
   Widget buildOverscrollIndicator(

@@ -4,19 +4,21 @@
 
 # AVET
 
-**An Android VPN client that knows which network you are on.**
+**A VPN client for Android and Windows that knows which network you are on.**
+
+📱 **[AVET for Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET for Windows](#avet-for-windows)** · 🪶 **[AVET Mini](#avet-mini)** for weak phones
 
 **Separate Wi-Fi & LTE** — each network has its own servers, with whitelist bypass on mobile<br>
 **Set it and forget it** — when a server stops working, AVET moves to the best one itself<br>
 **Smart auto-selection** — weighs speed, stability and your habits
 
 [![Release](https://img.shields.io/github/v/release/Aramikkk/AVET?label=release&color=2ea44f&style=flat-square)](https://github.com/Aramikkk/AVET/releases/latest)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#installation)
-[![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555?style=flat-square)](#installation)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#installation-android)
+[![Windows 10 & 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=flat-square)](#avet-for-windows)
 [![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/Aramikkk/AVET/total?label=downloads&color=2f6fed&style=flat-square)](https://github.com/Aramikkk/AVET/releases)
 
-**[Download APK](https://github.com/Aramikkk/AVET/releases/latest)** · **[Features](#key-features)** · **[Screenshots](#interface)** · **[Architecture](#architecture)** · **[Build](#building-from-source)** · **[Discussions](https://github.com/Aramikkk/AVET/discussions)** · **[Русский](README.md)**
+**[Download](https://github.com/Aramikkk/AVET/releases/latest)** · **[Features](#key-features)** · **[Screenshots](#interface)** · **[Architecture](#architecture)** · **[Build](#building-from-source)** · **[Discussions](https://github.com/Aramikkk/AVET/discussions)** · **[Русский](README.md)**
 
 <br>
 <img src="docs/home_anim.gif?v=2350" width="300" alt="AVET Home Screen (Atlas style)">
@@ -39,7 +41,7 @@
 
 ---
 
-## Installation
+## Installation (Android)
 
 1. Download `AVET-<version>-arm64.apk` from [Releases](https://github.com/Aramikkk/AVET/releases/latest) (optionally verify it against the `.sha256` file).
 2. Install the APK (**Android 7.0+**, **arm64-v8a**).
@@ -95,6 +97,52 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
   <img src="docs/showcase/settings_themes.jpg?v=2349" width="90%" alt="Themes"><br><br>
   <img src="docs/showcase/styles.jpg?v=2349" width="90%" alt="Glass, Mosaic & Studio">
 </p>
+
+---
+
+## AVET for Windows
+
+The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit**. The VPN covers the whole machine: browsers, programs and games.
+
+- **Game mode** — Steam, Epic, Battle.net, Riot, Lesta and other games and launchers go direct, with no extra ping. Add your own game from the list. Discord and Roblox stay on the VPN; “Global” sends everything through it.
+- **See where traffic goes** — programs with their own icons, sites, topology and a traffic map.
+- **Per-program routes** — through the VPN or direct.
+- **In the tray** — closing the window leaves the VPN running; exit from the icon's menu.
+- **Start with Windows** — optional (a box in the installer or a switch in the settings).
+- **Mouse** — the wheel over the card changes country, the right button pins a server, the back button and Esc go back.
+- **In-app updates** with checksum verification.
+
+<p align="center">
+  <img src="docs/showcase/pc_home.jpg?v=2368" width="70%" alt="AVET for Windows: home">
+</p>
+<p align="center">
+  <img src="docs/showcase/pc_stats.jpg?v=2368" width="46%" alt="Statistics">
+  <img src="docs/showcase/pc_connections.jpg?v=2368" width="46%" alt="Connections by program">
+</p>
+<p align="center">
+  <img src="docs/showcase/pc_topology.jpg?v=2368" width="46%" alt="Topology">
+  <img src="docs/showcase/pc_traffic.jpg?v=2368" width="46%" alt="Traffic map">
+</p>
+
+**Install:** download `AVET-Setup-<version>.exe` from [Releases](https://github.com/Aramikkk/AVET/releases/latest). The installer is not code-signed yet, so Windows may show “Windows protected your PC”: choose **More info → Run anyway** (the checksum is in the `.sha256` file). Administrator rights are required to create the system-wide tunnel. The interface is in Russian.
+
+---
+
+## AVET Mini
+
+A light VPN for weak and old phones: one big button and a list of countries. Same core and auto-selection as AVET, without the map, statistics and background tests.
+
+- Auto or a country in one tap, with Ping and Update buttons.
+- Servers: the whole world, Europe only, or everything but the CIS.
+- Routing: blocked sites only, everything but Russian, by lists, or everything through the VPN.
+- On mobile data, whitelist servers first and ordinary ones below.
+
+<p align="center">
+  <img src="docs/showcase/mini_home.jpg?v=2368" width="280" alt="AVET Mini on Wi-Fi">
+  <img src="docs/showcase/mini_home_lte.jpg?v=2368" width="280" alt="AVET Mini on LTE: whitelist servers and ordinary ones">
+</p>
+
+**Install:** `AVET-Mini-<version>-arm64.apk` for most phones or `-v7a.apk` for old 32-bit ones (Android 7.0+). The 32-bit build has not been tried on a real device yet.
 
 ---
 

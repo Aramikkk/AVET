@@ -22,7 +22,13 @@ class Control {
   final String secret;
   final int port;
 
-  Future<Object?> call(String method, String path, [Object? body]) async {
+  /// [answer]: how long the core's answer is waited for (a test of a whole group may take long).
+  Future<Object?> call(
+    String method,
+    String path, [
+    Object? body,
+    Duration answer = const Duration(seconds: 15),
+  ]) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     try {
       final req = await client.openUrl(
@@ -34,7 +40,7 @@ class Control {
         req.headers.contentType = ContentType.json;
         req.write(jsonEncode(body));
       }
-      final res = await req.close().timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(answer);
       final text = await res.transform(utf8.decoder).join();
       if (res.statusCode >= 300) throw HttpException('${res.statusCode} $text');
       return text.isEmpty ? null : jsonDecode(text);
@@ -99,13 +105,18 @@ class Control {
   }
 
   /// Measures every server of Auto now.
+  /// [wait]: how long the whole test may take; what has not answered by then is left as it was.
   Future<void> testAll({
     String auto = 'auto',
     String url = 'https://www.gstatic.com/generate_204',
+    Duration wait = const Duration(seconds: 5),
   }) async {
     await call(
       'GET',
-      '/group/$auto/delay?url=${Uri.encodeQueryComponent(url)}&timeout=5000',
+      '/group/$auto/delay?url=${Uri.encodeQueryComponent(url)}'
+          '&timeout=${wait.inMilliseconds}',
+      null,
+      wait + const Duration(seconds: 10),
     );
   }
 

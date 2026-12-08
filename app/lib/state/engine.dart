@@ -19,6 +19,7 @@ import 'package:avet/data/flows.dart';
 import 'package:avet/state/diag.dart';
 import 'package:avet/data/history.dart';
 import 'package:avet/data/server_name.dart';
+import 'package:avet/routing/games.dart';
 import 'package:avet/routing/routing.dart';
 import 'package:avet/subscription/fetch.dart';
 import 'package:avet/subscription/links.dart';
@@ -65,6 +66,9 @@ class RuleSettings {
     this.blockedOnly = true,
     this.global = false,
     this.sharing = false,
+    this.games = false,
+    this.pcAutostart = false,
+    this.gameFiles = const [],
     this.superLight = false,
     this.tintIcon = true,
     this.theme = 0,
@@ -179,6 +183,15 @@ class RuleSettings {
 
   /// the phone's VPN given to other devices on the network (a proxy port open on the LAN)
   final bool sharing;
+
+  /// the computer's game mode: game programs and games go direct (not with [global])
+  final bool games;
+
+  /// the computer: AVET starts with Windows (a task of the scheduler)
+  final bool pcAutostart;
+
+  /// the games the player added to it, by their files
+  final List<String> gameFiles;
 
   /// the plain screen: only the essentials
   final bool superLight;
@@ -557,6 +570,9 @@ class RuleSettings {
     bool? blockedOnly,
     bool? global,
     bool? sharing,
+    bool? games,
+    bool? pcAutostart,
+    List<String>? gameFiles,
     bool? superLight,
     bool? tintIcon,
     int? theme,
@@ -654,6 +670,9 @@ class RuleSettings {
     blockedOnly: blockedOnly ?? this.blockedOnly,
     global: global ?? this.global,
     sharing: sharing ?? this.sharing,
+    games: games ?? this.games,
+    pcAutostart: pcAutostart ?? this.pcAutostart,
+    gameFiles: gameFiles ?? this.gameFiles,
     superLight: superLight ?? this.superLight,
     tintIcon: tintIcon ?? this.tintIcon,
     theme: theme ?? this.theme,
@@ -782,6 +801,9 @@ class RuleSettings {
     'blockedOnly': blockedOnly,
     'global': global,
     'sharing': sharing,
+    'games': games,
+    'pcAutostart': pcAutostart,
+    'gameFiles': gameFiles,
     'superLight': superLight,
     'tintIcon': tintIcon,
     'theme': theme,
@@ -897,6 +919,9 @@ class RuleSettings {
     blockedOnly: r['blockedOnly'] == true,
     global: r['global'] == true,
     sharing: r['sharing'] == true,
+    games: r['games'] == true,
+    pcAutostart: r['pcAutostart'] == true,
+    gameFiles: [for (final f in r['gameFiles'] as List? ?? const []) '$f'],
     superLight: r['superLight'] == true,
     tintIcon: r['tintIcon'] != false,
     theme: r['theme'] as int? ?? 0,
@@ -1628,6 +1653,10 @@ final engineProvider = NotifierProvider<Engine, EngineState>(Engine.new);
 
 /// The app's one engine: the subscription, the rules, the connection and what the core reports while it runs.
 class Engine extends Notifier<EngineState> {
+  /// Set by an app built on this logic that has less in it (AVET Mini): whatever is read from disk or chosen goes through
+  /// it, so what that app does not have stays off. Null in AVET.
+  static RuleSettings Function(RuleSettings)? hold;
+
   /// when the state last changed (Atlas's watch tells by it whether the page should have been built again)
   static DateTime changedAt = DateTime.now();
 
@@ -1801,6 +1830,14 @@ class Engine extends Notifier<EngineState> {
         );
       } catch (_) {}
     }
+    final held = hold;
+    if (held != null) {
+      rules = held(rules);
+      // (written at once: the service reads this file, and without it would start what the app does not have)
+      try {
+        _rulesFile.writeAsStringSync(jsonEncode(rules.toJson()));
+      } catch (_) {}
+    }
     // the screen is in front: the service's collector (if it was running while the app was closed) saves and stops
     try {
       await _vpn.invokeMethod<void>('uiForeground', {'on': true});
@@ -1811,6 +1848,9 @@ class Engine extends Notifier<EngineState> {
     final running = st?['running'] == true;
     state = state.copyWith(ready: true, rules: rules, subs: subs);
     unawaited(syncIcon());
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      unawaited(_autostartAsIs());
+    }
     unawaited(_loadHomeCountry().then((_) => _locate()));
     _apply(subs);
     state = state.copyWith(phase: running ? Phase.on : Phase.off);
@@ -1819,21 +1859,7 @@ class Engine extends Notifier<EngineState> {
       // the service is already up (started at the phone's boot, or again by the system): taken over with the key of
       // its core, so the screen reads the core as after a start made here
       final secret = _runningSecret();
-      if (secret != null) {
-        _control = Control(secret);
-        _sessionSecret = secret;
-        _answered = false;
-        flows.reset();
-        diag('takeover: the service was running');
-        // the session goes on where the closed app left it: the time since the start, the ping history, the flows
-        final saved = _readSession(secret);
-        state = state.copyWith(
-          since: saved?.since ?? DateTime.now(),
-          pings: saved?.pings ?? const [],
-        );
-        _resolveApps();
-        _startLive();
-      }
+      if (secret != null) _takeUp(secret);
     }
     _homeTimer = Timer.periodic(
       const Duration(seconds: 8),
@@ -1849,6 +1875,45 @@ class Engine extends Notifier<EngineState> {
     } else {
       unawaited(checkConnect());
     }
+  }
+
+  /// The running service taken over with the key of its core.
+  void _takeUp(String secret) {
+    _control = Control(secret);
+    _sessionSecret = secret;
+    _answered = false;
+    flows.reset();
+    diag('takeover: the service was running');
+    // the session goes on where the closed app left it: the time since the start, the ping history, the flows
+    final saved = _readSession(secret);
+    state = state.copyWith(
+      since: saved?.since ?? DateTime.now(),
+      pings: saved?.pings ?? const [],
+    );
+    _resolveApps();
+    _startLive();
+  }
+
+  DateTime _stoppedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The VPN switched on from outside (the tile in the shade) while the app lived on thinking it off: the screen said
+  /// "off", and its button started the running VPN anew. Not just after the app's own stop: the service takes a moment
+  /// to end.
+  Future<void> _checkRunning() async {
+    bool mayBe() =>
+        state.ready &&
+        state.phase == Phase.off &&
+        DateTime.now().difference(_stoppedAt) > const Duration(seconds: 3);
+    if (!mayBe()) return;
+    try {
+      final st = await _vpn.invokeMapMethod<String, Object?>('status');
+      if (st?['running'] != true || !mayBe()) return;
+      final secret = _runningSecret();
+      if (secret == null) return;
+      state = state.copyWith(phase: Phase.on);
+      _takeUp(secret);
+      _speedSoon();
+    } catch (_) {}
   }
 
   /// Asks the system for the names and icons of the apps in the flows (those taken from the disk too: a restarted app has
@@ -1900,6 +1965,8 @@ class Engine extends Notifier<EngineState> {
 
   /// Every few seconds: at a home network the VPN rests, away from it it comes back.
   Future<void> _homeTick() async {
+    // (the shade pulled over the app does not take it out of sight: looked at here too)
+    if (_foreground) await _checkRunning();
     // the session is kept on disk now and then (a closed app takes it up again)
     if (state.on &&
         DateTime.now().difference(_sessionSaved) >
@@ -2239,6 +2306,7 @@ class Engine extends Notifier<EngineState> {
 
   /// The tile asked to connect: done once, when the app is in front.
   Future<void> checkConnect() async {
+    await _checkRunning();
     if (state.phase != Phase.off || state.servers.isEmpty) return;
     try {
       if (await _vpn.invokeMethod<bool>('takeConnect') == true) {
@@ -2850,6 +2918,31 @@ class Engine extends Notifier<EngineState> {
     ]);
   }
 
+  /// AVET Mini's "all but the CIS" means every country of it, not Russia and Belarus only as AVET's switch does.
+  static bool wholeCis = false;
+
+  static const cisCountries = {
+    'RU',
+    'BY',
+    'AM',
+    'AZ',
+    'KZ',
+    'KG',
+    'MD',
+    'TJ',
+    'UZ',
+  };
+
+  /// Whether the choice of a region leaves the servers of the country [code] (see [wholeCis]; routes of another
+  /// country need Russia, and the choice is not applied then).
+  static bool regionLeaves(String code, RuleSettings rules) {
+    if (rules.europeOnly) return _europe.contains(code);
+    if (wholeCis && rules.cisOnly && !rules.needsRussia) {
+      return !cisCountries.contains(code);
+    }
+    return true;
+  }
+
   /// The servers the region switches leave: Europe only, or the world without Russia and Belarus; the whitelist servers
   /// (for mobile data) always stay, and a switch that would leave nothing is not applied.
   static List<Map<String, Object?>> _regionFiltered(
@@ -2874,8 +2967,7 @@ class Engine extends Notifier<EngineState> {
         return false;
       }
       if (whitelist) return true;
-      if (!rules.europeOnly) return true;
-      return code != null && _europe.contains(code);
+      return code == null ? !rules.europeOnly : regionLeaves(code, rules);
     }
 
     final left = [
@@ -2886,8 +2978,13 @@ class Engine extends Notifier<EngineState> {
   }
 
   void setRules(RuleSettings rules) {
+    rules = hold?.call(rules) ?? rules;
     final limitChanged = rules.subLimit != state.rules.subLimit;
     final toSuperLight = rules.superLight && !state.rules.superLight;
+    if (defaultTargetPlatform == TargetPlatform.windows &&
+        rules.pcAutostart != state.rules.pcAutostart) {
+      unawaited(_autostart(rules.pcAutostart));
+    }
     state = state.copyWith(rules: rules);
     if (toSuperLight) {
       _forgetSpeed();
@@ -2898,6 +2995,30 @@ class Engine extends Notifier<EngineState> {
     if (limitChanged) _apply(state.subs);
     _rulesFile.writeAsStringSync(jsonEncode(rules.toJson()));
     unawaited(syncIcon());
+  }
+
+  /// The switch shows what Windows has: the installer can turn the start with Windows on, and an uninstall off.
+  Future<void> _autostartAsIs() async {
+    bool? on;
+    try {
+      on = await _vpn.invokeMethod<bool>('autostartState');
+    } catch (_) {}
+    if (on == null || on == state.rules.pcAutostart) return;
+    state = state.copyWith(rules: state.rules.copyWith(pcAutostart: on));
+    _rulesFile.writeAsStringSync(jsonEncode(state.rules.toJson()));
+  }
+
+  /// Windows told to start AVET at the logon, or no longer; the switch goes back when it would not.
+  Future<void> _autostart(bool on) async {
+    var done = false;
+    try {
+      done = await _vpn.invokeMethod<bool>('autostart', {'on': on}) == true;
+    } catch (_) {}
+    if (!done && state.rules.pcAutostart == on) {
+      state = state.copyWith(rules: state.rules.copyWith(pcAutostart: !on));
+      _rulesFile.writeAsStringSync(jsonEncode(state.rules.toJson()));
+      toast('Windows не дала изменить автозапуск');
+    }
   }
 
   /// Superlight measures no speed by itself: the figures measured before it, or through another server, are not shown
@@ -2919,6 +3040,8 @@ class Engine extends Notifier<EngineState> {
   /// Shows the launcher icon in the colour of the accent when the setting asks for it (the manifest has an alias of the
   /// activity for each accent; the system takes a few seconds to redraw the icon), else the usual one.
   Future<void> syncIcon() async {
+    // (an app built on this logic has one icon, and no launcher entries to switch between)
+    if (hold != null) return;
     final r = state.rules;
     final want = !r.tintIcon
         ? -1
@@ -3062,6 +3185,7 @@ class Engine extends Notifier<EngineState> {
   }
 
   Future<void> stop() async {
+    _stoppedAt = DateTime.now();
     await _vpn.invokeMethod('stop');
     _stopLive();
     history?.save(force: true);
@@ -3309,6 +3433,10 @@ class Engine extends Notifier<EngineState> {
         ipCheck: false,
         dnsAuto: false,
       );
+    }
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      // a computer is on one network: the servers made for the mobile one (whitelist) are not for it
+      rules = rules.copyWith(byNetwork: true, siteGroupsLte: false);
     }
     // outside Russia: only the servers in Russia, for what asks for a Russian address; the groups of the services are
     // for the foreign ones, which go direct there
@@ -3583,6 +3711,16 @@ class Engine extends Notifier<EngineState> {
         Abroad.dns(built, outbound: awayOut);
       }
     }
+    if (defaultTargetPlatform == TargetPlatform.windows &&
+        rules.games &&
+        !rules.global) {
+      // (what is blocked in Russia is not blocked abroad; with the own home server the provider carries nothing)
+      Games.route(
+        built,
+        own: rules.gameFiles,
+        keepBlocked: !away && !shut && homes.isEmpty,
+      );
+    }
     // how long a server may take to answer: the groups' tests and the connections to the servers (by network: the
     // servers made for the mobile network have the LTE time, the others the Wi-Fi's; the groups by their name)
     {
@@ -3668,7 +3806,8 @@ class Engine extends Notifier<EngineState> {
         if ((i as Map)['type'] == 'tun') i['mtu'] = rules.mtu;
       }
     }
-    if (rules.sharing) {
+    // (a computer has no sharing: its place is taken by the game mode)
+    if (rules.sharing && defaultTargetPlatform != TargetPlatform.windows) {
       // the phone's VPN for other devices: a proxy port open on the network (they set this address as the Wi-Fi's proxy)
       (built['inbounds']! as List).add({
         'type': 'mixed',
@@ -3683,6 +3822,13 @@ class Engine extends Notifier<EngineState> {
     }
     final config = jsonEncode(built);
     _runningTags = {for (final s in state.servers) '${s['tag']}'};
+    // the servers' names as the screen says them: out of the screen's sight the service writes the notification itself
+    File('$_dir/labels.json').writeAsStringSync(
+      jsonEncode({
+        for (final s in state.servers)
+          '${s['tag']}': ServerName.of('${s['tag']}').label,
+      }),
+    );
     _dumpForAudit(built);
     // below this the core is restarted by its own memory guard again and again (the tunnel never comes up)
     final memoryMb = rules.memoryMb > 0 && rules.memoryMb < 200
@@ -4728,6 +4874,42 @@ class Engine extends Notifier<EngineState> {
       await _control?.testAll(auto: ConfigBuilder.autoFor(state.network));
     } catch (_) {}
     await _refresh();
+  }
+
+  /// AVET Mini's Ping button: the servers of the network's Auto asked for their delay ([spares]: those of the other
+  /// network's too, a list that shows them), each server waited for as long as the settings say. The figures are read
+  /// as they come; the button is let go after one such wait, a long test goes on behind it.
+  Future<void> pingNow({bool spares = false}) async {
+    final control = _control;
+    if (control == null) return;
+    final mobile = state.network == 'mobile';
+    final one = Duration(
+      seconds: (mobile ? state.rules.pingTimeoutLte : state.rules.pingTimeout)
+          .clamp(1, 120),
+    );
+    // (ten servers at a time: the silent ones of a round hold up the next)
+    final whole = Duration(seconds: (one.inSeconds * 3).clamp(30, 180));
+    final looking = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_refresh()),
+    );
+    final done =
+        Future.wait([
+          for (final network in [
+            state.network,
+            if (spares) mobile ? 'wifi' : 'mobile',
+          ])
+            control
+                .testAll(auto: ConfigBuilder.autoFor(network), wait: whole)
+                .catchError((_) {}),
+        ]).whenComplete(() {
+          looking.cancel();
+          return _refresh();
+        });
+    await done.timeout(
+      one + const Duration(seconds: 5),
+      onTimeout: () => const [],
+    );
   }
 
   /// Set while the best server is being looked for (the bolt charges).

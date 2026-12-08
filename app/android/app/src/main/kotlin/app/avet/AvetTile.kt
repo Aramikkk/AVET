@@ -25,7 +25,7 @@ class AvetTile : TileService() {
     private fun refresh(running: Boolean = AvetService.running) {
         val tile = qsTile ?: return
         tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "AVET"
+        tile.label = applicationInfo.loadLabel(packageManager)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_notification)
         tile.updateTile()
     }

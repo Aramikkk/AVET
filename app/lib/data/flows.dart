@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:math' show max;
+
+import 'package:avet/data/app_names.dart';
 
 /// One connection as the core lists it.
 class Conn {
@@ -48,7 +51,13 @@ class Conn {
       final meta = (c['metadata'] as Map?) ?? const {};
       // the app's own requests (its probes, its speed tests, the geo service) are not the user's traffic: not shown
       final process = '${meta['processPath'] ?? ''}';
-      if (process.startsWith('app.avet') || _app(process) == ownUid) continue;
+      final app = _app(process);
+      if (process.startsWith('app.avet') ||
+          app == ownUid ||
+          _ownPrograms.contains(app.toLowerCase())) {
+        continue;
+      }
+      if (process.contains(r'\')) AppNames.seen(app, process);
       final chains = ((c['chains'] as List?) ?? const [])
           .whereType<String>()
           .toList();
@@ -60,7 +69,7 @@ class Conn {
       out.add(
         Conn(
           id: '${c['id']}',
-          app: _app('${meta['processPath'] ?? ''}'),
+          app: app,
           host: host,
           server: node,
           direct: node == 'direct',
@@ -72,13 +81,17 @@ class Conn {
     return out;
   }
 
+  /// the app itself and its core on a computer
+  static const _ownPrograms = {'avet.exe', 'avet-core.exe'};
+
   /// The app out of what the core gives: a package name, a path, or "Name (10276)" for a shared uid, which is kept as
   /// the uid alone (the system gives the name for it).
   static String _app(String raw) {
     if (raw.isEmpty) return '';
     final uid = RegExp(r'\((\d+)\)\s*$').firstMatch(raw)?.group(1);
     if (uid != null) return uid;
-    final slash = raw.lastIndexOf('/');
+    // (a computer's path has its own slashes)
+    final slash = max(raw.lastIndexOf('/'), raw.lastIndexOf(r'\'));
     return slash >= 0 ? raw.substring(slash + 1) : raw;
   }
 }

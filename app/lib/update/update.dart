@@ -63,6 +63,9 @@ abstract class Updates {
 
   static const _channel = MethodChannel('avet/vpn');
 
+  /// The release's file that says what the newest build is (AVET Mini has its own).
+  static String manifest = 'latest.json';
+
   /// For tests only: the release's files are taken from this address (a server on the same device) instead of GitHub.
   /// Empty in the release build (set with --dart-define=AVET_UPDATE_BASE=http://127.0.0.1:8099).
   static const _testBase = String.fromEnvironment('AVET_UPDATE_BASE');
@@ -98,7 +101,10 @@ abstract class Updates {
   /// The look the app takes by itself once a day: the newest build when it is newer than the installed one, otherwise
   /// null (no look was due yet, nothing new, or no connection: then it looks again at the next opening). The time of the
   /// last look is kept in [dir] (the app's files).
-  static Future<UpdateInfo?> dailyCheck(String dir) async {
+  static Future<UpdateInfo?> dailyCheck(
+    String dir, {
+    Duration every = const Duration(hours: 24),
+  }) async {
     final file = File('$dir/update_check.json');
     var last = 0;
     try {
@@ -106,7 +112,7 @@ abstract class Updates {
           .toInt();
     } catch (_) {}
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - last < const Duration(hours: 24).inMilliseconds) return null;
+    if (now - last < every.inMilliseconds) return null;
     try {
       final installed = await Updates.installed();
       final info = await latest();
@@ -123,7 +129,7 @@ abstract class Updates {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final req = await client.getUrl(Uri.parse(fileUrl('latest.json')));
+      final req = await client.getUrl(Uri.parse(fileUrl(manifest)));
       final res = await req.close().timeout(const Duration(seconds: 20));
       if (res.statusCode == 404) {
         await res.drain<void>();

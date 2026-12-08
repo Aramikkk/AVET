@@ -27,10 +27,14 @@ export GOFLAGS="${GOFLAGS:--mod=mod}"
 export CGO_LDFLAGS="-O2 -g -s -w -Wl,-z,max-page-size=16384"
 TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0
 cd "$(dirname "$0")"
+# bin/avcore.aar is for arm64; "ABI=arm bash build-android.sh" makes bin/avcore-arm.aar for 32-bit phones (AVET Mini).
+ABI="${ABI:-arm64}"
+OUT=bin/avcore.aar
+if [[ "$ABI" != arm64 ]]; then OUT="bin/avcore-$ABI.aar"; fi
 bash ./patch-singbox.sh
 mkdir -p bin
 gomobile bind -v -androidapi=24 -javapkg=app.avet -libname=avcore \
   -tags="$TAGS" -trimpath -ldflags="-w -s -checklinkname=0 -buildid=" \
-  -target=android/arm64 \
-  -o bin/avcore.aar github.com/sagernet/sing-box/experimental/libbox ./avcore
-ls -la bin/avcore.aar
+  -target="android/$ABI" \
+  -o "$OUT" github.com/sagernet/sing-box/experimental/libbox ./avcore
+ls -la "$OUT"

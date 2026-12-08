@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/home_mosaic.dart';
@@ -25,6 +26,7 @@ import 'package:avet/ui/widgets.dart';
 import 'package:avet/update/update.dart';
 import 'package:avet/ui/update_block.dart';
 import 'package:avet/ui/abroad.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -130,8 +132,10 @@ class _ShellState extends ConsumerState<Shell>
     if (!mounted) return;
     final engine = ref.read(engineProvider.notifier);
     diag('lifecycle: ${state.name}');
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    // (a computer's window out of sight is not the app gone: nothing else would count the traffic in its place)
+    if (!onComputer &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
       engine.setForeground(false);
     }
     if (state == AppLifecycleState.resumed) {
@@ -323,7 +327,8 @@ class _ShellState extends ConsumerState<Shell>
           nav.pop();
         } else if (_tab != 2) {
           setState(() => _tab = 2);
-        } else {
+        } else if (defaultTargetPlatform != TargetPlatform.windows) {
+          // (a computer's window is closed by its cross: "back" never takes the VPN down with it)
           SystemNavigator.pop();
         }
       },
@@ -391,7 +396,11 @@ class _ShellState extends ConsumerState<Shell>
                                           index: superLight ? 2 : shown,
                                           onGoto: (i) =>
                                               setState(() => _tab = i),
-                                          swipes: !superLight,
+                                          // (a computer changes tabs by the bar: a drag of the mouse is not a swipe)
+                                          swipes:
+                                              !superLight &&
+                                              defaultTargetPlatform !=
+                                                  TargetPlatform.windows,
                                           children: _pages,
                                         );
                                       },
@@ -410,49 +419,52 @@ class _ShellState extends ConsumerState<Shell>
                           curve: const Cubic(0.32, 0.72, 0, 1),
                           alignment: Alignment.topCenter,
                           heightFactor: _pageOpen ? 0 : 1,
-                          child: RepaintBoundary(
-                            // (Atlas's Superlight needs no panel: the switch is on its card, the mode in its foot)
-                            child:
-                                light &&
-                                    ref.watch(
-                                          engineProvider.select(
-                                            (e) => e.rules.style,
-                                          ),
-                                        ) ==
-                                        3
-                                ? SizedBox(
-                                    height:
-                                        MediaQuery.viewPaddingOf(
-                                          context,
-                                        ).bottom +
-                                        6,
-                                  )
-                                : ref.watch(
+                          // (on a computer the panel is no wider than the blocks above it)
+                          child: _pcNarrow(
+                            RepaintBoundary(
+                              // (Atlas's Superlight needs no panel: the switch is on its card, the mode in its foot)
+                              child:
+                                  light &&
+                                      ref.watch(
                                             engineProvider.select(
                                               (e) => e.rules.style,
                                             ),
                                           ) ==
-                                          3 &&
-                                      !light
-                                ? _AtlasDock(
-                                    tab: tab,
-                                    onTab: (i) {
-                                      _nav.currentState?.popUntil(
-                                        (r) => r.isFirst,
-                                      );
-                                      setState(() => _tab = i);
-                                    },
-                                  )
-                                : _Dock(
-                                    tab: tab,
-                                    tabs: !light,
-                                    onTab: (i) {
-                                      _nav.currentState?.popUntil(
-                                        (r) => r.isFirst,
-                                      );
-                                      setState(() => _tab = i);
-                                    },
-                                  ),
+                                          3
+                                  ? SizedBox(
+                                      height:
+                                          MediaQuery.viewPaddingOf(
+                                            context,
+                                          ).bottom +
+                                          6,
+                                    )
+                                  : ref.watch(
+                                              engineProvider.select(
+                                                (e) => e.rules.style,
+                                              ),
+                                            ) ==
+                                            3 &&
+                                        !light
+                                  ? _AtlasDock(
+                                      tab: tab,
+                                      onTab: (i) {
+                                        _nav.currentState?.popUntil(
+                                          (r) => r.isFirst,
+                                        );
+                                        setState(() => _tab = i);
+                                      },
+                                    )
+                                  : _Dock(
+                                      tab: tab,
+                                      tabs: !light,
+                                      onTab: (i) {
+                                        _nav.currentState?.popUntil(
+                                          (r) => r.isFirst,
+                                        );
+                                        setState(() => _tab = i);
+                                      },
+                                    ),
+                            ),
                           ),
                         ),
                       ),
@@ -505,6 +517,17 @@ class _ShellState extends ConsumerState<Shell>
   }
 }
 
+Widget _pcNarrow(Widget panel) =>
+    defaultTargetPlatform == TargetPlatform.windows
+    ? Align(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 970),
+          child: panel,
+        ),
+      )
+    : panel;
+
 /// Atlas's bar: a floating pill in the theme's colour, the tabs at its sides and the home tab in its middle (a pill with its
 /// name alone); the tab shown is white. The switch of the VPN is in the server's card.
 class _AtlasDock extends ConsumerWidget {
@@ -530,10 +553,11 @@ class _AtlasDock extends ConsumerWidget {
         : Palette.red.computeLuminance() > .42
         ? const Color(0xFF14161C)
         : Palette.red;
-    // the tab shown is a white pill with its name; the others are icons
+    // the tab shown is a white pill with its name; the others are icons (a computer's bar has room to name them all)
+    final named = defaultTargetPlatform == TargetPlatform.windows;
     Widget item(int i, String paths, String name) {
       final shown = tab == i;
-      return GestureDetector(
+      final press = GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onTab(i),
         child: AnimatedContainer(
@@ -541,24 +565,31 @@ class _AtlasDock extends ConsumerWidget {
               ? Duration.zero
               : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          height: 46,
+          height: named ? 52 : 46,
           constraints: const BoxConstraints(minWidth: 46),
-          padding: EdgeInsets.symmetric(horizontal: shown ? 22 : 0),
+          padding: EdgeInsets.symmetric(
+            horizontal: named
+                ? 16
+                : shown
+                ? 22
+                : 0,
+          ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: shown ? plate : Colors.transparent,
-            borderRadius: BorderRadius.circular(23),
+            borderRadius: BorderRadius.circular(named ? 26 : 23),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               // (the tab shown is told by its name alone; the others by their icons)
-              if (!shown)
+              // (on a computer the names say it all: no icons beside them)
+              if (!shown && !named)
                 IconTheme(
                   data: IconThemeData(size: 23, color: icon),
                   child: NavIcon(paths),
                 ),
-              if (shown) ...[
+              if (shown || named) ...[
                 // (the line's room shared evenly above and under the letters: the name stood low in its pill)
                 Text(
                   name,
@@ -569,9 +600,9 @@ class _AtlasDock extends ConsumerWidget {
                   ),
                   style: mono(
                     context,
-                    13.5,
+                    named ? 15.5 : 13.5,
                     weight: FontWeight.w800,
-                    colour: shownName,
+                    colour: shown ? shownName : icon,
                     spacing: 0,
                   ).copyWith(height: 1.2),
                 ),
@@ -580,15 +611,18 @@ class _AtlasDock extends ConsumerWidget {
           ),
         ),
       );
+      return named
+          ? MouseRegion(cursor: SystemMouseCursors.click, child: press)
+          : press;
     }
 
     return Container(
       margin: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
-      height: 62,
+      height: named ? 70 : 62,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: bar,
-        borderRadius: BorderRadius.circular(31),
+        borderRadius: BorderRadius.circular(named ? 35 : 31),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: dark ? .4 : .12),
@@ -606,8 +640,15 @@ class _AtlasDock extends ConsumerWidget {
             (2, NavIcons.home, 'Главная'),
             (3, NavIcons.topology, 'Топология'),
             (4, NavIcons.traffic, 'Трафик'),
-          ])
-            tab == i
+          ]) ...[
+            // (thin lines between the tabs, as between the services and the modes)
+            if (i > 0)
+              Container(
+                width: 1,
+                height: 24,
+                color: Palette.ink(dark).withValues(alpha: .16),
+              ),
+            tab == i || named
                 ? Flexible(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -615,6 +656,7 @@ class _AtlasDock extends ConsumerWidget {
                     ),
                   )
                 : item(i, paths, name),
+          ],
         ],
       ),
     );
@@ -697,7 +739,7 @@ class _Dock extends ConsumerWidget {
                           child: Opacity(
                             opacity: s.on ? 1 : 0,
                             child: Text(
-                              s.network == 'mobile' ? 'LTE' : 'WI-FI',
+                              networkName(s.network).toUpperCase(),
                               style: mono(
                                 context,
                                 11,
@@ -1059,9 +1101,7 @@ class _MosaicTop extends ConsumerWidget {
               ? _StudioPower(
                   phase: s.phase,
                   lit: lit,
-                  label: s.on
-                      ? (s.network == 'mobile' ? 'LTE' : 'Wi-Fi')
-                      : null,
+                  label: s.on ? networkName(s.network) : null,
                 )
               : PowerBeat(
                   phase: s.phase,
@@ -1099,7 +1139,7 @@ class _MosaicTop extends ConsumerWidget {
                               ),
                               if (s.on)
                                 Text(
-                                  s.network == 'mobile' ? 'LTE' : 'Wi-Fi',
+                                  networkName(s.network),
                                   style: TextStyle(
                                     fontFamily: 'Manrope',
                                     fontWeight: FontWeight.w700,

@@ -851,7 +851,9 @@ class _SubDetailsState extends ConsumerState<_SubDetails> {
             ],
           ),
         ]),
-        if (countries.isNotEmpty)
+        // (the provider's split into ordinary and whitelist servers is of the mobile network: not on a computer)
+        if (countries.isNotEmpty &&
+            !(defaultTargetPlatform == TargetPlatform.windows))
           plate([
             title('Серверы подписки'),
             Text(
@@ -1052,11 +1054,15 @@ class _SubDetailsState extends ConsumerState<_SubDetails> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Страны по сетям',
+                        defaultTargetPlatform == TargetPlatform.windows
+                            ? 'Страны'
+                            : 'Страны по сетям',
                         style: mono(context, 14, weight: FontWeight.w700),
                       ),
                       Text(
-                        'Какие страны использовать в Wi-Fi и в LTE',
+                        defaultTargetPlatform == TargetPlatform.windows
+                            ? 'Какие страны использовать'
+                            : 'Какие страны использовать в Wi-Fi и в LTE',
                         style: desc(context, 10.5),
                       ),
                     ],
@@ -1229,12 +1235,13 @@ class _Priority extends ConsumerWidget {
             r.priorityWifi,
             (v) => engine.setRules(r.copyWith(priorityWifi: v)),
           ),
-          choice(
-            'Мобильная сеть',
-            _lte,
-            r.priorityLte,
-            (v) => engine.setRules(r.copyWith(priorityLte: v)),
-          ),
+          if (!(defaultTargetPlatform == TargetPlatform.windows))
+            choice(
+              'Мобильная сеть',
+              _lte,
+              r.priorityLte,
+              (v) => engine.setRules(r.copyWith(priorityLte: v)),
+            ),
         ],
       ),
     );

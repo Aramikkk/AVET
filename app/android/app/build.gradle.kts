@@ -69,4 +69,5 @@ flutter {
 dependencies {
     // the core: sing-box's libbox and AVET's avcore layer (core/build-android.sh)
     implementation(files("libs/avcore.aar"))
+    testImplementation("junit:junit:4.13.2")
 }

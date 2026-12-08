@@ -169,6 +169,11 @@ class _BranchSwiperState extends State<BranchSwiper>
       _return.isAnimating ||
       _pointers > 0;
 
+  void _lifted() {
+    _pointers = (_pointers - 1).clamp(0, 20);
+    _touchedAt = DateTime.now();
+  }
+
   /// A change of tab that stands still is finished, a tab left a hair off its place is put in it: a motion's clock can be
   /// held (a page over the tabs, the app out of sight) and a change of tab left half way stayed a still picture of the
   /// home screen, its figures and its look of before (a dark map under light blocks), until the app was opened anew.
@@ -201,6 +206,9 @@ class _BranchSwiperState extends State<BranchSwiper>
       _settled();
     } else if (_previous == null &&
         _pointers == 0 &&
+        // (a swipe just let go is on its way: its change of tab comes with the next frame, and this clock can tick
+        // before it, which was logged as a tab left off its place)
+        now.difference(_touchedAt) >= const Duration(seconds: 1) &&
         !_return.isAnimating &&
         _drag != 0) {
       diag(
@@ -436,8 +444,8 @@ class _BranchSwiperState extends State<BranchSwiper>
         _touchedAt = DateTime.now();
       },
       onPointerMove: (_) => _touchedAt = DateTime.now(),
-      onPointerUp: (_) => _pointers = (_pointers - 1).clamp(0, 20),
-      onPointerCancel: (_) => _pointers = (_pointers - 1).clamp(0, 20),
+      onPointerUp: (_) => _lifted(),
+      onPointerCancel: (_) => _lifted(),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onHorizontalDragStart: _dragStarted,

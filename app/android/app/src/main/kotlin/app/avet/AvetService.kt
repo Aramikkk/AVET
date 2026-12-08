@@ -66,6 +66,9 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         /** whether the app's screen is in front: then it keeps the statistics itself, else the collector does */
         @Volatile var uiForeground = false
 
+        /** how many screens of the app live (their Dart side runs): with none, [Rescue] looks after the connection */
+        @Volatile var screens = 0
+
         /** the service while it runs: the app sends it the text of the notification */
         @Volatile var instance: AvetService? = null
         @Volatile var lastError: String? = null
@@ -89,7 +92,9 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     // the config (both networks' servers in it) and the key of the core's local control
     private var config = ""
-    private var secret = ""
+    internal var secret = ""
+        private set
+    private val rescue by lazy { Rescue(this) }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val reloads = Executors.newSingleThreadExecutor()
     private var pendingSwitch: Runnable? = null
@@ -209,6 +214,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         secret = key
         switches = 0
         val kind = kindOf(currentUnderlying())
+        noticeExtra = null
         showNotice(kind)
         reloads.execute { startCore(kind) }
         return START_STICKY
@@ -255,9 +261,11 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                     network = kind
                     switches++
                     note("I", "servers switched to $kind")
-                    main.post { showNotice(kind) }
+                    // (the text of before names the other network and its server)
+                    main.post { noticeExtra = null; showNotice(kind) }
                     // the new network's servers measured at once, so Auto takes the best of them
                     testGroup("auto-$kind")
+                    main.postDelayed({ refreshNotice() }, 6000)
                 } catch (e: Exception) {
                     note("E", "switch to $kind failed", e)
                     lastError = e.message ?: e.toString()
@@ -268,6 +276,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         main.postDelayed(task, SETTLE_MS)
     }
 
+    private var ticks = 0
+
     /** Every 10 s while running: the servers follow the network even if a change was not reported. */
     private val watch = object : Runnable {
         override fun run() {
@@ -277,12 +287,14 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 note("I", "check: network is $kind, servers are for $network")
                 onNetwork(kind)
             }
+            if (++ticks % 3 == 0) refreshNotice()
+            if (ticks % 2 == 0) rescue.tick(currentUnderlying() != null)
             main.postDelayed(this, 10_000)
         }
     }
 
     /** The core's local control (127.0.0.1, with the key): one request, its HTTP code. */
-    private fun control(method: String, path: String, body: String? = null, timeoutMs: Int = 3000): Int {
+    internal fun control(method: String, path: String, body: String? = null, timeoutMs: Int = 3000): Int {
         val c = java.net.URL("http://127.0.0.1:9090$path").openConnection() as java.net.HttpURLConnection
         try {
             c.requestMethod = method
@@ -300,8 +312,52 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
+    /** The server the traffic leaves by: the choice by hand followed down through the groups to a server. */
+    internal fun serverNow(): String? {
+        var name = "select"
+        repeat(4) {
+            val path = "/proxies/" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            val c = java.net.URL("http://127.0.0.1:9090$path").openConnection() as java.net.HttpURLConnection
+            try {
+                c.connectTimeout = 3000
+                c.readTimeout = 3000
+                c.setRequestProperty("Authorization", "Bearer $secret")
+                val next = org.json.JSONObject(c.inputStream.bufferedReader().use { r -> r.readText() }).optString("now", "")
+                if (next.isEmpty()) return if (name == "select") null else name
+                name = next
+            } finally {
+                c.disconnect()
+            }
+        }
+        return name
+    }
+
+    /**
+     * The notification while the app's screen is out of sight (closed, in the background, after a boot): the server and
+     * the network as they are now. The screen's own text, with the ping and the losses, stayed as it was when the app
+     * was last seen, and named a server of the network before.
+     */
+    internal fun refreshNotice() {
+        if (!running || uiForeground) return
+        Thread {
+            try {
+                val rules = File(filesDir, "rules.json")
+                if (rules.exists() && !org.json.JSONObject(rules.readText()).optBoolean("notifyInfo", true)) return@Thread
+                val tag = serverNow() ?: return@Thread
+                val labels = File(filesDir, "labels.json")
+                val label = (if (labels.exists()) org.json.JSONObject(labels.readText()).optString(tag, "") else "")
+                    .ifEmpty { tag }
+                val text = "$label · " + if (network == "mobile") "LTE" else "Wi-Fi"
+                if (!uiForeground && text != noticeExtra) {
+                    Diag.log("I service: notification: $text")
+                    setNoticeText(text)
+                }
+            } catch (_: Exception) {}
+        }.start()
+    }
+
     /** Points the choice by hand at [tag]; tried a few times, the control comes up with the core. */
-    private fun choose(tag: String) {
+    internal fun choose(tag: String) {
         var last: Exception? = null
         repeat(10) {
             try {
@@ -404,6 +460,13 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private var collector: io.flutter.embedding.engine.FlutterEngine? = null
     private var collectorChannel: io.flutter.plugin.common.MethodChannel? = null
+    internal val collecting get() = collector != null
+
+    private val screenWatch = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            collectorChannel?.invokeMethod("screen", intent.action == Intent.ACTION_SCREEN_ON)
+        }
+    }
 
     /**
      * The statistics while the app is closed or out of sight: a Flutter engine of its own runs the collector
@@ -424,7 +487,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 collectorChannel = io.flutter.plugin.common.MethodChannel(engine.dartExecutor.binaryMessenger, "avet/collector")
                 collectorChannel?.setMethodCallHandler { call, result ->
                     if (call.method == "diag") Diag.log("I collector: " + (call.argument<String>("text") ?: ""))
-                    result.success(null)
+                    result.success(if (call.method == "screenOn") getSystemService(android.os.PowerManager::class.java).isInteractive else null)
                 }
                 engine.dartExecutor.executeDartEntrypoint(
                     io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint(
@@ -435,6 +498,11 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                     listOf(filesDir.path),
                 )
                 collector = engine
+                // the collector makes its rounds rarely while the screen is off
+                registerReceiver(
+                    screenWatch,
+                    android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
+                )
             } catch (e: Exception) {
                 note("E", "collector start failed", e)
             }
@@ -450,6 +518,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 return@post
             }
             collector = null
+            try { unregisterReceiver(screenWatch) } catch (_: Exception) {}
             Diag.log("I collector: stops")
             val channel = collectorChannel
             collectorChannel = null
@@ -506,7 +575,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     private var noticeKind = "wifi"
     private var noticeExtra: String? = null
 
-    /** What the notification says besides the network: the server, the ping, the losses (sent by the app every few seconds). */
+    /** What the notification says besides the network: the server, the ping, the losses (sent by the app while its
+     * screen is in front, by [refreshNotice] out of it). */
     fun setNoticeText(text: String) {
         if (noticeExtra == text) return
         noticeExtra = text
@@ -526,7 +596,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val notice = Notification.Builder(this, CHANNEL)
-            .setContentTitle("AVET")
+            .setContentTitle(applicationInfo.loadLabel(packageManager))
             .setContentText(noticeExtra ?: (if (kind == "mobile") "VPN включён · LTE" else "VPN включён · Wi-Fi"))
             .addAction(
                 Notification.Action.Builder(
@@ -551,7 +621,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     // ------------------------------------------------------------------------------------------- the TUN and sockets
 
     override fun openTun(options: TunOptions): Int {
-        val builder = Builder().setSession("AVET").setMtu(options.mtu)
+        val builder = Builder().setSession(applicationInfo.loadLabel(packageManager).toString()).setMtu(options.mtu)
         val v4 = options.inet4Address
         while (v4.hasNext()) v4.next().let { builder.addAddress(it.address(), it.prefix()) }
         val v6 = options.inet6Address

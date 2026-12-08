@@ -20,6 +20,7 @@ import 'package:avet/ui/pull_ping.dart';
 import 'package:avet/ui/rolling_figure.dart';
 import 'package:avet/ui/toast.dart';
 import 'package:avet/ui/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:avet/ui/wordmark.dart';
@@ -326,7 +327,15 @@ class HomeSubLine extends StatelessWidget {
   }
 }
 
-/// Раздача / Суперлайт / Глобально: the home screen's mode buttons.
+/// what is said when the game mode's button is pressed ([r]: the rules before the press)
+String gamesSaid(RuleSettings r) {
+  if (r.games) return 'Игровой режим выключен';
+  return r.global
+      ? 'Включён «Глобально»: игры пока тоже идут через VPN'
+      : 'Игровой режим: игры идут напрямую';
+}
+
+/// Раздача (на компьютере: Игры) / Суперлайт / Глобально: the home screen's mode buttons.
 class HomeModes extends ConsumerWidget {
   const HomeModes({super.key});
 
@@ -346,26 +355,39 @@ class HomeModes extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(2, 8, 2, 0),
       child: Row(
         children: [
-          _ModeButton(
-            icon: Icons.wifi_tethering_rounded,
-            label: 'Раздача',
-            on: r.sharing,
-            onTap: () {
-              if (r.sharing) {
-                say('Раздача выключена');
-              } else {
-                // the port stays on the screen long enough to be typed into the other device
-                toast(
-                  'Раздача включена',
-                  seconds: 10,
-                  big: '${r.sharePort}',
-                  bigLabel: 'ПОРТ ПРОКСИ',
-                );
-              }
-              engine.setRules(r.copyWith(sharing: !r.sharing));
-              unawaited(again());
-            },
-          ),
+          if (defaultTargetPlatform == TargetPlatform.windows)
+            _ModeButton(
+              icon: Icons.sports_esports_outlined,
+              onIcon: Icons.sports_esports_rounded,
+              label: 'Игры',
+              on: r.games,
+              onTap: () {
+                say(gamesSaid(r));
+                engine.setRules(r.copyWith(games: !r.games));
+                unawaited(again());
+              },
+            )
+          else
+            _ModeButton(
+              icon: Icons.wifi_tethering_rounded,
+              label: 'Раздача',
+              on: r.sharing,
+              onTap: () {
+                if (r.sharing) {
+                  say('Раздача выключена');
+                } else {
+                  // the port stays on the screen long enough to be typed into the other device
+                  toast(
+                    'Раздача включена',
+                    seconds: 10,
+                    big: '${r.sharePort}',
+                    bigLabel: 'ПОРТ ПРОКСИ',
+                  );
+                }
+                engine.setRules(r.copyWith(sharing: !r.sharing));
+                unawaited(again());
+              },
+            ),
           const SizedBox(width: 8),
           _ModeButton(
             icon: Icons.eco_outlined,

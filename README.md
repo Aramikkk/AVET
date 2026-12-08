@@ -4,19 +4,21 @@
 
 # AVET
 
-**VPN-клиент для Android, который понимает, в какой сети вы находитесь.**
+**VPN-клиент для Android и Windows, который понимает, в какой сети вы находитесь.**
+
+📱 **[AVET для Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET для Windows](#avet-для-windows)** · 🪶 **[AVET Mini](#avet-mini)** для слабых телефонов
 
 **Wi-Fi и LTE раздельно** — у каждой сети свои серверы, на мобильной есть обход белых списков<br>
 **Включил и забыл** — сервер перестал работать, AVET сам перешёл на лучший<br>
 **Умный автовыбор** — учитывает скорость, стабильность и ваши привычки
 
 [![Версия](https://img.shields.io/github/v/release/Aramikkk/AVET?label=версия&color=2ea44f&style=flat-square)](https://github.com/Aramikkk/AVET/releases/latest)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#установка)
-[![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-555?style=flat-square)](#установка)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square)](#установка-на-android)
+[![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=flat-square)](#avet-для-windows)
 [![GPL-3.0](https://img.shields.io/badge/лицензия-GPL--3.0-blue?style=flat-square)](LICENSE)
 [![Скачиваний](https://img.shields.io/github/downloads/Aramikkk/AVET/total?label=скачиваний&color=2f6fed&style=flat-square)](https://github.com/Aramikkk/AVET/releases)
 
-**[Скачать APK](https://github.com/Aramikkk/AVET/releases/latest)** · **[Возможности](#ключевые-возможности)** · **[Интерфейс](#интерфейс)** · **[Архитектура](#архитектура)** · **[Сборка](#сборка-из-исходников)** · **[Обсуждения](https://github.com/Aramikkk/AVET/discussions)** · **[English](README.en.md)**
+**[Скачать](https://github.com/Aramikkk/AVET/releases/latest)** · **[Возможности](#ключевые-возможности)** · **[Интерфейс](#интерфейс)** · **[Архитектура](#архитектура)** · **[Сборка](#сборка-из-исходников)** · **[Обсуждения](https://github.com/Aramikkk/AVET/discussions)** · **[English](README.en.md)**
 
 <br>
 <img src="docs/home_anim.gif?v=2350" width="300" alt="Главный экран AVET в стиле Atlas">
@@ -39,7 +41,7 @@
 
 ---
 
-## Установка
+## Установка на Android
 
 1. Скачайте `AVET-<версия>-arm64.apk` со страницы [Releases](https://github.com/Aramikkk/AVET/releases/latest) (при желании сверьте контрольную сумму с файлом `.sha256`).
 2. Разрешите установку из этого источника и установите приложение (**Android 7.0+**, архитектура **arm64-v8a**).
@@ -129,10 +131,57 @@
 
 ---
 
+## AVET для Windows
+
+Тот же AVET на компьютере: **Windows 10 (1809 и новее) и Windows 11, 64-bit**. VPN работает для всего компьютера — браузеров, программ и игр.
+
+- **Игровой режим** — Steam, Epic, Battle.net, Riot, Lesta и другие игры и лаунчеры идут напрямую, без лишнего пинга. Свою игру можно добавить из списка. Discord и Roblox остаются через VPN, а режим «Глобально» отправляет через VPN всё.
+- **Видно, что куда идёт** — программы со своими значками, сайты, топология и карта трафика.
+- **Маршруты по программам** — для любой программы можно выбрать: через VPN или напрямую.
+- **У часов** — крестик прячет окно в трей, VPN продолжает работать; выход через меню значка.
+- **Запуск с Windows** — по желанию (галочка при установке или переключатель в настройках).
+- **Мышь** — колесо над карточкой листает страны, правая кнопка закрепляет сервер, боковая кнопка и Esc возвращают назад.
+- **Обновления из программы** с проверкой контрольной суммы.
+
+<p align="center">
+  <img src="docs/showcase/pc_home.jpg?v=2368" width="70%" alt="AVET для Windows: главная">
+</p>
+<p align="center">
+  <img src="docs/showcase/pc_stats.jpg?v=2368" width="46%" alt="Статистика">
+  <img src="docs/showcase/pc_connections.jpg?v=2368" width="46%" alt="Соединения по программам">
+</p>
+<p align="center">
+  <img src="docs/showcase/pc_topology.jpg?v=2368" width="46%" alt="Топология">
+  <img src="docs/showcase/pc_traffic.jpg?v=2368" width="46%" alt="Карта трафика">
+</p>
+
+**Установка:** скачайте `AVET-Setup-<версия>.exe` из [Releases](https://github.com/Aramikkk/AVET/releases/latest). Установщик пока не подписан, поэтому Windows может показать «Windows защитила ваш компьютер»: нажмите **Подробнее → Выполнить в любом случае** (контрольная сумма — в файле `.sha256`). Программе нужны права администратора: без них нельзя поднять туннель для всего компьютера.
+
+---
+
+## AVET Mini
+
+Лёгкий VPN для слабых и старых телефонов: одна большая кнопка и список стран. То же ядро и тот же автовыбор, что у AVET, но без карты, статистики и фоновых замеров — меньше памяти и батареи.
+
+- «Авто» или страна одним нажатием, кнопки «Пинг» и «Обновить».
+- Серверы на выбор: весь мир, только Европа или всё, кроме СНГ.
+- Маршрутизация: только заблокированное, всё кроме российского, по спискам или всё через VPN.
+- На мобильной сети — серверы белых списков, под ними обычные.
+
+<p align="center">
+  <img src="docs/showcase/mini_home.jpg?v=2368" width="280" alt="AVET Mini на Wi-Fi">
+  <img src="docs/showcase/mini_home_lte.jpg?v=2368" width="280" alt="AVET Mini на LTE: серверы белых списков и обычные">
+</p>
+
+**Установка:** `AVET-Mini-<версия>-arm64.apk` для большинства телефонов или `-v7a.apk` для старых 32-битных (Android 7.0+). 32-битная сборка пока не проверена на настоящем устройстве. Mini можно поставить рядом с AVET: включённым в каждый момент остаётся один из них.
+
+---
+
 ## Архитектура
 
 ```text
-app/   Flutter + Riverpod UI, подписки, маршрутизация, Kotlin Android VpnService / QS Tile
+app/   Flutter + Riverpod UI, подписки, маршрутизация, Kotlin Android VpnService / QS Tile, оболочка Windows
+mini/  AVET Mini: свой экран поверх той же логики и ядра
 core/  Go-ядро avcore.aar на базе sing-box v1.14.7 + патчи (smart, tcpping, xhttp, pin, timeout)
 tools/ Скрипты генерации showcase-коллажей, логотипа и метаданных релизов
 ```

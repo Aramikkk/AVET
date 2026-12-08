@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show InternetAddressType, NetworkInterface, Platform;
 import 'dart:math' as math;
 
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/config/config_builder.dart';
 import 'package:avet/config/networks.dart';
 import 'package:avet/data/city_names.dart';
@@ -24,6 +25,9 @@ import 'package:avet/ui/sites_block.dart' show serviceNames;
 import 'package:avet/ui/toast.dart';
 import 'package:avet/ui/wordmark.dart';
 import 'package:avet/ui/widgets.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:avet/ui/home_page.dart' show gamesSaid;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -451,7 +455,10 @@ class AtlasHome extends ConsumerWidget {
       child: tilesRow,
     );
 
-    final sharing = s.rules.sharing && !s.rules.superLight;
+    final sharing =
+        s.rules.sharing &&
+        !s.rules.superLight &&
+        defaultTargetPlatform != TargetPlatform.windows;
 
     // (on a small screen without the multi-servers' row: so the rest fits without a scroll)
     Widget footWith({required bool sitesRow, double margin = 16}) => Container(
@@ -483,7 +490,18 @@ class AtlasHome extends ConsumerWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: () => openSiteServers(context),
                 child: Row(
-                  children: [for (final (i, k) in sites.indexed) site(i, k)],
+                  children: [
+                    for (final (i, k) in sites.indexed) ...[
+                      // (thin lines tell one from the next)
+                      if (i > 0)
+                        Container(
+                          width: 1,
+                          height: 30,
+                          color: ink.withValues(alpha: .14),
+                        ),
+                      site(i, k),
+                    ],
+                  ],
                 ),
               ),
             // (the line between the multi-servers and the modes: in the accent when they are on for the network the phone
@@ -507,7 +525,13 @@ class AtlasHome extends ConsumerWidget {
     return AnimatedOpacity(
       // (off, the page is only faded: the same wrapping always — the grey filter put on and taken off made the page
       // built anew under it, and its deck and map stopped following the state)
-      opacity: s.phase == Phase.off ? .55 : 1,
+      // (not on a computer with no subscription yet: the button that adds one must not look switched off)
+      opacity:
+          s.phase == Phase.off &&
+              !(defaultTargetPlatform == TargetPlatform.windows &&
+                  s.subs.isEmpty)
+          ? .55
+          : 1,
       duration: reduceMotionNow
           ? Duration.zero
           : const Duration(milliseconds: 300),
@@ -586,14 +610,29 @@ class AtlasHome extends ConsumerWidget {
             // shrunk as a whole to the height there is (no scrolling: it was cut at the bottom), the map takes the right
             // half from top to bottom; the subscriptions' line is over the top left and the gear over the map
             final windowWidth = MediaQuery.sizeOf(context).width;
+            // on a computer the window is laid out as the opened foldable, whatever its shape: the map the whole ground,
+            // the card in the middle, the blocks under it, not stretched over a wide window
+            final pc = defaultTargetPlatform == TargetPlatform.windows;
+            Widget narrow(Widget child) => pc
+                ? Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 940),
+                      child: child,
+                    ),
+                  )
+                : child;
             if (box.maxHeight.isFinite &&
                 windowWidth >= 700 &&
-                windowWidth >= box.maxHeight) {
+                (pc || windowWidth >= box.maxHeight)) {
               // nearly square (a foldable opened): halves left the blocks pushed aside and the map cut down the middle.
               // The map is the whole ground, the pair framed in a band under the header with a point at either side;
               // under it the card in the middle with the other servers at its sides, then the blocks across the width.
-              if (windowWidth < MediaQuery.sizeOf(context).height * 1.25) {
-                final band = (box.maxHeight * .14).clamp(90.0, 150.0);
+              if (pc ||
+                  windowWidth < MediaQuery.sizeOf(context).height * 1.25) {
+                // (a computer's window: hardly any room is held over the card, so that the blocks can be larger)
+                final band = pc
+                    ? 24.0
+                    : (box.maxHeight * .14).clamp(90.0, 150.0);
                 final cardHeight = 354 * scale + 14;
                 final from = top + 56 + band;
                 final room = box.maxHeight - from - 8;
@@ -606,10 +645,14 @@ class AtlasHome extends ConsumerWidget {
                         ? fullFoot
                         : bareFoot) +
                     24;
-                var fit = math.min(1.0, room / need(row));
+                // on a computer the blocks also grow with the window, as far as its height and width let them
+                final most = pc
+                    ? math.max(1.0, math.min(1.35, windowWidth / 964))
+                    : 1.0;
+                var fit = math.min(most, room / need(row));
                 if (row && fit < .66) {
                   row = false;
-                  fit = math.min(1.0, room / need(false));
+                  fit = math.min(most, room / need(false));
                 }
                 final overhang = s.rules.superLight
                     ? 0.0
@@ -635,7 +678,10 @@ class AtlasHome extends ConsumerWidget {
                               64,
                               top + 56,
                               64,
-                              box.maxHeight + overhang - from,
+                              // (the map's two points keep their own band, which goes down behind the card)
+                              box.maxHeight +
+                                  overhang -
+                                  (pc ? top + 56 + 110 : from),
                             ),
                           ),
                         ),
@@ -647,7 +693,7 @@ class AtlasHome extends ConsumerWidget {
                           // (laid out as wide as the screen is once shrunk to the height there is: the blocks take the
                           // whole width)
                           child: FittedBox(
-                            fit: BoxFit.scaleDown,
+                            fit: pc ? BoxFit.contain : BoxFit.scaleDown,
                             alignment: Alignment.topCenter,
                             child: SizedBox(
                               width: math.max(windowWidth / fit, 411.0),
@@ -656,14 +702,16 @@ class AtlasHome extends ConsumerWidget {
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  SizedBox(
-                                    height: cardHeight,
-                                    child: const _Deck(sides: true),
+                                  narrow(
+                                    SizedBox(
+                                      height: cardHeight,
+                                      child: const _Deck(sides: true),
+                                    ),
                                   ),
                                   const SizedBox(height: 10),
-                                  tiles,
+                                  narrow(tiles),
                                   const SizedBox(height: 12),
-                                  footWith(sitesRow: row),
+                                  narrow(footWith(sitesRow: row)),
                                 ],
                               ),
                             ),
@@ -672,11 +720,37 @@ class AtlasHome extends ConsumerWidget {
                         Positioned(
                           left: 0,
                           right: 0,
-                          // (just over the card, clear of the route and the names on the map)
-                          top: from - 8,
+                          // (just over the card, clear of the route and the names on the map; on a computer the map is tall
+                          // there and its route ran through the mark, so it stands in the header's row)
+                          top: pc ? top + 6 : from - 8,
                           child: const Center(child: _Mark()),
                         ),
                         Positioned(left: 0, right: 0, top: 0, child: header),
+                        // on a computer there is no card to show without a subscription, and nothing said where to add
+                        // one but the wheel in the corner
+                        if (pc && s.subs.isEmpty)
+                          Positioned.fill(
+                            child: Center(
+                              child: FilledButton.icon(
+                                onPressed: () => unawaited(
+                                  openPage(context, subscriptionsPage()),
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Palette.mark(dark),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(260, 60),
+                                  textStyle: mono(
+                                    context,
+                                    17,
+                                    weight: FontWeight.w800,
+                                    spacing: 0,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.add_rounded),
+                                label: const Text('Добавить подписку'),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1167,6 +1241,9 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
 
   /// the servers at the sides, in the order they were put there: kept while the front stays
   List<String> _side = const [];
+
+  /// (a computer) the sides have been put in the order of the pings since the connection
+  bool _sideSorted = false;
   String? _sideFront;
 
   /// the order of the cards behind, kept while the front stays (so they do not change places as the pings move)
@@ -1359,15 +1436,40 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     }
     final behind = _order;
     final delays = {for (final e in s.states) e.tag: e.delay};
-    if (widget.sides && s.on) {
+    final pc = defaultTargetPlatform == TargetPlatform.windows;
+    if (!s.on) _sideSorted = false;
+    if (widget.sides && (s.on || pc)) {
       final frontKey = front == null ? null : _cardKey(front);
+      final best = _bestOf(s);
+      // a computer has every country at the sides from the start, answered or not, connected or not: they came one or
+      // two at a time as the pings did
+      if (pc) {
+        final all = s.states.isNotEmpty
+            ? [for (final e in s.shown) e.tag]
+            : [
+                for (final x in s.servers)
+                  if (!Networks.isMobileOnly('${x['tag']}')) '${x['tag']}',
+              ];
+        for (final t in all) {
+          best.putIfAbsent(_cardKey(t), () => t);
+        }
+      }
       final others = [
-        for (final e in _bestOf(s).entries)
+        for (final e in best.entries)
           if (e.key != frontKey) e.value,
       ];
-      if (front != _sideFront ||
+      // (put in the order of the pings once, when most have answered: not moved about while they come)
+      final answered = others.where((t) => (delays[t] ?? 65000) < 65000).length;
+      final settle =
+          pc &&
+          !_sideSorted &&
+          others.isNotEmpty &&
+          answered * 4 >= others.length * 3;
+      if (settle) _sideSorted = true;
+      if (settle ||
+          front != _sideFront ||
           _side.length < math.min(10, others.length) ||
-          _side.any((t) => !shown.contains(t))) {
+          _side.any((t) => s.on ? !shown.contains(t) : !others.contains(t))) {
         int ms(String t) => delays[t] ?? 1 << 30;
         others.sort((a, b) => ms(a).compareTo(ms(b)));
         _side = others.length > 10 ? others.sublist(0, 10) : others;
@@ -1458,6 +1560,8 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
           DateTime.now().difference(_swipedAt!) < const Duration(seconds: 6);
       final pingV = live && !fresh ? ping : (delays[tag] ?? ping);
       final wl = tag != null && Networks.isMobileOnly(tag);
+      // the tab under the capsule names the network: on a phone only
+      final tab = !onComputer && (s.on || wl);
       final typeV = s.servers
           .where((x) => x['tag'] == tag)
           .map((x) => '${x['type']}'.toUpperCase())
@@ -1630,24 +1734,29 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                         children: [
                           // the capsule and the tab under it as one shape: one fill, one rim round both (the tab's
                           // corners stood out under the capsule's round bottom, apart from it)
-                          if (s.on || wl)
+                          if (tab)
                             Positioned.fill(
                               child: CustomPaint(
                                 painter: _CapsuleWithTab(colour: on),
                               ),
                             ),
-                          _Capsule(
-                            bare: s.on || wl,
-                            colour: on,
-                            deep: deep,
-                            on: s.on || s.phase == Phase.connecting,
-                            connecting: s.phase == Phase.connecting,
-                            onBest: s.on
-                                ? () => unawaited(engine.chooseBest())
-                                : null,
-                            onPower: () => unawaited(engine.toggle()),
+                          // (a computer has one network: no tab to name it, and the room goes to a larger switch)
+                          _Enlarged(
+                            by: onComputer ? 1.35 : 1,
+                            size: _CapsuleState.size,
+                            child: _Capsule(
+                              bare: tab,
+                              colour: on,
+                              deep: deep,
+                              on: s.on || s.phase == Phase.connecting,
+                              connecting: s.phase == Phase.connecting,
+                              onBest: s.on
+                                  ? () => unawaited(engine.chooseBest())
+                                  : null,
+                              onPower: () => unawaited(engine.toggle()),
+                            ),
                           ),
-                          if (s.on || wl)
+                          if (tab)
                             Positioned(
                               left: 0,
                               right: 0,
@@ -1664,11 +1773,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                     4,
                                   ),
                                   child: Text(
-                                    wl
-                                        ? 'обход БС'
-                                        : s.network == 'mobile'
-                                        ? 'LTE'
-                                        : 'Wi-Fi',
+                                    wl ? 'обход БС' : networkName(s.network),
                                     style: mono(
                                       context,
                                       11,
@@ -1708,8 +1813,12 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                 children: [
                                   ConstrainedBox(
                                     // (its own width, at most a little under half: the ping keeps the rest)
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 120,
+                                    constraints: BoxConstraints(
+                                      maxWidth:
+                                          defaultTargetPlatform ==
+                                              TargetPlatform.windows
+                                          ? 300
+                                          : 120,
                                     ),
                                     child: FittedBox(
                                       fit: BoxFit.scaleDown,
@@ -1737,7 +1846,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                               );
                                               final figure = mono(
                                                 context,
-                                                17,
+                                                defaultTargetPlatform ==
+                                                        TargetPlatform.windows
+                                                    ? 20
+                                                    : 17,
                                                 weight: FontWeight.w800,
                                                 colour: on,
                                                 spacing: 0,
@@ -1778,6 +1890,67 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                                                       Text(
                                                         'замерить',
                                                         style: figure,
+                                                      )
+                                                    else if (defaultTargetPlatform ==
+                                                        TargetPlatform.windows)
+                                                      // (a computer's card is wide: the two speeds beside each other, and the
+                                                      // block is not made smaller to fit the card's height)
+                                                      Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          for (final (name, x)
+                                                              in [
+                                                                (
+                                                                  'через VPN',
+                                                                  v.down,
+                                                                ),
+                                                                (
+                                                                  'напрямую',
+                                                                  v.direct,
+                                                                ),
+                                                              ])
+                                                            Padding(
+                                                              padding:
+                                                                  const EdgeInsets.only(
+                                                                    right: 22,
+                                                                  ),
+                                                              child: Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .start,
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  Text(
+                                                                    name,
+                                                                    style:
+                                                                        small,
+                                                                  ),
+                                                                  if (v.running)
+                                                                    SizedBox(
+                                                                      width: 90,
+                                                                      height:
+                                                                          24,
+                                                                      child: _Measuring(
+                                                                        colour:
+                                                                            on,
+                                                                      ),
+                                                                    )
+                                                                  else
+                                                                    Text(
+                                                                      mbit(x),
+                                                                      style:
+                                                                          figure,
+                                                                    ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                        ],
                                                       )
                                                     else ...[
                                                       Text(
@@ -2254,6 +2427,16 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
           // down: the front card goes out at the foot and the deck moves one place forward; up: the very same played
           // back, the card comes in from the foot over the front one, which goes back into the first place behind
           final layers = <Widget>[
+            // before the first connection no server is the one in use: the card is there all the same, it holds the
+            // switch (there was no card and so no way to turn the VPN on)
+            if (shown == null && s.servers.isNotEmpty)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: peep,
+                height: _full,
+                child: cardFor(null, live: true),
+              ),
             if (down) ...[
               if (third != null && p > 0) at(third, 3 - p),
               if (second != null) at(second, 2 - p),
@@ -2276,7 +2459,35 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                 card(left, top: peep + span * (1 - p), inset: 0, live: false),
             ],
           ];
-          return GestureDetector(
+          // the next country, and back to the one before: by a swipe, or by the mouse's wheel
+          void forward(String next) {
+            final was = front;
+            final chosen = s.selected ?? front;
+            unawaited(HapticFeedback.mediumImpact());
+            _run(1, () {
+              if (was != null && chosen != null) {
+                _history.add((chosen, was));
+              }
+              if (_history.length > 10) _history.removeAt(0);
+              _take(next);
+            });
+          }
+
+          void backward(String left) {
+            final prev = _history.isEmpty ? null : _history.last;
+            final ring = left;
+            unawaited(HapticFeedback.mediumImpact());
+            _run(-1, () {
+              if (prev != null) {
+                _history.removeLast();
+                _take(prev.$1, show: prev.$2);
+              } else {
+                _take(ring);
+              }
+            });
+          }
+
+          final pressed = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => unawaited(showNetworkServers(context)),
             onVerticalDragStart: (_) => _move.stop(),
@@ -2295,30 +2506,11 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                     final v = d.primaryVelocity ?? 0;
                     if ((_drag > span * .25 || (v > 700 && _drag > 20)) &&
                         next != null) {
-                      final was = front;
-                      final chosen = s.selected ?? front;
-                      unawaited(HapticFeedback.mediumImpact());
-                      _run(1, () {
-                        if (was != null && chosen != null) {
-                          _history.add((chosen, was));
-                        }
-                        if (_history.length > 10) _history.removeAt(0);
-                        _take(next);
-                      });
+                      forward(next);
                     } else if ((_drag < -span * .25 ||
                             (v < -700 && _drag < -20)) &&
                         left != null) {
-                      final prev = _history.isEmpty ? null : _history.last;
-                      final ring = left;
-                      unawaited(HapticFeedback.mediumImpact());
-                      _run(-1, () {
-                        if (prev != null) {
-                          _history.removeLast();
-                          _take(prev.$1, show: prev.$2);
-                        } else {
-                          _take(ring);
-                        }
-                      });
+                      backward(left);
                     } else {
                       _settle();
                     }
@@ -2352,6 +2544,27 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
               ),
             ),
           );
+          if (defaultTargetPlatform != TargetPlatform.windows) return pressed;
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Listener(
+              onPointerSignal: (event) {
+                if (event is! PointerScrollEvent || !s.on || going) return;
+                // (taken for the card: the page under it does not move too)
+                GestureBinding.instance.pointerSignalResolver.register(event, (
+                  _,
+                ) {
+                  if (_go.isAnimating) return;
+                  if (event.scrollDelta.dy > 0 && next != null) {
+                    forward(next);
+                  } else if (event.scrollDelta.dy < 0 && left != null) {
+                    backward(left);
+                  }
+                });
+              },
+              child: pressed,
+            ),
+          );
         },
       ),
     );
@@ -2360,71 +2573,83 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     Widget side(String? tag) {
       if (tag == null) return const SizedBox.shrink();
       final n = ServerName.of(tag);
-      return Semantics(
-        button: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: !s.on
-              ? null
-              : () {
-                  final was = front;
-                  final chosen = s.selected ?? front;
-                  unawaited(HapticFeedback.mediumImpact());
-                  setState(() {
-                    if (was != null && chosen != null) {
-                      _history.add((chosen, was));
-                    }
-                    if (_history.length > 10) _history.removeAt(0);
-                    _take(tag);
-                  });
-                },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: dark ? const Color(0xFF1B1E24) : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? .25 : .06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  flagMark(n.flag, width: 24),
-                  const SizedBox(width: 10),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _edgeName(tag),
-                        maxLines: 1,
-                        style: mono(
-                          context,
-                          13,
-                          weight: FontWeight.w800,
-                          spacing: 0,
-                        ),
-                      ),
-                      Text(
-                        delays[tag] == null ? '—' : '${delays[tag]} мс',
-                        style: mono(
-                          context,
-                          11.5,
-                          colour: Palette.soft(dark),
-                          spacing: 0,
-                        ),
-                      ),
-                    ],
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Semantics(
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: !s.on
+                ? null
+                : () {
+                    final was = front;
+                    final chosen = s.selected ?? front;
+                    unawaited(HapticFeedback.mediumImpact());
+                    setState(() {
+                      if (was != null && chosen != null) {
+                        _history.add((chosen, was));
+                      }
+                      if (_history.length > 10) _history.removeAt(0);
+                      _take(tag);
+                    });
+                  },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: dark ? const Color(0xFF1B1E24) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: dark ? .25 : .06),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
                   ),
                 ],
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    flagMark(
+                      n.flag,
+                      width: defaultTargetPlatform == TargetPlatform.windows
+                          ? 30
+                          : 24,
+                    ),
+                    const SizedBox(width: 10),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _sideName(tag),
+                          maxLines: 1,
+                          style: mono(
+                            context,
+                            defaultTargetPlatform == TargetPlatform.windows
+                                ? 17
+                                : 13,
+                            weight: FontWeight.w800,
+                            spacing: 0,
+                          ),
+                        ),
+                        Text(
+                          delays[tag] == null ? '—' : '${delays[tag]} мс',
+                          style: mono(
+                            context,
+                            defaultTargetPlatform == TargetPlatform.windows
+                                ? 14
+                                : 11.5,
+                            colour: Palette.soft(dark),
+                            spacing: 0,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2433,7 +2658,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
     }
 
     Widget column(int from, [int count = 5]) => SizedBox(
-      width: 156,
+      width: defaultTargetPlatform == TargetPlatform.windows ? 176 : 156,
       // (level with the card: the room under it is left under them too)
       child: Padding(
         padding: const EdgeInsets.only(bottom: 14),
@@ -2491,77 +2716,94 @@ class _AtlasModes extends ConsumerWidget {
 
     Widget mode(IconData icon, String label, bool active, VoidCallback onTap) =>
         Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: AnimatedContainer(
-              duration: reduceMotionNow
-                  ? Duration.zero
-                  : const Duration(milliseconds: 220),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                gradient: active
-                    ? LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [light, deep],
-                      )
-                    : null,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: active
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: .18),
-                          blurRadius: 14,
-                          offset: const Offset(0, 4),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: AnimatedContainer(
+                duration: reduceMotionNow
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  gradient: active
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [light, deep],
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: .18),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 17, color: active ? on : Palette.red),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        style: mono(
+                          context,
+                          13,
+                          weight: FontWeight.w700,
+                          colour: active ? on : Palette.ink(isDark(context)),
+                          spacing: 0,
                         ),
-                      ]
-                    : null,
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 17, color: active ? on : Palette.red),
-                    const SizedBox(width: 6),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      style: mono(
-                        context,
-                        13,
-                        weight: FontWeight.w700,
-                        colour: active ? on : Palette.ink(isDark(context)),
-                        spacing: 0,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         );
 
+    // between two modes: a thin line with a little room at its sides
+    Widget gap() => Container(
+      width: 1,
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+      color: Palette.ink(isDark(context)).withValues(alpha: .16),
+    );
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        mode(Icons.wifi_tethering_rounded, 'Раздача', r.sharing, () {
-          if (r.sharing) {
-            toast('Раздача выключена');
-          } else {
-            // the port stays on the screen long enough to be typed into the other device
-            toast(
-              'Раздача включена',
-              seconds: 10,
-              big: '${r.sharePort}',
-              bigLabel: 'ПОРТ ПРОКСИ',
-            );
-          }
-          engine.setRules(r.copyWith(sharing: !r.sharing));
-          unawaited(again());
-        }),
-        const SizedBox(width: 4),
+        if (defaultTargetPlatform == TargetPlatform.windows)
+          mode(Icons.sports_esports_rounded, 'Игры', r.games, () {
+            toast(gamesSaid(r));
+            engine.setRules(r.copyWith(games: !r.games));
+            unawaited(again());
+          })
+        else
+          mode(Icons.wifi_tethering_rounded, 'Раздача', r.sharing, () {
+            if (r.sharing) {
+              toast('Раздача выключена');
+            } else {
+              // the port stays on the screen long enough to be typed into the other device
+              toast(
+                'Раздача включена',
+                seconds: 10,
+                big: '${r.sharePort}',
+                bigLabel: 'ПОРТ ПРОКСИ',
+              );
+            }
+            engine.setRules(r.copyWith(sharing: !r.sharing));
+            unawaited(again());
+          }),
+        gap(),
         mode(
           r.superLight ? Icons.eco_rounded : Icons.eco_outlined,
           'Суперлайт',
@@ -2579,7 +2821,7 @@ class _AtlasModes extends ConsumerWidget {
             }
           },
         ),
-        const SizedBox(width: 4),
+        gap(),
         mode(Icons.public_rounded, 'Глобально', r.global, () {
           toast(
             r.global
@@ -2819,6 +3061,7 @@ class _CapsuleState extends State<_Capsule>
   }
 
   static const _width = 111.0;
+  static const size = Size(_width, 54);
 
   /// the switch over the grey of a screen that is off is drawn above it, tied to this place
   final _link = LayerLink();
@@ -3068,9 +3311,34 @@ class _TopClip extends CustomClipper<Rect> {
 
 /// The name on a card's head peeping behind the front one: the country, or a whitelist server's own name ("Обход 2": they
 /// share one country).
+/// the name of a server beside the card: on a computer the long countries are cut short, so that all are one size
+String _sideName(String tag) {
+  final name = _edgeName(tag);
+  return defaultTargetPlatform == TargetPlatform.windows && name.length > 11
+      ? '${name.substring(0, 8).trimRight()}.'
+      : name;
+}
+
 String _edgeName(String tag) {
   final n = ServerName.of(tag);
   return n.whitelist ? n.title : n.country;
+}
+
+/// [child], [size] large, drawn and touched [by] times larger.
+class _Enlarged extends StatelessWidget {
+  const _Enlarged({required this.by, required this.size, required this.child});
+
+  final double by;
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => by == 1
+      ? child
+      : SizedBox.fromSize(
+          size: size * by,
+          child: FittedBox(child: child),
+        );
 }
 
 /// The capsule's plate with the tab hanging from the middle of its bottom, drawn as one shape: the capsule's round plate

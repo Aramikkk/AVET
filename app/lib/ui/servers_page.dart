@@ -163,6 +163,8 @@ class _Row extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
+        // (a mouse's right button does what holding does)
+        onSecondaryTap: onLongPress,
         onLongPress: onLongPress == null
             ? null
             : () {

@@ -42,6 +42,26 @@ flutter build apk --release --target-platform android-arm64
 Готовый APK появится по пути:
 `app/build/app/outputs/flutter-apk/app-release.apk`
 
+## AVET Mini
+
+```bash
+ABI=arm bash core/build-android.sh      # ядро для 32-битных телефонов (по желанию)
+cd mini
+bash sync.sh                            # берёт общую логику, сервис и ядро из ../app
+flutter test
+flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+```
+
+## AVET для Windows
+
+Нужны Visual Studio Build Tools (C++), Go и Inno Setup 6.
+
+```bash
+bash tools/build-pc.sh <папка для установщика>
+```
+
+Скрипт собирает ядро `avet-core.exe` (`core/build-windows.sh`), программу и установщик. Пути к библиотекам Visual C++ и Inno Setup заданы в начале скрипта под машину автора.
+
 ## 3. Подпись release-сборки (опционально)
 
 По умолчанию без файла подписи Gradle подпишет release APK отладочным ключом. Для собственной подписи создайте `app/android/key.properties` (файл уже в `.gitignore`):
