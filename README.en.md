@@ -6,7 +6,7 @@
 
 **A VPN client for Android and Windows that knows which network you are on.**
 
-📱 **[AVET for Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET for Windows](#avet-for-windows)** · 🪶 **[AVET Mini](#avet-mini)**, the light version
+📱 **[AVET for Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET for Windows](#avet-for-windows)** · 🪶 **[AVET Mini, the light version](#avet-mini)**
 
 **Separate Wi-Fi & LTE** — each network has its own servers, with whitelist bypass on mobile<br>
 **Set it and forget it** — when a server stops working, AVET moves to the best one itself<br>

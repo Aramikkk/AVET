@@ -6,7 +6,7 @@
 
 **VPN-клиент для Android и Windows, который понимает, в какой сети вы находитесь.**
 
-📱 **[AVET для Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET для Windows](#avet-для-windows)** · 🪶 **[AVET Mini](#avet-mini)** — лёгкая версия
+📱 **[AVET для Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET для Windows](#avet-для-windows)** · 🪶 **[AVET Mini — лёгкая версия](#avet-mini)**
 
 **Wi-Fi и LTE раздельно** — у каждой сети свои серверы, на мобильной есть обход белых списков<br>
 **Включил и забыл** — сервер перестал работать, AVET сам перешёл на лучший<br>
