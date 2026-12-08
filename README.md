@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=2349" alt="AVET: ваш VPN не знает, что вы вышли из дома. AVET знает." width="100%">
+<img src="docs/showcase/hero.jpg?v=2368" alt="AVET: ваш VPN не знает, что вы вышли из дома. AVET знает." width="100%">
 
 # AVET
 
