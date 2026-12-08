@@ -113,7 +113,7 @@ The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit
 - **In-app updates** with checksum verification.
 
 <p align="center">
-  <img src="docs/showcase/pc_home.jpg?v=2368" width="70%" alt="AVET for Windows: home">
+  <img src="docs/showcase/pc_home.jpg?v=2369" width="92%" alt="AVET for Windows: home">
 </p>
 <p align="center">
   <img src="docs/showcase/pc_stats.jpg?v=2368" width="46%" alt="Statistics">

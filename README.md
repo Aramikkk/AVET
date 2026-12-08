@@ -144,7 +144,7 @@
 - **Обновления из программы** с проверкой контрольной суммы.
 
 <p align="center">
-  <img src="docs/showcase/pc_home.jpg?v=2368" width="70%" alt="AVET для Windows: главная">
+  <img src="docs/showcase/pc_home.jpg?v=2369" width="92%" alt="AVET для Windows: главная">
 </p>
 <p align="center">
   <img src="docs/showcase/pc_stats.jpg?v=2368" width="46%" alt="Статистика">
