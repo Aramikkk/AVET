@@ -298,8 +298,14 @@ void main() {
     Engine.tempPick.value = '🇳🇱 Нидерланды';
     addTearDown(() => Engine.tempPick.value = null);
     await _show(t, _on().copyWith(selected: '🇳🇱 Нидерланды'));
-    final check = t.getCenter(find.byIcon(Icons.check_rounded));
-    expect(check.dy, closeTo(t.getCenter(find.text('Авто')).dy, 4));
+    // the framed line is Auto's
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('chosen')),
+        matching: find.text('Авто'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the battery is asked about once, when the VPN is on', (t) async {

@@ -138,7 +138,7 @@ A light VPN for weak and old phones: one big button and a list of countries. Sam
 - On mobile data, whitelist servers first and ordinary ones below.
 
 <p align="center">
-  <img src="docs/showcase/mini_home.jpg?v=2368" width="280" alt="AVET Mini on Wi-Fi">
+  <img src="docs/showcase/mini_home.jpg?v=101" width="280" alt="AVET Mini on Wi-Fi">
   <img src="docs/showcase/mini_home_lte.jpg?v=2368" width="280" alt="AVET Mini on LTE: whitelist servers and ordinary ones">
 </p>
 

@@ -688,6 +688,7 @@ class _CountriesState extends ConsumerState<_Countries> {
     final auto =
         selected.startsWith('auto') || selected == Engine.tempPick.value;
     final picked = auto ? null : countryKey(selected);
+    const rim = 1.6;
     // one height for every line, larger with large letters
     final tall = math.max(
       widget.height,
@@ -701,9 +702,30 @@ class _CountriesState extends ConsumerState<_Countries> {
       required VoidCallback onTap,
     }) => InkWell(
       onTap: onTap,
+      // the chosen line in a frame of the accent with a soft light round it; its signs and figures keep the columns of
+      // the others (the frame's margin and rim taken off its padding)
       child: Container(
-        height: tall,
-        padding: const EdgeInsets.symmetric(horizontal: _side, vertical: 6),
+        key: chosen ? const ValueKey('chosen') : null,
+        // (the margin is outside the height: taken off it, so that every line takes the same room)
+        height: chosen ? tall - 10 : tall,
+        margin: chosen ? const EdgeInsets.fromLTRB(6, 5, 6, 5) : null,
+        padding: chosen
+            ? const EdgeInsets.symmetric(horizontal: _side - 6 - rim)
+            : const EdgeInsets.symmetric(horizontal: _side, vertical: 6),
+        decoration: !chosen
+            ? null
+            : BoxDecoration(
+                color: accent.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: accent, width: rim),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: .35),
+                    blurRadius: 12,
+                    blurStyle: BlurStyle.outer,
+                  ),
+                ],
+              ),
         child: Row(
           children: [
             SizedBox(
@@ -729,13 +751,6 @@ class _CountriesState extends ConsumerState<_Countries> {
                   fontWeight: chosen ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
-            ),
-            // (the tick before the figure: the figures stand in one column with the card's)
-            SizedBox(
-              width: 32,
-              child: chosen
-                  ? const Icon(Icons.check_rounded, size: 24, color: accent)
-                  : null,
             ),
             // (never so wide as to push the line out: large letters shrink to fit)
             SizedBox(
