@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Glass without its cost: a sheet of soft colours that stands still, and see-through blocks on it. No blur, no
-/// motion: both are paid for at every frame on a weak phone.
+/// motion: both are paid for at every frame on a modest phone.
 const accent = Color(0xFF2F7BFF);
 
 bool _dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;

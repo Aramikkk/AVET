@@ -6,7 +6,7 @@
 
 **A VPN client for Android and Windows that knows which network you are on.**
 
-📱 **[AVET for Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET for Windows](#avet-for-windows)** · 🪶 **[AVET Mini](#avet-mini)** for weak phones
+📱 **[AVET for Android](https://github.com/Aramikkk/AVET/releases/latest)** · 🖥 **[AVET for Windows](#avet-for-windows)** · 🪶 **[AVET Mini](#avet-mini)**, the light version
 
 **Separate Wi-Fi & LTE** — each network has its own servers, with whitelist bypass on mobile<br>
 **Set it and forget it** — when a server stops working, AVET moves to the best one itself<br>
@@ -130,7 +130,7 @@ The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit
 
 ## AVET Mini
 
-A light VPN for weak and old phones: one big button and a list of countries. Same core and auto-selection as AVET, without the map, statistics and background tests.
+A light version with just the essentials: one big button and a list of countries. Same core and auto-selection as AVET, without the map, statistics and background tests.
 
 - Auto or a country in one tap, with Ping and Update buttons.
 - Servers: the whole world, Europe only, or everything but the CIS.
