@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=2368" alt="AVET: an Android VPN client that knows which network you are on" width="100%">
+<img src="docs/showcase/hero.jpg?v=1003" alt="AVET: an Android VPN client that knows which network you are on" width="100%">
 
 # AVET
 
