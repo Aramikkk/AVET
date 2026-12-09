@@ -4,6 +4,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:avet/mini_rules.dart';
 import 'package:avet/state/diag.dart';
 import 'package:avet/state/engine.dart';
+import 'package:avet/ui/glass.dart';
 import 'package:avet/ui/home.dart';
 import 'package:avet/ui/toast.dart';
 import 'package:avet/update/update.dart';
@@ -33,15 +34,13 @@ void main() {
 class MiniApp extends ConsumerWidget {
   const MiniApp({super.key});
 
-  static ThemeData _theme(Brightness b) => ThemeData(
-    brightness: b,
-    colorSchemeSeed: const Color(0xFF2F6FED),
-    useMaterial3: true,
-  );
+  static ThemeData _theme(Brightness b) =>
+      ThemeData(brightness: b, colorSchemeSeed: accent, useMaterial3: true);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(engineProvider.select((e) => e.rules.theme));
+    MiniLook.index = ref.watch(engineProvider.select((e) => e.rules.miniLook));
     return MaterialApp(
       title: 'AVET Mini',
       debugShowCheckedModeBanner: false,

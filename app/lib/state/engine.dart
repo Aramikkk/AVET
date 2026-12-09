@@ -92,6 +92,8 @@ class RuleSettings {
     this.subLimit = 300,
     this.mtu = 0,
     this.dots = true,
+    this.softAccent = false,
+    this.miniLook = 0,
     this.hidden = const ['BY', 'RU', 'EU', 'SO'],
     this.hiddenLte = const ['RU', 'KZ', 'BY'],
     this.hiddenSpare = const ['RU', 'BY', 'KZ'],
@@ -255,6 +257,12 @@ class RuleSettings {
 
   /// the pattern of dots on the sheet
   final bool dots;
+
+  /// the accent in its softer shade (Atlas): less saturated, a touch nearer the middle in lightness
+  final bool softAccent;
+
+  /// the look of AVET Mini (its own list of sheets and accents; 0 the glass)
+  final int miniLook;
 
   /// the countries (codes) whose servers are not used
   final List<String> hidden;
@@ -596,6 +604,8 @@ class RuleSettings {
     int? subLimit,
     int? mtu,
     bool? dots,
+    bool? softAccent,
+    int? miniLook,
     List<String>? hidden,
     List<String>? hiddenLte,
     List<String>? hiddenSpare,
@@ -696,6 +706,8 @@ class RuleSettings {
     subLimit: subLimit ?? this.subLimit,
     mtu: mtu ?? this.mtu,
     dots: dots ?? this.dots,
+    softAccent: softAccent ?? this.softAccent,
+    miniLook: miniLook ?? this.miniLook,
     hidden: hidden ?? this.hidden,
     hiddenLte: hiddenLte ?? this.hiddenLte,
     hiddenSpare: hiddenSpare ?? this.hiddenSpare,
@@ -827,6 +839,8 @@ class RuleSettings {
     'subLimit': subLimit,
     'mtu': mtu,
     'dots': dots,
+    'softAccent': softAccent,
+    'miniLook': miniLook,
     'hidden': hidden,
     'hiddenLte': hiddenLte,
     'hiddenSpare': hiddenSpare,
@@ -945,6 +959,8 @@ class RuleSettings {
     subLimit: r['subLimit'] as int? ?? 300,
     mtu: r['mtu'] as int? ?? 0,
     dots: r['dots'] != false,
+    softAccent: r['softAccent'] == true,
+    miniLook: (r['miniLook'] as int? ?? 0).clamp(0, 4),
     // (before 'regionV' 2 "without Russia and Belarus" took them out over the countries' switches, on Wi-Fi and on mobile
     // data alike: on Wi-Fi it is the switches now, so they are switched off there as they were)
     hidden: [

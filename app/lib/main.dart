@@ -261,6 +261,7 @@ class AvetApp extends ConsumerWidget {
           e.rules.textFont,
           // (on mobile data the accent is a lighter shade of itself: the network shows at a glance)
           e.network == 'mobile' && e.on,
+          e.rules.softAccent,
         ),
       ),
     );
@@ -269,6 +270,7 @@ class AvetApp extends ConsumerWidget {
     final nightNow = night && (hour >= 23 || hour < 7);
     Palette.tone = look.$3;
     Palette.style = look.$6;
+    Palette.softAccent = look.$13;
     // (the light look: flat blocks, no glass)
     Palette.depth = look.$9 ? 0 : look.$7;
     Palette.bg = look.$8;

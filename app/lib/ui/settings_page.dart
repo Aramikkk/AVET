@@ -2704,10 +2704,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.69',
+          '09.12',
+          'Цвет акцента выбирается одной полосой: нажмите на неё и прокручивайте вверх или вниз. Добавлено десять новых цветов. В Atlas есть переключатель «Мягкий оттенок»: акцент становится спокойнее и темнее. В AVET Mini появились пять оформлений со своими фонами.',
+          true,
+        ),
+        entry(
           '2.3.68',
           '08.12',
           'Появился AVET для Windows 10 и 11 и лёгкая версия AVET Mini. С выключенным экраном фоновые замеры идут в десять раз реже: батарея расходуется меньше. Уведомление не врёт, пока приложение свёрнуто, а VPN, включённый из шторки, приложение сразу видит. Карточка с кнопкой включения есть и до первого подключения. Тонкие линии между вкладками, мульти-серверами и режимами.',
-          true,
+          false,
         ),
         entry(
           '2.3.61',
@@ -4183,90 +4189,31 @@ class _Themes extends ConsumerWidget {
         _caption(context, 'ЦВЕТ АКЦЕНТА'),
         Paper(
           radius: 18,
-          padding: const EdgeInsets.fromLTRB(10, 16, 10, 8),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final (k, list) in [
-                [
-                  for (var n = 0; n < Palette.brightAccents; n++)
-                    if (!Palette.hiddenAccents.contains(n)) n,
-                  Palette.monoAccent,
-                ],
-                [
-                  for (
-                    var n = Palette.brightAccents;
-                    n < Palette.accents.length;
-                    n++
-                  )
-                    if (n != Palette.monoAccent) n,
-                ],
-              ].indexed) ...[
-                if (k == 1)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 12, 6, 8),
-                    child: Text(
-                      'Яркие и неоновые',
-                      style: mono(context, 12, colour: soft, spacing: 0),
-                    ),
-                  ),
-                GridView.count(
-                  crossAxisCount: 6,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 2,
-                  childAspectRatio: .66,
+              _AccentStrip(
+                chosen: chosenAccent < 0
+                    ? (r.style >= 1 ? 18 : 0)
+                    : chosenAccent,
+                onPick: (i) => engine.setRules(r.copyWith(accent: i)),
+              ),
+              if (r.style == 3) ...[
+                const SizedBox(height: 10),
+                Row(
                   children: [
-                    for (final i in list)
-                      Builder(
-                        builder: (context) {
-                          final name = Palette.accentNames[i];
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => engine.setRules(r.copyWith(accent: i)),
-                            child: Column(
-                              children: [
-                                Container(
-                                  width: 50,
-                                  height: 50,
-                                  padding: const EdgeInsets.all(3),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color:
-                                          (chosenAccent == i ||
-                                              (chosenAccent < 0 &&
-                                                  i == (r.style >= 1 ? 18 : 0)))
-                                          ? ink
-                                          : Colors.transparent,
-                                      width: 2.2,
-                                    ),
-                                  ),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: Palette.accentOn(i, dark),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: mono(
-                                    context,
-                                    11,
-                                    colour: soft,
-                                    spacing: 0,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                    Expanded(
+                      child: Text(
+                        'Мягкий оттенок',
+                        style: mono(context, 12, colour: soft, spacing: 0),
                       ),
+                    ),
+                    Switch(
+                      value: r.softAccent,
+                      onChanged: (v) =>
+                          engine.setRules(r.copyWith(softAccent: v)),
+                    ),
                   ],
                 ),
               ],
@@ -5153,6 +5100,154 @@ class _Backup extends ConsumerWidget {
           onTap: () => unawaited(importIt()),
         ),
       ],
+    );
+  }
+}
+
+/// The accent as one strip: it shows the chosen colour; a tap opens a wheel of colour bars, and a scroll up or down picks
+/// (the colour is set when the wheel stops); a tap on the middle bar closes it.
+class _AccentStrip extends StatefulWidget {
+  const _AccentStrip({required this.chosen, required this.onPick});
+  final int chosen;
+  final ValueChanged<int> onPick;
+
+  @override
+  State<_AccentStrip> createState() => _AccentStripState();
+}
+
+class _AccentStripState extends State<_AccentStrip> {
+  static const _extent = 54.0;
+  bool _open = false;
+  FixedExtentScrollController? _wheel;
+  int _at = 0;
+
+  static final List<int> _order = [
+    for (var n = 0; n < Palette.accents.length; n++)
+      if (!Palette.hiddenAccents.contains(n) && n != Palette.monoAccent) n,
+    Palette.monoAccent,
+  ];
+
+  @override
+  void dispose() {
+    _wheel?.dispose();
+    super.dispose();
+  }
+
+  Widget _bar(int i, bool dark, {double height = 46, double near = 0}) {
+    final c = Palette.accentFor(i, Palette.style, dark);
+    final on = c.computeLuminance() > .5
+        ? const Color(0xFF151515)
+        : Colors.white;
+    return Container(
+      height: height + 8 * near,
+      margin: EdgeInsets.symmetric(
+        vertical: 4 * (1 - near),
+        horizontal: 10 * (1 - near),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: c,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        Palette.accentNames[i],
+        style: mono(
+          context,
+          13,
+          colour: on,
+          spacing: 0,
+          weight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = isDark(context);
+    if (!_open) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _at = _order.indexOf(widget.chosen).clamp(0, _order.length - 1);
+          _wheel?.dispose();
+          _wheel = FixedExtentScrollController(initialItem: _at);
+          setState(() => _open = true);
+        },
+        child: Stack(
+          alignment: Alignment.centerRight,
+          children: [
+            _bar(widget.chosen, dark, height: 52),
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: Icon(
+                Icons.unfold_more_rounded,
+                color:
+                    Palette.accentFor(
+                          widget.chosen,
+                          Palette.style,
+                          dark,
+                        ).computeLuminance() >
+                        .5
+                    ? const Color(0xFF151515)
+                    : Colors.white,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return SizedBox(
+      height: _extent * 5,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          NotificationListener<ScrollEndNotification>(
+            onNotification: (_) {
+              widget.onPick(_order[_at]);
+              return false;
+            },
+            child: ListWheelScrollView.useDelegate(
+              controller: _wheel,
+              itemExtent: _extent,
+              diameterRatio: 100,
+              perspective: .0001,
+              overAndUnderCenterOpacity: .5,
+              physics: const FixedExtentScrollPhysics(),
+              onSelectedItemChanged: (n) => _at = n,
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: _order.length,
+                builder: (context, n) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (n == _at) {
+                      widget.onPick(_order[n]);
+                      setState(() => _open = false);
+                    } else {
+                      _wheel?.animateToItem(
+                        n,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOut,
+                      );
+                    }
+                  },
+                  child: AnimatedBuilder(
+                    animation: _wheel!,
+                    builder: (context, _) {
+                      final at = _wheel!.hasClients
+                          ? _wheel!.offset / _extent
+                          : _at.toDouble();
+                      final near = (1 - (at - n).abs()).clamp(0.0, 1.0);
+                      return _bar(_order[n], dark, near: near);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

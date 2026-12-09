@@ -63,7 +63,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage>
                     : 'Чтобы телефон не выключал VPN в фоне',
               ),
               trailing: _free == true
-                  ? const Icon(Icons.check_rounded, color: accent)
+                  ? Icon(Icons.check_rounded, color: accent)
                   : const Icon(Icons.chevron_right_rounded),
               onTap: _free == true
                   ? null
@@ -71,6 +71,18 @@ class _GeneralPageState extends ConsumerState<GeneralPage>
             ),
           ],
         ),
+        const Caption('Оформление'),
+        GlassCard(
+          children: [
+            Chips<int>(
+              values: [for (var i = 0; i < MiniLook.all.length; i++) i],
+              label: (v) => MiniLook.all[v].name,
+              value: r.miniLook,
+              onChanged: (v) => engine.setRules(r.copyWith(miniLook: v)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         const Caption('Тема'),
         GlassCard(
           children: [

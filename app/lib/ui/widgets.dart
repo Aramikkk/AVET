@@ -54,6 +54,17 @@ abstract final class Palette {
     Color(0xFFFFFFFF),
     // terminal green (the green of code on a dark screen)
     Color(0xFF18E05A),
+    // ten more (the last places: the others keep theirs)
+    Color(0xFFFFB7C5),
+    Color(0xFFFF6F61),
+    Color(0xFFC8702A),
+    Color(0xFFD9B310),
+    Color(0xFF8FA31E),
+    Color(0xFF0FA968),
+    Color(0xFF1F7A5A),
+    Color(0xFF6C8EAD),
+    Color(0xFF9B59B6),
+    Color(0xFFE75480),
   ];
 
   /// the place of the black-and-white accent: by day the accent's blocks are white, by night dark; the plates that stand
@@ -93,10 +104,25 @@ abstract final class Palette {
 
   /// The accent the settings ask for: [index] of the palette, or (-1) the style's own (red; blue in the flat looks).
   static Color accentFor(int index, int style, bool dark) {
-    if (index < 0) {
-      return accentOn(style >= 1 ? 18 : 0, dark);
+    final i = index < 0 ? (style >= 1 ? 18 : 0) : index;
+    final c = accentOn(i, dark);
+    // (the softer shade is Atlas's; the ink and the black-and-white one stay as they are)
+    if (softAccent && style == 3 && i != inkAccent && i != monoAccent) {
+      return soften(c);
     }
-    return accentOn(index, dark);
+    return c;
+  }
+
+  /// whether the accent is shown in its softer shade (the Themes setting; Atlas only)
+  static bool softAccent = false;
+
+  /// The softer shade of a colour: 85% of its saturation and 88% of its lightness (a little less glare, the colour still lively).
+  static Color soften(Color c) {
+    final hsl = HSLColor.fromColor(c);
+    return hsl
+        .withSaturation(hsl.saturation * .85)
+        .withLightness(hsl.lightness * .88)
+        .toColor();
   }
 
   static const accentNames = [
@@ -138,6 +164,16 @@ abstract final class Palette {
     'Малина',
     'Без акцента',
     'Терминал',
+    'Сакура',
+    'Коралл',
+    'Медь',
+    'Горчица',
+    'Оливка',
+    'Изумруд',
+    'Хвоя',
+    'Сталь',
+    'Аметист',
+    'Роза',
   ];
 
   /// the accent in use (the Themes setting changes it)
