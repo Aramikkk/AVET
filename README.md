@@ -170,12 +170,12 @@
 - Пять оформлений со своими фонами и акцентами: Стекло, Лес, Океан, Графит и Рубин (Настройки → Общие → Оформление).
 
 <p align="center">
-  <img src="docs/showcase/mini_home.jpg?v=101" width="280" alt="AVET Mini на Wi-Fi">
+  <img src="docs/showcase/mini_home.jpg?v=1003" width="280" alt="AVET Mini на Wi-Fi">
   <img src="docs/showcase/mini_home_lte.jpg?v=101" width="280" alt="AVET Mini на LTE: серверы белых списков и обычные">
 </p>
 
 <p align="center">
-  <img src="docs/showcase/mini_looks.jpg?v=1002" width="90%" alt="AVET Mini: Стекло, Лес, Океан, Графит и Рубин">
+  <img src="docs/showcase/mini_looks.png?v=1003" width="90%" alt="AVET Mini: Стекло, Лес, Океан, Графит и Рубин">
 </p>
 
 **Установка:** `AVET-Mini-<версия>-arm64.apk` для большинства телефонов или `-v7a.apk` для старых 32-битных (Android 7.0+). 32-битная сборка пока не проверена на настоящем устройстве. Mini можно поставить рядом с AVET: включённым в каждый момент остаётся один из них.

@@ -139,12 +139,12 @@ A light version with just the essentials: one big button and a list of countries
 - Five looks with their own sheets and accents: Glass, Forest, Ocean, Graphite and Ruby (Settings → General → Look).
 
 <p align="center">
-  <img src="docs/showcase/mini_home.jpg?v=101" width="280" alt="AVET Mini on Wi-Fi">
+  <img src="docs/showcase/mini_home.jpg?v=1003" width="280" alt="AVET Mini on Wi-Fi">
   <img src="docs/showcase/mini_home_lte.jpg?v=101" width="280" alt="AVET Mini on LTE: whitelist servers and ordinary ones">
 </p>
 
 <p align="center">
-  <img src="docs/showcase/mini_looks.jpg?v=1002" width="90%" alt="AVET Mini: Glass, Forest, Ocean, Graphite and Ruby">
+  <img src="docs/showcase/mini_looks.png?v=1003" width="90%" alt="AVET Mini: Glass, Forest, Ocean, Graphite and Ruby">
 </p>
 
 **Install:** `AVET-Mini-<version>-arm64.apk` for most phones or `-v7a.apk` for old 32-bit ones (Android 7.0+). The 32-bit build has not been tried on a real device yet.
