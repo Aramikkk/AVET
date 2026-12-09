@@ -140,7 +140,7 @@ A light version with just the essentials: one big button and a list of countries
 
 <p align="center">
   <img src="docs/showcase/mini_home.jpg?v=1003" width="280" alt="AVET Mini on Wi-Fi">
-  <img src="docs/showcase/mini_home_lte.jpg?v=101" width="280" alt="AVET Mini on LTE: whitelist servers and ordinary ones">
+  <img src="docs/showcase/mini_home_lte.jpg?v=1003" width="280" alt="AVET Mini on LTE: whitelist servers and ordinary ones">
 </p>
 
 <p align="center">

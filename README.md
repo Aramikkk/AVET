@@ -171,7 +171,7 @@
 
 <p align="center">
   <img src="docs/showcase/mini_home.jpg?v=1003" width="280" alt="AVET Mini на Wi-Fi">
-  <img src="docs/showcase/mini_home_lte.jpg?v=101" width="280" alt="AVET Mini на LTE: серверы белых списков и обычные">
+  <img src="docs/showcase/mini_home_lte.jpg?v=1003" width="280" alt="AVET Mini на LTE: серверы белых списков и обычные">
 </p>
 
 <p align="center">
