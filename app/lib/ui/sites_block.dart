@@ -1,3 +1,4 @@
+import 'package:avet/data/app_names.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -99,7 +100,7 @@ class SitesBlock extends ConsumerWidget {
     final pillInk = multi ? Palette.paper(dark) : ink;
     // one size for all the names: the longest has to fit its column, the others are drawn as large as it is
     final names = [
-      for (final k in s.rules.homeSites) (serviceNames[k] ?? k).toUpperCase(),
+      for (final k in s.rules.homeSites) (serviceNames[k] ?? (k.startsWith('app-') ? AppNames.label(k.substring(4)) : k)).toUpperCase(),
     ];
     var nameSize = 10.0;
     if (names.isNotEmpty && width.isFinite) {
@@ -184,7 +185,7 @@ class SitesBlock extends ConsumerWidget {
               for (final k in s.rules.homeSites)
                 Expanded(
                   child: _Column(
-                    name: serviceNames[k] ?? k,
+                    name: serviceNames[k] ?? (k.startsWith('app-') ? AppNames.label(k.substring(4)) : k),
                     ms: s.sites[k],
                     slowAt: s.slowAt,
                     barHeight: barHeight,

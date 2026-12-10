@@ -1,3 +1,4 @@
+import 'package:avet/data/app_names.dart';
 import 'dart:async';
 import 'dart:io' show InternetAddressType, NetworkInterface, Platform;
 import 'dart:math' as math;
@@ -333,7 +334,7 @@ class AtlasHome extends ConsumerWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  serviceNames[k] ?? k,
+                  serviceNames[k] ?? (k.startsWith('app-') ? AppNames.label(k.substring(4)) : k),
                   maxLines: 1,
                   style: mono(context, 11, colour: soft, spacing: 0),
                 ),

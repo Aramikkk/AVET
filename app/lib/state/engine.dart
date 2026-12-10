@@ -136,6 +136,8 @@ class RuleSettings {
     this.strategy = 3,
     this.homeServer = false,
     this.customApps = const [],
+    this.removedServices = const [],
+    this.siteOrder = const [],
     this.userSites = const [],
     this.siteGroupsLte = false,
     this.sitesSeen = false,
@@ -454,6 +456,10 @@ class RuleSettings {
 
   /// apps the user gave a server group of their own (package names)
   final List<String> customApps;
+  final List<String> removedServices;
+
+  /// User-defined order of the multi-server applications.
+  final List<String> siteOrder;
 
   /// sites routed by hand: [{'d': domain, 'vpn': bool}]
   final List<Map<String, Object?>> userSites;
@@ -643,6 +649,8 @@ class RuleSettings {
     int? strategy,
     bool? homeServer,
     List<String>? customApps,
+    List<String>? removedServices,
+    List<String>? siteOrder,
     List<Map<String, Object?>>? userSites,
     bool? siteGroupsLte,
     bool? sitesSeen,
@@ -745,6 +753,8 @@ class RuleSettings {
     strategy: strategy ?? this.strategy,
     homeServer: homeServer ?? this.homeServer,
     customApps: customApps ?? this.customApps,
+    removedServices: removedServices ?? this.removedServices,
+    siteOrder: siteOrder ?? this.siteOrder,
     userSites: userSites ?? this.userSites,
     siteGroupsLte: siteGroupsLte ?? this.siteGroupsLte,
     fewPolls: fewPolls ?? this.fewPolls,
@@ -790,7 +800,11 @@ class RuleSettings {
     siteGroups: siteGroups,
     siteGroupsLte: siteGroupsLte,
     siteGroupsTolerance: siteTol,
-    siteKeys: homeSites,
+    siteKeys: [
+      for (final s in services)
+        if (!removedServices.contains(s.key)) s.key,
+    ],
+    excludedSiteKeys: removedServices,
     customApps: customApps,
     userSites: [
       for (final u in userSites) (domain: '${u['d']}', vpn: u['vpn'] != false),
@@ -884,6 +898,8 @@ class RuleSettings {
     'strategy': strategy,
     'homeServer': homeServer,
     'customApps': customApps,
+    'removedServices': removedServices,
+    'siteOrder': siteOrder,
     'userSites': userSites,
     'sitesLte': siteGroupsLte,
     'sitesSeen': sitesSeen || siteGroups || siteGroupsLte,
@@ -1105,6 +1121,10 @@ class RuleSettings {
     strategy: (r['strategy'] as int? ?? 2).clamp(0, 3),
     homeServer: r['homeServer'] == true,
     customApps: [for (final a in (r['customApps'] as List? ?? const [])) '$a'],
+    removedServices: [
+      for (final a in (r['removedServices'] as List? ?? const [])) '$a',
+    ],
+    siteOrder: [for (final a in (r['siteOrder'] as List? ?? const [])) '$a'],
     userSites: [
       for (final u in (r['userSites'] as List? ?? const []))
         if (u is Map && '${u['d']}'.isNotEmpty)
@@ -1804,12 +1824,19 @@ class Engine extends Notifier<EngineState> {
 
   @override
   EngineState build() {
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
     ref.onDispose(_stopLive);
     ref.onDispose(() {
       _autoTimer?.cancel();
       _homeTimer?.cancel();
     });
     unawaited(_load());
+    unawaited(
+      AppNames.loadInstalledLabels().then((_) {
+        if (!disposed) state = state.copyWith(rev: state.rev + 1);
+      }),
+    );
     return const EngineState();
   }
 
@@ -4299,10 +4326,12 @@ class Engine extends Notifier<EngineState> {
         await Future.wait([
           for (final k in state.rules.homeSites)
             () async {
-              final svc = services.firstWhere((e) => e.key == k);
+              final url = k.startsWith('app-')
+                  ? ConfigBuilder.testUrl
+                  : services.firstWhere((e) => e.key == k).url;
               // the app's own request through the tunnel, not the core's delay test: that one is written into the history
               // Auto chooses by, as if it were the server's own ping, and sent Auto away from a good server
-              out[k] = await _siteDelay(client, svc.url);
+              out[k] = await _siteDelay(client, url);
             }(),
         ]);
       } finally {

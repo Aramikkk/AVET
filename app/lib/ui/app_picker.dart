@@ -1,3 +1,4 @@
+import 'package:avet/config/rules.dart' show services;
 import 'dart:async';
 import 'package:avet/data/app_names.dart';
 import 'package:avet/platform/window_chrome.dart';
@@ -98,8 +99,8 @@ class _AppPickerState extends ConsumerState<AppPicker> {
                 a.pkg.toLowerCase().contains(q))
               a,
         ]..sort((a, b) {
-          final ca = chosen.contains(a.pkg) ? 0 : 1;
-          final cb = chosen.contains(b.pkg) ? 0 : 1;
+          final ca = !widget.custom && chosen.contains(a.pkg) ? 0 : 1;
+          final cb = !widget.custom && chosen.contains(b.pkg) ? 0 : 1;
           return ca != cb ? ca - cb : 0;
         });
     return SafeArea(
@@ -166,10 +167,36 @@ class _AppPickerState extends ConsumerState<AppPicker> {
                     itemCount: shown.length,
                     itemBuilder: (context, i) {
                       final a = shown[i];
-                      final on = chosen.contains(a.pkg);
+                      final matching = services.where(
+                        (service) => service.packages.contains(a.pkg),
+                      );
+                      final service = matching.isEmpty ? null : matching.first;
+                      final on =
+                          chosen.contains(a.pkg) ||
+                          (widget.custom &&
+                              service != null &&
+                              !r.removedServices.contains(service.key));
                       return InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () {
+                          if (widget.custom && service != null) {
+                            final key = service.key;
+                            engine.setRules(
+                              r.copyWith(
+                                removedServices: on
+                                    ? [...r.removedServices, key]
+                                    : r.removedServices
+                                          .where((item) => item != key)
+                                          .toList(),
+                                homeSites: on
+                                    ? r.homeSites
+                                          .where((item) => item != key)
+                                          .toList()
+                                    : r.homeSites,
+                              ),
+                            );
+                            return;
+                          }
                           final now = on
                               ? [
                                   for (final p in list)
@@ -178,7 +205,16 @@ class _AppPickerState extends ConsumerState<AppPicker> {
                               : [...list, a.pkg];
                           engine.setRules(
                             widget.custom
-                                ? r.copyWith(customApps: now)
+                                ? r.copyWith(
+                                    customApps: now,
+                                    homeSites: on
+                                        ? r.homeSites
+                                              .where(
+                                                (key) => key != 'app-${a.pkg}',
+                                              )
+                                              .toList()
+                                        : r.homeSites,
+                                  )
                                 : r.copyWith(apps: now),
                           );
                         },

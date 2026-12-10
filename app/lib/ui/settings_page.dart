@@ -6,6 +6,7 @@ import 'package:avet/update/update.dart';
 import 'package:avet/config/networks.dart';
 import 'package:avet/data/dns_servers.dart';
 import 'package:avet/data/server_name.dart';
+import 'package:avet/data/app_names.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/routing/routing.dart';
@@ -1575,14 +1576,36 @@ class _Routing extends ConsumerWidget {
   }
 }
 
-class _SiteServers extends ConsumerWidget {
+class _SiteServers extends ConsumerStatefulWidget {
   const _SiteServers();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SiteServers> createState() => _SiteServersState();
+}
+
+class _SiteServersState extends ConsumerState<_SiteServers> {
+  @override
+  void initState() {
+    super.initState();
+    AppNames.loadInstalledLabels().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final r = ref.watch(engineProvider.select((e) => e.rules));
     final engine = ref.read(engineProvider.notifier);
     final soft = Palette.soft(isDark(context));
+    final available = [
+      for (final e in serviceNames.entries)
+        if (!r.removedServices.contains(e.key)) e.key,
+      for (final pkg in r.customApps) 'app-$pkg',
+    ];
+    final ordered = [
+      ...r.siteOrder.where(available.contains).toSet(),
+      ...available.where((key) => !r.siteOrder.contains(key)),
+    ];
     return _Sub(
       title: 'Свой сервер для приложений',
       children: [
@@ -1637,60 +1660,88 @@ class _SiteServers extends ConsumerWidget {
             weight: FontWeight.w800,
           ),
         ),
-        for (final e in serviceNames.entries)
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            activeColor: Palette.red,
-            controlAffinity: ListTileControlAffinity.trailing,
-            title: Text(
-              e.value,
-              style: mono(context, 14, weight: FontWeight.w700),
-            ),
-            value: r.homeSites.contains(e.key),
-            onChanged: (v) {
-              final now = [...r.homeSites];
-              if (v == true) {
-                if (now.length >= 6) return;
-                now.add(e.key);
-              } else {
-                now.remove(e.key);
-              }
-              engine.setRules(r.copyWith(homeSites: now));
-            },
-          ),
-        const SizedBox(height: 18),
-        Text(
-          'СВОИ ПРИЛОЖЕНИЯ',
-          style: mono(
-            context,
-            11,
-            colour: soft,
-            spacing: 2.4,
-            weight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 6),
-        for (final pkg in r.customApps)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              pkg,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: mono(context, 13, weight: FontWeight.w700),
-            ),
-            trailing: IconButton(
-              icon: const Icon(Icons.delete_outline_rounded),
-              onPressed: () => engine.setRules(
-                r.copyWith(
-                  customApps: [
-                    for (final p in r.customApps)
-                      if (p != pkg) p,
-                  ],
-                ),
+        ReorderableListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          itemCount: ordered.length,
+          onReorder: (oldIndex, newIndex) {
+            final next = [...ordered];
+            if (newIndex > oldIndex) newIndex--;
+            next.insert(newIndex, next.removeAt(oldIndex));
+            engine.setRules(
+              r.copyWith(
+                siteOrder: next,
+                homeSites: next.where(r.homeSites.contains).toList(),
               ),
-            ),
-          ),
+            );
+          },
+          itemBuilder: (context, index) {
+            final key = ordered[index];
+            return ListTile(
+              key: ValueKey(key),
+              contentPadding: EdgeInsets.zero,
+              leading: Checkbox(
+                activeColor: Palette.red,
+                value: r.homeSites.contains(key),
+                onChanged: (v) {
+                  final selected = {...r.homeSites};
+                  if (v == true) {
+                    if (selected.length >= 6) return;
+                    selected.add(key);
+                  } else {
+                    selected.remove(key);
+                  }
+                  engine.setRules(
+                    r.copyWith(
+                      homeSites: ordered.where(selected.contains).toList(),
+                    ),
+                  );
+                },
+              ),
+              title: Text(
+                serviceNames[key] ?? AppNames.label(key.substring(4)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: mono(context, 14, weight: FontWeight.w700),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Удалить',
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    onPressed: () => engine.setRules(
+                      r.copyWith(
+                        homeSites: r.homeSites
+                            .where((item) => item != key)
+                            .toList(),
+                        siteOrder: ordered
+                            .where((item) => item != key)
+                            .toList(),
+                        customApps: key.startsWith('app-')
+                            ? r.customApps
+                                  .where((pkg) => pkg != key.substring(4))
+                                  .toList()
+                            : r.customApps,
+                        removedServices: key.startsWith('app-')
+                            ? r.removedServices
+                            : [...r.removedServices, key],
+                      ),
+                    ),
+                  ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Icon(Icons.drag_handle_rounded, color: soft),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
         const SizedBox(height: 6),
         _BigButton(
           label: 'Добавить приложение',

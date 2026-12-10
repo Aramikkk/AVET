@@ -11,6 +11,7 @@ class RuleOptions {
     this.siteGroupsLte = false,
     this.siteGroupsTolerance = 80,
     this.siteKeys = const [],
+    this.excludedSiteKeys = const [],
     this.customApps = const [],
     this.userSites = const [],
     this.aiGroup = false,
@@ -42,6 +43,7 @@ class RuleOptions {
 
   /// the services that get a group (the ones the home screen shows); empty: every one
   final List<String> siteKeys;
+  final List<String> excludedSiteKeys;
 
   /// apps of the user's own that get a server group of their own (a package name each)
   final List<String> customApps;
@@ -469,7 +471,8 @@ abstract final class Rules {
           url: 'https://chatgpt.com/cdn-cgi/trace',
           tolerance: 5000,
         );
-      } else if ((o.siteGroups || o.siteGroupsLte) &&
+      } else if (!o.excludedSiteKeys.contains(s.key) &&
+          (o.siteGroups || o.siteGroupsLte) &&
           (o.siteKeys.isEmpty || o.siteKeys.contains(s.key))) {
         route2(
           'site-${s.key}',

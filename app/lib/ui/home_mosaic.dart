@@ -1,3 +1,4 @@
+import 'package:avet/data/app_names.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -689,7 +690,7 @@ class _SitesTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    serviceNames[k] ?? k,
+                    serviceNames[k] ?? (k.startsWith('app-') ? AppNames.label(k.substring(4)) : k),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Mosaic.label(muted),

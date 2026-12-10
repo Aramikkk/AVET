@@ -49,6 +49,22 @@ abstract final class AppNames {
 
   static void seen(String app, String path) => _paths[app] = path;
 
+  /// Loads Android package labels for displaying the user's selected apps.
+  static Future<void> loadInstalledLabels() async {
+    try {
+      final apps = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        'installedApps',
+      );
+      for (final app in apps ?? const <Map<Object?, Object?>>[]) {
+        final pkg = app['pkg'];
+        final label = app['label'];
+        if (pkg is String && label is String && label.isNotEmpty) {
+          _resolved[pkg] = label;
+        }
+      }
+    } catch (_) {}
+  }
+
   /// An app's icon (PNG), once the system has given it.
   static Uint8List? iconOf(String app) => _icons[app];
 
