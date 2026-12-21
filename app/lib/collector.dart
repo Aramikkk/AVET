@@ -6,6 +6,7 @@ import 'package:avet/core/control.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/data/history.dart';
 import 'package:avet/state/broken.dart';
+import 'package:avet/state/slow_auto.dart';
 import 'package:avet/state/collector_pace.dart';
 import 'package:avet/state/engine.dart' show Engine, RuleSettings;
 import 'package:flutter/services.dart';
@@ -20,7 +21,10 @@ Future<void> collectorMain(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final collector = _Collector(args.isEmpty ? '' : args.first);
   const MethodChannel('avet/collector').setMethodCallHandler((call) async {
-    if (call.method == 'flush') collector.save(force: true);
+    if (call.method == 'flush') {
+      collector._stopped = true;
+      collector.save(force: true);
+    }
     if (call.method == 'screen') collector.screen(call.arguments == true);
     return true;
   });
@@ -40,6 +44,9 @@ class _Collector {
   DateTime since = DateTime.now();
   List<int?> pings = [];
   RuleSettings rules = const RuleSettings();
+  bool _stopped = false;
+  final _slowAuto = SlowAuto();
+  String? _lastSlowSource;
   bool _probing = false;
   bool _asking = false;
   bool _answered = false;
@@ -270,6 +277,32 @@ class _Collector {
       d ??= await _httpDelay(target);
       if (d != null) _answered = true;
       if (!_answered) return;
+      final c = _control;
+      if (c != null && !_stopped) {
+        // Resolve the active server tag only on slow/lost probes: zero extra control calls while healthy.
+        final source = (d == null || d >= 500)
+            ? (_lastSlowSource = await _activeServer(c))
+            : _lastSlowSource;
+        unawaited(
+          _slowAuto.check(
+            c,
+            d,
+            url: target,
+            source: source,
+            log: _say,
+            active: () => !_stopped && _control == c,
+            avoid: (tag) =>
+                _bad[tag] != null &&
+                DateTime.now().difference(_bad[tag]!) <
+                    const Duration(minutes: 10),
+            save: (tag, group, until) {
+              _writeTemp(tag, until, group);
+              _probeClient?.close();
+              _probeClient = null;
+            },
+          ),
+        );
+      }
       _probes++;
       unawaited(_checkTemp());
       if (d == null) {
@@ -289,6 +322,22 @@ class _Collector {
       }
     } finally {
       _probing = false;
+    }
+  }
+
+  Future<String?> _activeServer(Control c) async {
+    try {
+      final raw = await c.call('GET', '/proxies/select');
+      final chosen = raw is Map ? '${raw['now'] ?? ''}' : '';
+      if (chosen.isEmpty) return null;
+      if (chosen.startsWith('auto')) {
+        final group = await c.call('GET', '/proxies/$chosen');
+        final now = group is Map ? '${group['now'] ?? ''}' : '';
+        return now.isEmpty ? null : now;
+      }
+      return chosen;
+    } catch (_) {
+      return null;
     }
   }
 

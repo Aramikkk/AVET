@@ -359,8 +359,10 @@ class _Tiles extends StatelessWidget {
         );
         // the VPN's tile differs from the others by its tint: by day white with a bluish breath, by night a graphite with
         // a blue breath
-        final invInk = dark ? const Color(0xFFF2F2EE) : Palette.ink(false);
-        final invSoft = dark ? const Color(0xFF9A9A95) : Palette.soft(false);
+        final invInk = dark ? Palette.nightInk : Palette.ink(false);
+        final invSoft = dark && !Palette.neutralMono
+            ? const Color(0xFF9A9A95)
+            : Palette.soft(dark);
         final invFill = dark
             ? const Color(0xFF2B2D35)
             : const Color(0xFFE6EEFB);

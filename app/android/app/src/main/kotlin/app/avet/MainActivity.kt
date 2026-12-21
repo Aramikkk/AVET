@@ -509,6 +509,7 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(
                     mapOf(
                         "running" to AvetService.running,
+                        "startedAt" to AvetService.startedAt,
                         "error" to AvetService.lastError,
                         "network" to AvetService.network,
                         "switches" to AvetService.switches,

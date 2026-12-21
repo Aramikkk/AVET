@@ -319,6 +319,37 @@ abstract final class Rules {
     return s;
   }
 
+  /// Recognizes an IPv4/IPv6 address or CIDR (e.g. `91.225.77.221` -> `91.225.77.221/32`, `10.0.0.0/8`),
+  /// returning the normalized CIDR string or null if [typed] is a domain name.
+  static String? cidrOf(String typed) {
+    final s = typed.trim();
+    if (s.isEmpty || s.contains(RegExp(r'[\s,;]'))) return null;
+    final slash = s.indexOf('/');
+    final host = slash >= 0 ? s.substring(0, slash) : s;
+    final prefixStr = slash >= 0 ? s.substring(slash + 1) : null;
+    final prefix = prefixStr == null ? null : int.tryParse(prefixStr);
+    if (prefixStr != null && (prefix == null || prefix < 0)) return null;
+    final parts = host.split('.');
+    if (parts.length == 4 &&
+        parts.every((p) {
+          final n = int.tryParse(p);
+          return n != null && n >= 0 && n <= 255 && p == '$n';
+        })) {
+      final p = prefix ?? 32;
+      return p <= 32 ? '$host/$p' : null;
+    }
+    if (host.contains(':')) {
+      try {
+        Uri.parseIPv6Address(host);
+        final p = prefix ?? 128;
+        return p <= 128 ? '$host/$p' : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   /// [config] with the rules of [o] added. [wifi] and [mobile] are the networks' server tags: a service's group takes
   /// the servers of the network the phone is on (a rule for each network, by sing-box's `network_type`).
   static Map<String, Object?> apply(
@@ -514,12 +545,15 @@ abstract final class Rules {
       );
       rules.insertAll(hijack < 0 ? 0 : hijack + 1, [
         for (final u in o.userSites)
-          {
-            'domain_suffix': [u.domain],
-            'outbound': u.vpn
+          () {
+            final cidr = cidrOf(u.domain);
+            final outbound = u.vpn
                 ? ConfigBuilder.selectTag
-                : ConfigBuilder.directTag,
-          },
+                : ConfigBuilder.directTag;
+            return cidr != null
+                ? {'ip_cidr': [cidr], 'outbound': outbound}
+                : {'domain_suffix': [u.domain], 'outbound': outbound};
+          }(),
       ]);
     }
     return config;

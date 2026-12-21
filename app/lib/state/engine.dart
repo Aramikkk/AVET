@@ -7,6 +7,7 @@ import 'package:avet/data/countries.dart';
 import 'package:avet/data/home_cities.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/broken.dart';
+import 'package:avet/state/slow_auto.dart';
 import 'package:avet/config/config_builder.dart';
 import 'package:avet/config/networks.dart';
 import 'package:avet/config/rule_lists.dart';
@@ -1799,6 +1800,7 @@ class Engine extends Notifier<EngineState> {
   Timer? _ipTimer;
   bool _measuring = false;
   StreamSubscription<({int up, int down})>? _traffic;
+  final _slowAuto = SlowAuto();
   bool _probing = false;
 
   /// the traffic and the ping over time, kept on disk (what the Statistics show)
@@ -1902,7 +1904,7 @@ class Engine extends Notifier<EngineState> {
       // the service is already up (started at the phone's boot, or again by the system): taken over with the key of
       // its core, so the screen reads the core as after a start made here
       final secret = _runningSecret();
-      if (secret != null) _takeUp(secret);
+      if (secret != null) _takeUp(secret, st?['startedAt'] as int?);
     }
     _homeTimer = Timer.periodic(
       const Duration(seconds: 8),
@@ -1921,7 +1923,7 @@ class Engine extends Notifier<EngineState> {
   }
 
   /// The running service taken over with the key of its core.
-  void _takeUp(String secret) {
+  void _takeUp(String secret, int? startedAt) {
     _control = Control(secret);
     _sessionSecret = secret;
     _answered = false;
@@ -1930,7 +1932,9 @@ class Engine extends Notifier<EngineState> {
     // the session goes on where the closed app left it: the time since the start, the ping history, the flows
     final saved = _readSession(secret);
     state = state.copyWith(
-      since: saved?.since ?? DateTime.now(),
+      since: startedAt != null && startedAt > 0
+          ? DateTime.fromMillisecondsSinceEpoch(startedAt)
+          : saved?.since ?? DateTime.now(),
       pings: saved?.pings ?? const [],
     );
     _resolveApps();
@@ -1954,7 +1958,7 @@ class Engine extends Notifier<EngineState> {
       final secret = _runningSecret();
       if (secret == null) return;
       state = state.copyWith(phase: Phase.on);
-      _takeUp(secret);
+      _takeUp(secret, st?['startedAt'] as int?);
       _speedSoon();
     } catch (_) {}
   }
@@ -4073,7 +4077,10 @@ class Engine extends Notifier<EngineState> {
         history?.load();
         final saved = _readSession(secret);
         if (saved != null) {
-          state = state.copyWith(since: saved.since, pings: saved.pings);
+          state = state.copyWith(
+            since: state.since ?? saved.since,
+            pings: saved.pings,
+          );
         }
         _resolveApps();
       }
@@ -4202,6 +4209,15 @@ class Engine extends Notifier<EngineState> {
           error: st?['error'] as String?,
         );
         return;
+      }
+      final startedAt = st?['startedAt'] as int?;
+      if (startedAt != null &&
+          startedAt > 0 &&
+          state.on &&
+          state.since?.millisecondsSinceEpoch != startedAt) {
+        state = state.copyWith(
+          since: DateTime.fromMillisecondsSinceEpoch(startedAt),
+        );
       }
       final net = (st?['network'] as String?) ?? '';
       final network = net.isEmpty ? 'wifi' : net;
@@ -4360,9 +4376,14 @@ class Engine extends Notifier<EngineState> {
   /// how many rounds in a row each service has been slow (red)
   final _slowRounds = <String, int>{};
 
-  /// A service that did not answer through its own server, or has been slow (red) two rounds in a row (multi-server
-  /// mode): its group compares its servers now, not at its next check (up to two minutes away), and takes another one
-  /// if a better one answers.
+  /// Whether a multi-server service needs an immediate group retest: silent, severely degraded (>=2000ms), or
+  /// slow for two consecutive rounds.
+  static bool siteNeedsRetest(int? ms, int slowRounds) =>
+      ms == null || ms >= 2000 || slowRounds >= 2;
+
+  /// A service that did not answer through its own server, jumped to >= 2000 ms, or has been slow (red) two rounds in
+  /// a row (multi-server mode): its group compares its servers now, not at its next check (up to two minutes away),
+  /// and takes another one if a better one answers. Supports built-in services, the AI group, and custom apps (`app-*`).
   void _retestSilent(Map<String, int?> out) {
     final c = _control;
     if (c == null || !state.on) return;
@@ -4374,14 +4395,21 @@ class Engine extends Notifier<EngineState> {
     for (final e in out.entries) {
       final ms = e.value;
       final slow = ms != null && ms >= state.slowAt;
-      _slowRounds[e.key] = slow ? (_slowRounds[e.key] ?? 0) + 1 : 0;
-      final bad = ms == null || (_slowRounds[e.key] ?? 0) >= 2;
+      final rounds = slow ? (_slowRounds[e.key] ?? 0) + 1 : 0;
+      _slowRounds[e.key] = rounds;
+      final bad = siteNeedsRetest(ms, rounds);
       if (!bad || !state.siteServers.containsKey(e.key)) continue;
-      final svc = services.where((x) => x.key == e.key).firstOrNull;
-      if (svc == null) continue;
-      final ai = svc.ai && state.rules.aiGroup;
+      final customApp = e.key.startsWith('app-');
+      final svc = customApp
+          ? null
+          : services.where((x) => x.key == e.key).firstOrNull;
+      if (!customApp && svc == null) continue;
+      final ai = svc != null && svc.ai && state.rules.aiGroup;
       if (!ai && !multi) continue;
       final tag = ai ? 'ai-$net' : 'site-${e.key}-$net';
+      final testUrl = ai
+          ? 'https://chatgpt.com/cdn-cgi/trace'
+          : (customApp ? ConfigBuilder.testUrl : svc!.url);
       final last = _retestedAt[tag];
       if (last != null && now.difference(last) < const Duration(seconds: 30)) {
         continue;
@@ -4392,15 +4420,28 @@ class Engine extends Notifier<EngineState> {
       diag(
         'sites: ${e.key} ${ms == null ? 'silent' : 'slow ($ms ms)'}, its servers compared now',
       );
-      unawaited(
-        c
-            .call(
-              'GET',
-              '/group/${Uri.encodeComponent(tag)}/delay?url=${Uri.encodeQueryComponent(ai ? 'https://chatgpt.com/cdn-cgi/trace' : svc.url)}&timeout=8000',
-            )
-            .then((_) => _refresh())
-            .catchError((_) {}),
-      );
+      final before = state.siteServers[e.key];
+      final smart = state.rules.strategy == 3;
+      final groupPath =
+          '/group/${Uri.encodeComponent(tag)}/delay?url=${Uri.encodeQueryComponent(testUrl)}&timeout=8000';
+      unawaited(() async {
+        try {
+          await c.call('GET', groupPath);
+          await _refresh();
+          // Smart mode requires two consecutive rounds to leave a responding-but-slow server.
+          if (smart &&
+              before != null &&
+              state.on &&
+              c == _control &&
+              state.siteServers[e.key] == before) {
+            await Future<void>.delayed(const Duration(seconds: 2));
+            if (state.on && c == _control) {
+              await c.call('GET', groupPath);
+              await _refresh();
+            }
+          }
+        } catch (_) {}
+      }());
     }
     // a look again soon, through the server it is on now
     if (asked) {
@@ -4525,7 +4566,37 @@ class Engine extends Notifier<EngineState> {
       var d = await _httpDelay(target);
       d ??= await _httpDelay(target);
       if (d != null) _answered = true;
+      if (c != _control || state.current != tag || speed.value.running) return;
       _rescueIfSilent(d);
+      final net = state.network;
+      unawaited(
+        _slowAuto.check(
+          c,
+          d,
+          url: target,
+          source: tag,
+          log: diag,
+          avoid: _badNow,
+          active: () =>
+              _foreground &&
+              state.on &&
+              !state.offline &&
+              !speed.value.running &&
+              !bestRunning.value &&
+              c == _control &&
+              state.network == net &&
+              state.current == tag &&
+              (state.selected?.startsWith('auto') ?? false),
+          save: (pick, group, until) {
+            _temp = (tag: pick, until: until);
+            _writeTemp();
+            state = state.copyWith(selected: pick);
+            _probeClient?.close();
+            _probeClient = null;
+            unawaited(_refresh());
+          },
+        ),
+      );
       if (!_answered) return;
       // (a probe that began before a speed test and ended in it is not counted)
       if (speed.value.running) return;

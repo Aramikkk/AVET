@@ -71,4 +71,64 @@ void main() {
       }
     },
   );
+
+  test(
+    'raw IPv4, IPv6 and CIDR user sites become ip_cidr rules instead of domain_suffix',
+    () {
+      expect(Rules.cidrOf('91.225.77.221'), '91.225.77.221/32');
+      expect(Rules.cidrOf('10.20.0.0/16'), '10.20.0.0/16');
+      expect(Rules.cidrOf('2001:db8::1'), '2001:db8::1/128');
+      expect(Rules.cidrOf('example.com'), isNull);
+      expect(Rules.cidrOf('999.1.1.1'), isNull);
+
+      final c = _config(
+        const RuleOptions(
+          userSites: [
+            (domain: '91.225.77.221', vpn: false),
+            (domain: '10.20.0.0/16', vpn: true),
+            (domain: 'example.com', vpn: false),
+          ],
+        ),
+      );
+      final rules = ((c['route']! as Map)['rules']! as List).cast<Map>();
+      final hijack = rules.indexWhere((r) => r['action'] == 'hijack-dns');
+      expect(rules[hijack + 1], {
+        'ip_cidr': ['91.225.77.221/32'],
+        'outbound': ConfigBuilder.directTag,
+      });
+      expect(rules[hijack + 2], {
+        'ip_cidr': ['10.20.0.0/16'],
+        'outbound': ConfigBuilder.selectTag,
+      });
+      expect(rules[hijack + 3], {
+        'domain_suffix': ['example.com'],
+        'outbound': ConfigBuilder.directTag,
+      });
+    },
+  );
+
+  test(
+    'cellular 192.168.0.0/16 reject rule sits right before ip_is_private and below userSites',
+    () {
+      final c = _config(
+        const RuleOptions(
+          userSites: [(domain: '192.168.31.1', vpn: false)],
+        ),
+      );
+      final rules = ((c['route']! as Map)['rules']! as List).cast<Map>();
+      final userIdx = rules.indexWhere(
+        (r) => (r['ip_cidr'] as List?)?.contains('192.168.31.1/32') ?? false,
+      );
+      final privIdx = rules.indexWhere((r) => r['ip_is_private'] == true);
+      final rejIdx = rules.indexWhere(
+        (r) =>
+            r['action'] == 'reject' &&
+            (r['network_type'] as List?)?.contains('cellular') == true &&
+            (r['ip_cidr'] as List?)?.contains('192.168.0.0/16') == true,
+      );
+      expect(userIdx, greaterThan(0));
+      expect(rejIdx, equals(privIdx - 1));
+      expect(userIdx, lessThan(rejIdx));
+    },
+  );
 }

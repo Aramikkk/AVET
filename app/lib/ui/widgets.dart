@@ -70,6 +70,11 @@ abstract final class Palette {
   /// the place of the black-and-white accent: by day the accent's blocks are white, by night dark; the plates that stand
   /// against the page (the tabs' pill, the topology's) keep their own colours
   static const monoAccent = 36;
+  static const monoWhite = Color(0xFFFFFFFF);
+  static const monoBlack = Color(0xFF000000);
+  static bool get neutralMono => red == monoWhite || red == monoBlack;
+  static Color get nightInk =>
+      neutralMono ? monoWhite : const Color(0xFFF2F2EE);
 
   /// whether the black-and-white accent is the one in use (set where [red] is)
   static bool mono = false;
@@ -92,7 +97,8 @@ abstract final class Palette {
   static Color accentOn(int index, bool dark) {
     final i = index.clamp(0, accents.length - 1);
     // (no accent: the ink itself, black by day and white by night; white blocks on a white page had no contour)
-    if (i == inkAccent || i == monoAccent) {
+    if (i == monoAccent) return dark ? monoWhite : monoBlack;
+    if (i == inkAccent) {
       return dark ? const Color(0xFFF2F2EE) : const Color(0xFF111111);
     }
     final c = accents[i];
@@ -103,14 +109,20 @@ abstract final class Palette {
   }
 
   /// The accent the settings ask for: [index] of the palette, or (-1) the style's own (red; blue in the flat looks).
-  static Color accentFor(int index, int style, bool dark) {
+  static Color accentFor(int index, int style, bool dark, {bool mobile = false}) {
     final i = index < 0 ? (style >= 1 ? 18 : 0) : index;
-    final c = accentOn(i, dark);
+    var c = accentOn(i, dark);
     // (the softer shade is Atlas's; the ink and the black-and-white one stay as they are)
     if (softAccent && style == 3 && i != inkAccent && i != monoAccent) {
-      return soften(c);
+      c = soften(c);
     }
-    return c;
+    if (!mobile || i == monoAccent || i == inkAccent) return c;
+    final hsl = HSLColor.fromColor(c);
+    return hsl
+        .withHue((hsl.hue - 8) % 360)
+        .withSaturation(1)
+        .withLightness((hsl.lightness + .06).clamp(0.0, .72))
+        .toColor();
   }
 
   /// whether the accent is shown in its softer shade (the Themes setting; Atlas only)
@@ -412,12 +424,20 @@ abstract final class Palette {
     2 => dark ? const Color(0xFF181B20) : const Color(0xFFF3F7FB),
     _ => dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
   };
-  static Color ink(bool dark) =>
-      dark ? const Color(0xFFF2F2EE) : const Color(0xFF111111);
-  static Color soft(bool dark) => depth >= 2
+  static Color ink(bool dark) => dark
+      ? nightInk
+      : (neutralMono ? monoBlack : const Color(0xFF111111));
+  static Color soft(bool dark) {
+    if (neutralMono) {
+      return depth >= 2
+          ? (dark ? const Color(0xFFC6C6C6) : const Color(0xFF494949))
+          : (dark ? const Color(0xFF9E9E9E) : const Color(0xFF686868));
+    }
+    return depth >= 2
       // over glass the secondary text is clearer (grey on a translucent plate gets lost in what shows through)
       ? (dark ? const Color(0xFFC4C4BF) : const Color(0xFF4B4B46))
       : (dark ? const Color(0xFF9A9A95) : const Color(0xFF6B6B66));
+  }
   static Color grid(bool dark) => ink(dark).withValues(alpha: .1);
 }
 

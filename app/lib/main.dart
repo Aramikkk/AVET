@@ -46,6 +46,30 @@ void main() {
     );
     return false;
   };
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
+    final interval = Stopwatch()..start();
+    int count = 0, slow = 0, build = 0, raster = 0;
+    WidgetsBinding.instance.addTimingsCallback((batch) {
+      for (final frame in batch) {
+        final b = frame.buildDuration.inMilliseconds;
+        final r = frame.rasterDuration.inMilliseconds;
+        count++;
+        if (b > build) build = b;
+        if (r > raster) raster = r;
+        if (b >= 50 || r >= 50) slow++;
+      }
+      if (interval.elapsed.inSeconds >= 60 ||
+          (interval.elapsed.inSeconds >= 5 &&
+              (build >= 250 || raster >= 250))) {
+        diag(
+          'frames: n=$count slow50=$slow buildMaxMs=$build rasterMaxMs=$raster cacheKB=${PaintingBinding.instance.imageCache.currentSizeBytes ~/ 1024}',
+        );
+        count = slow = build = raster = 0;
+        interval.reset();
+      }
+    });
+  }
   if (_frameLog) {
     final build = <int>[];
     final raster = <int>[];
@@ -295,17 +319,8 @@ class AvetApp extends ConsumerWidget {
       },
       builder: (context, child) {
         final dark = Theme.of(context).brightness == Brightness.dark;
-        Palette.red = Palette.accentFor(look.$2, look.$6, dark);
+        Palette.red = Palette.accentFor(look.$2, look.$6, dark, mobile: look.$12);
         Palette.mono = false;
-        if (look.$12) {
-          final hsl = HSLColor.fromColor(Palette.red);
-          // (an electric shade: a touch toward cyan, full colour, a little lighter)
-          Palette.red = hsl
-              .withHue((hsl.hue - 8) % 360)
-              .withSaturation(1)
-              .withLightness((hsl.lightness + .06).clamp(0.0, .72))
-              .toColor();
-        }
         paintWindow(Palette.paper(dark), dark);
         final mq = MediaQuery.of(context);
         return MediaQuery(

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/widgets.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -424,26 +425,28 @@ class _AtlasMapState extends State<AtlasMap> with TickerProviderStateMixin {
         clipBehavior: Clip.hardEdge,
         children: [
           Positioned.fill(
-            child: CustomPaint(
-              painter: _MapPainter(
-                world: w,
-                centre: _centre!,
-                scale: scale,
-                lit: {_home, widget.server},
-                colour: widget.colour,
-                glow: widget.glow,
-                you: you,
-                pin: pin,
-                bridge: widget.bridge ? toScreen(widget.bridgeAt) : null,
-                drawn: same ? 0 : drawn,
-                live: widget.live,
-                fading: old == null
-                    ? null
-                    : (
-                        toScreen(w.point(old.$1) ?? home),
-                        toScreen(w.point(old.$2) ?? home),
-                        1 - _glide.value,
-                      ),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _MapPainter(
+                  world: w,
+                  centre: _centre!,
+                  scale: scale,
+                  lit: {_home, widget.server},
+                  colour: widget.colour,
+                  glow: widget.glow,
+                  you: you,
+                  pin: pin,
+                  bridge: widget.bridge ? toScreen(widget.bridgeAt) : null,
+                  drawn: same ? 0 : drawn,
+                  live: widget.live,
+                  fading: old == null
+                      ? null
+                      : (
+                          toScreen(w.point(old.$1) ?? home),
+                          toScreen(w.point(old.$2) ?? home),
+                          1 - _glide.value,
+                        ),
+                ),
               ),
             ),
           ),
@@ -779,6 +782,9 @@ class _MapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MapPainter o) =>
+      o.world != world ||
+      o.bridge != bridge ||
+      !setEquals(o.lit, lit) ||
       o.centre != centre ||
       o.scale != scale ||
       o.drawn != drawn ||

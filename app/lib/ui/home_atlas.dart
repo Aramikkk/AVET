@@ -44,6 +44,11 @@ class AtlasHome extends ConsumerWidget {
 
   /// the accent's two shades: a lighter one and a deeper one
   static (Color, Color) shades(bool dark) {
+    if (Palette.neutralMono) {
+      return dark
+          ? (const Color(0xFFFFFFFF), const Color(0xFFFFFFFF))
+          : (const Color(0xFF000000), const Color(0xFF000000));
+    }
     final hsl = HSLColor.fromColor(Palette.red);
     final top = hsl
         .withLightness((hsl.lightness + (dark ? .02 : .08)).clamp(0, 1))
@@ -55,7 +60,7 @@ class AtlasHome extends ConsumerWidget {
   }
 
   /// what a text on the accent may be: a very light accent (lime, yellow) takes the ink instead of white
-  static Color onAccent() => Palette.red.computeLuminance() > .55
+  static Color onAccent() => Palette.neutralMono ? (Palette.red == Colors.white ? Colors.black : Colors.white) : Palette.red.computeLuminance() > .55
       ? const Color(0xFF111111)
       : Colors.white;
 
@@ -1576,7 +1581,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
             colors: [light, deep],
           ),
           borderRadius: BorderRadius.circular(26),
-          boxShadow: [
+          boxShadow: Palette.neutralMono ? null : [
             BoxShadow(
               color: deep.withValues(alpha: .4),
               blurRadius: 30,
@@ -1738,7 +1743,7 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                           if (tab)
                             Positioned.fill(
                               child: CustomPaint(
-                                painter: _CapsuleWithTab(colour: on),
+                                painter: _CapsuleWithTab(colour: on, flat: Palette.neutralMono),
                               ),
                             ),
                           // (a computer has one network: no tab to name it, and the room goes to a larger switch)
@@ -3346,7 +3351,9 @@ class _Enlarged extends StatelessWidget {
 /// and the tab (as wide as it, [tabWidth], down to [tabDepth] under the plate, its lower corners round) joined, filled and
 /// rimmed once.
 class _CapsuleWithTab extends CustomPainter {
-  const _CapsuleWithTab({required this.colour});
+  const _CapsuleWithTab({required this.colour, required this.flat});
+
+  final bool flat;
 
   final Color colour;
   static const tabWidth = 84.0;
@@ -3370,10 +3377,10 @@ class _CapsuleWithTab extends CustomPainter {
       );
     final shape = Path.combine(PathOperation.union, plate, tab);
     final rim = Paint()
-      ..color = colour.withValues(alpha: .28)
+      ..color = colour.withValues(alpha: flat ? .16 : .28)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    canvas.drawPath(shape, Paint()..color = colour.withValues(alpha: .15));
+    canvas.drawPath(shape, Paint()..color = colour.withValues(alpha: flat ? .055 : .15));
     canvas.drawPath(shape, rim);
     // the capsule's own bottom edge over the tab too: the line under the buttons stays, the tab hangs below it
     canvas.save();
@@ -3383,7 +3390,7 @@ class _CapsuleWithTab extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CapsuleWithTab old) => old.colour != colour;
+  bool shouldRepaint(_CapsuleWithTab old) => old.colour != colour || old.flat != flat;
 }
 
 /// The app's mark on the map: a tap opens About (a place to tap wider than the mark itself).

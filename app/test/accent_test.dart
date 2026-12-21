@@ -1,9 +1,35 @@
 import 'package:avet/state/engine.dart';
+import 'package:avet/ui/home_atlas.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('LTE preserves monochrome accents in both modes', () {
+    for (final dark in [false, true]) {
+      for (final style in [0, 1, 2, 3]) {
+        expect(Palette.accentFor(Palette.monoAccent, style, dark, mobile: true),
+            Palette.accentFor(Palette.monoAccent, style, dark));
+      }
+    }
+    expect(Palette.accentFor(0, 3, true, mobile: true),
+        isNot(Palette.accentFor(0, 3, true)));
+  });
+  test('no accent uses white at night and black by day', () {
+    final old = Palette.red;
+    addTearDown(() => Palette.red = old);
+    Palette.red = Palette.accentFor(Palette.monoAccent, 3, true);
+    expect(Palette.ink(true), const Color(0xFFFFFFFF));
+    expect(AtlasHome.onAccent(), Colors.black);
+    expect(AtlasHome.shades(true), (const Color(0xFFFFFFFF), const Color(0xFFFFFFFF)));
+    Palette.red = Palette.accentFor(Palette.monoAccent, 3, false);
+    expect(Palette.ink(false), const Color(0xFF000000));
+    expect(AtlasHome.shades(false), (const Color(0xFF000000), const Color(0xFF000000)));
+    expect(AtlasHome.onAccent(), Colors.white);
+    expect(Palette.soft(false).b, Palette.soft(false).r);
+    Palette.red = Colors.red;
+    expect(Palette.ink(true), const Color(0xFFF2F2EE));
+  });
   test(
     'every accent has a name, and "no colour" keeps its place before the bright ones',
     () {

@@ -62,6 +62,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         private const val NOTICE_ID = 1
 
         @Volatile var running = false
+        @Volatile var startedAt = 0L
 
         /** whether the app's screen is in front: then it keeps the statistics itself, else the collector does */
         @Volatile var uiForeground = false
@@ -88,7 +89,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     private var server: CommandServer? = null
     private var tun: ParcelFileDescriptor? = null
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     // the config (both networks' servers in it) and the key of the core's local control
     private var config = ""
@@ -126,7 +127,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         Diag.log("$level service: $text" + (e?.let { " (" + it.javaClass.simpleName + ": " + it.message + ")" } ?: ""))
     }
 
-    private var startedAt = System.currentTimeMillis()
+
 
     /** whether the Superlight mode is on (read from the settings file the app keeps) */
     private fun superLight(): Boolean = try {
@@ -257,6 +258,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!running || kind == network || kindOf(currentUnderlying()) != kind) return@Runnable
             reloads.execute {
                 try {
+                    if (!running || kindOf(currentUnderlying() ?: return@execute) != kind) return@execute
                     choose("auto-$kind")
                     network = kind
                     switches++
@@ -283,7 +285,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         override fun run() {
             if (!running) return
             val kind = kindOf(currentUnderlying())
-            if (kind != network && pendingSwitch == null) {
+            if (currentUnderlying() != null && kind != network && pendingSwitch == null) {
                 note("I", "check: network is $kind, servers are for $network")
                 onNetwork(kind)
             }
@@ -390,17 +392,18 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     /**
-     * The memory the core may use: a quarter of the device's (but not under 600 MB), as a soft limit for Go's collector (it
-     * collects harder near it, and never kills anything). With no limit a weak phone or a TV box could let the heap grow
-     * until the system ended the process; a limit that is too low makes every connection wait for the collector (the lag).
-     * The setting "memory limit" off (0) leaves the core free.
+     * The memory the core may use: the setting chosen by the user (in MB, at least 250 MB and capped at half the
+     * device's RAM on tiny boxes), as a soft limit for Go's collector (sing-box applies debug.SetMemoryLimit at 2/3
+     * of this value and never kills the core). The setting "memory limit" off (0) leaves the core free.
      */
     private fun withMemoryLimit(cfg: String): String {
         if (memoryMb <= 0) return cfg
         return try {
             val info = android.app.ActivityManager.MemoryInfo()
             (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(info)
-            val limit = maxOf(info.totalMem / 4, 600L * 1024 * 1024)
+            val chosenMb = memoryMb.coerceAtLeast(250).toLong()
+            val capMb = maxOf(info.totalMem / (2L * 1024L * 1024L), 250L)
+            val limit = minOf(chosenMb, capMb) * 1024L * 1024L
             val json = org.json.JSONObject(cfg)
             // (the debug options of the core are in "experimental")
             val experimental = json.optJSONObject("experimental") ?: org.json.JSONObject()
@@ -408,7 +411,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!debug.has("memory_limit")) debug.put("memory_limit", limit)
             experimental.put("debug", debug)
             json.put("experimental", experimental)
-            Diag.log("I service: core memory limit ${limit / 1048576} MB (device ${info.totalMem / 1048576} MB)")
+            Diag.log("I service: core memory limit ${limit / 1048576} MB (asked ${memoryMb} MB, device ${info.totalMem / 1048576} MB)")
             json.toString()
         } catch (e: Exception) {
             note("W", "memory limit not set", e)
@@ -440,8 +443,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             testGroup("auto-$kind")
             network = kind
-            running = true
             startedAt = System.currentTimeMillis()
+            running = true
             Diag.log("I service: core is up ($kind)")
             main.removeCallbacks(sampler)
             main.postDelayed(sampler, 60_000L)
@@ -663,12 +666,18 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = report(network, listener)
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = report(network, listener)
-            override fun onLinkPropertiesChanged(network: Network, link: android.net.LinkProperties) =
+            private fun update(network: Network, available: Boolean = false) {
+                if (networkCallback !== this) return
+                if (!available && reported != null && reported != network) return
+                if (available) reported = network
                 report(network, listener)
+            }
+            override fun onAvailable(network: Network) = update(network, true)
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update(network)
+            override fun onLinkPropertiesChanged(network: Network, link: android.net.LinkProperties) = update(network)
             override fun onLost(network: Network) {
-                if (reported == network) reported = null
+                if (networkCallback !== this || reported != network) return
+                reported = null
                 lastInterface = null
                 listener.updateDefaultInterface("", -1, false, false)
             }
@@ -719,12 +728,13 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun report(network: Network, listener: InterfaceUpdateListener) {
         val name = connectivity.getLinkProperties(network)?.interfaceName ?: return
         val index = try { java.net.NetworkInterface.getByName(name)?.index ?: -1 } catch (_: Exception) { -1 }
+        if (index <= 0) return
         val caps = connectivity.getNetworkCapabilities(network)
         val metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
         reported = network
         // the same interface reported again (on mobile data the system does it every few seconds as the signal
         // changes): the core is not told again and the log is spared (1400 such lines a day)
-        val key = "$name/$index/$metered"
+        val key = "$network/$name/$index/$metered"
         if (key == lastInterface) return
         lastInterface = key
         listener.updateDefaultInterface(name, index, metered, false)

@@ -212,6 +212,21 @@ abstract final class ConfigBuilder {
     outbounds
       ..removeWhere((o) => o['tag'] == autoTag)
       ..insertAll(1, [auto('wifi', wifi), auto('mobile', mobile)]);
+    // Home LAN scans (e.g. 192.168.31.1 router probes) hang for 5s when dialed over cellular interfaces; reject them
+    // cleanly right before the private-direct rule so Wi-Fi LAN access and explicit user rules above stay untouched.
+    final routeRules = (config['route']! as Map)['rules']! as List;
+    final privIdx = routeRules.indexWhere(
+      (r) => r is Map && r['ip_is_private'] == true,
+    );
+    if (privIdx >= 0) {
+      routeRules.insert(privIdx, {
+        'network_type': ['cellular'],
+        'ip_cidr': ['192.168.0.0/16'],
+        'action': 'reject',
+        'method': 'default',
+        'no_drop': true,
+      });
+    }
     return config;
   }
 

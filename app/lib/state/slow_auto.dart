@@ -1,0 +1,126 @@
+import 'package:avet/core/control.dart';
+
+/// Compare only live members of the active Auto group. No polling while healthy.
+class SlowAuto {
+  int _slow = 0, _verySlow = 0;
+  String? _source;
+  bool _busy = false;
+  final _cooldown = Stopwatch();
+
+  bool due(int? ms, String? source) {
+    if (source != _source) {
+      _source = source;
+      _slow = _verySlow = 0;
+    }
+    if (ms != null && ms < 500) {
+      _slow = _verySlow = 0;
+      return false;
+    }
+    if (ms == null) {
+      // Standalone silent losses are handled by the silent-rescue path; a timeout right after a slow probe counts
+      // as continued degradation so alternating "1800ms -> timeout -> 1800ms" cannot evade both guards.
+      if (_slow == 0) return false;
+      _slow++;
+      _verySlow++;
+      final hit = _verySlow >= 2 || _slow >= 3;
+      if (hit) _slow = _verySlow = 0;
+      return hit;
+    }
+    _slow++;
+    _verySlow = ms >= 1000 ? _verySlow + 1 : 0;
+    final hit = ms >= 2000 || _verySlow >= 2 || _slow >= 3;
+    if (hit) _slow = _verySlow = 0;
+    return hit;
+  }
+
+  Future<void> check(
+    Control c,
+    int? ms, {
+    required String url,
+    required String? source,
+    required bool Function() active,
+    required bool Function(String) avoid,
+    required void Function(String) log,
+    required void Function(String, String, DateTime) save,
+  }) async {
+    if (!due(ms, source) || _busy || !active()) return;
+    if (_cooldown.isRunning && _cooldown.elapsed.inSeconds < 30) return;
+    _busy = true;
+    _cooldown
+      ..reset()
+      ..start();
+    final effectiveMs = ms ?? 5000;
+    void note(String reason) =>
+        log('slow-auto: ${ms == null ? 'timeout' : '${ms}ms'} $reason');
+    try {
+      Future<String?> selected() async =>
+          ((await c.call('GET', '/proxies/select')) as Map)['now'] as String?;
+      final group = await selected();
+      if (group != 'auto' && group != 'auto-mobile' && group != 'auto-wifi') {
+        return note('keep manual or temporary selection');
+      }
+      final path = '/proxies/$group';
+      final info = await c.call('GET', path) as Map;
+      final current = info['now'] as String?;
+      if (current == null ||
+          current.isEmpty ||
+          (source != null && source != current)) {
+        return note('current server changed');
+      }
+      final others = (info['all'] as List)
+          .whereType<String>()
+          .where((s) => s != current && !s.startsWith('auto') && !avoid(s))
+          .toSet()
+          .toList();
+      if (others.isEmpty) return note('no eligible alternative');
+      if (!active()) return note('session changed');
+      if (others.length > 6) {
+        final delays = {
+          for (final s in (await c.state(auto: group!)).servers)
+            s.tag: s.delay ?? 65535,
+        };
+        others.sort(
+          (a, b) => (delays[a] ?? 65535).compareTo(delays[b] ?? 65535),
+        );
+      }
+      final tags = [current, ...others.take(6)];
+      final times = await Future.wait(
+        tags.map((s) => c.delay(s, url: url, timeoutMs: 3000)),
+      );
+      int? best;
+      for (var i = 1; i < tags.length; i++) {
+        final t = times[i];
+        if (t != null &&
+            t > 0 &&
+            t < 500 &&
+            (best == null || t < times[best]!)) {
+          best = i;
+        }
+      }
+      final old = times.first;
+      if (best == null) return note('no alternative below 500ms');
+      final next = times[best]!;
+      if ((old != null && (old < 500 || next * 2 > old)) ||
+          next * 2 > effectiveMs) {
+        return note('recovered or gain too small current=$old best=$next');
+      }
+      final pick = tags[best];
+      final latest = await c.call('GET', path) as Map;
+      if (latest['now'] != current ||
+          !(latest['all'] as List).contains(pick) ||
+          await selected() != group ||
+          !active() ||
+          avoid(pick)) {
+        return note('selection or network changed');
+      }
+      await c.choose(pick);
+      save(pick, group!, DateTime.now().add(const Duration(minutes: 10)));
+      note('$group $current ($old) -> $pick (${next}ms) for 10min');
+      _slow = _verySlow = 0;
+    } catch (e) {
+      note('comparison failed ${e.runtimeType}');
+    } finally {
+      _busy = false;
+    }
+  }
+}

@@ -692,7 +692,7 @@ class _Dock extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(6, 20, 6, 6),
       decoration: BoxDecoration(
         color: inverted
-            ? (dark ? const Color(0xFFF2F2EE) : const Color(0xFF151517))
+            ? (Palette.neutralMono ? Palette.ink(dark) : (dark ? Palette.nightInk : const Color(0xFF151517)))
             : (dark ? const Color(0xFF1E1E1F) : Colors.white),
         // no shadow under the panel: it is flat in every look
         borderRadius: BorderRadius.circular(44),
