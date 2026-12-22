@@ -100,8 +100,8 @@ class RuleSettings {
     this.hiddenSpare = const ['RU', 'BY', 'KZ'],
     this.pinned = const [],
     this.boot = true,
-    // (a new install: Atlas in blue; the other looks keep the author's own, Mosaic in mint over its mosaic sheet)
-    this.accent = 18,
+    // (a new install: Sand in terracotta; the other looks keep the author's own, Mosaic in mint over its mosaic sheet)
+    this.accent = 48,
     this.paperTone = 2,
     this.dns = 6,
     this.stack = 'mixed',
@@ -117,12 +117,13 @@ class RuleSettings {
     this.sleepLte = true,
     this.sleepCount = 15,
     this.sleepCountLte = 5,
-    this.depth = 3,
+    this.depth = 0,
     this.bg = 2,
     this.looks = const {
       0: [3, 0, 2],
       1: [3, 34, 5],
       2: [3, 11, 2],
+      3: [0, 18, 2],
     },
     this.habit = 2,
     this.priorityWifi = 100,
@@ -133,6 +134,7 @@ class RuleSettings {
     this.muxStreams = 4,
     this.muxPadding = false,
     this.directDns = '',
+    this.excludeCidrs = const [],
     this.sharePass = '',
     this.strategy = 3,
     this.homeServer = false,
@@ -169,7 +171,7 @@ class RuleSettings {
     this.fontScale = 1.0,
     this.textWeight = 1,
     this.textFont = 7,
-    this.style = 3,
+    this.style = 4,
     this.pingHttp = true,
     this.groupsOff = const [],
     this.restDirect = true,
@@ -447,6 +449,9 @@ class RuleSettings {
   /// the DNS server for what goes direct (an address; empty: the phone's own)
   final String directDns;
 
+  /// subnets excluded from the TUN interface (`route_exclude_address`)
+  final List<String> excludeCidrs;
+
   /// the password of the shared proxy (empty: open to the network)
   final String sharePass;
 
@@ -647,6 +652,7 @@ class RuleSettings {
     int? muxStreams,
     bool? muxPadding,
     String? directDns,
+    List<String>? excludeCidrs,
     String? sharePass,
     int? strategy,
     bool? homeServer,
@@ -751,6 +757,7 @@ class RuleSettings {
     muxStreams: muxStreams ?? this.muxStreams,
     muxPadding: muxPadding ?? this.muxPadding,
     directDns: directDns ?? this.directDns,
+    excludeCidrs: excludeCidrs ?? this.excludeCidrs,
     sharePass: sharePass ?? this.sharePass,
     strategy: strategy ?? this.strategy,
     homeServer: homeServer ?? this.homeServer,
@@ -896,6 +903,7 @@ class RuleSettings {
     'muxStreams': muxStreams,
     'muxPadding': muxPadding,
     'directDns': directDns,
+    'excludeCidrs': excludeCidrs,
     'sharePass': sharePass,
     'strategy': strategy,
     'homeServer': homeServer,
@@ -1119,6 +1127,9 @@ class RuleSettings {
     muxStreams: r['muxStreams'] as int? ?? 4,
     muxPadding: r['muxPadding'] == true,
     directDns: r['directDns'] as String? ?? '',
+    excludeCidrs: [
+      for (final c in (r['excludeCidrs'] as List? ?? const [])) '$c',
+    ],
     sharePass: r['sharePass'] as String? ?? '',
     strategy: (r['strategy'] as int? ?? 2).clamp(0, 3),
     homeServer: r['homeServer'] == true,
@@ -2373,14 +2384,75 @@ class Engine extends Notifier<EngineState> {
     } catch (_) {}
   }
 
-  /// The subscriptions loaded again when their time is up (the interval of the settings).
+  /// Whether [raw] is a valid non-loopback, non-unspecified IP address suitable for upstream DNS.
+  static bool isValidDnsIp(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return false;
+    final ip = InternetAddress.tryParse(s);
+    if (ip == null) return false;
+    if (ip.isLoopback) return false;
+    if (ip.type == InternetAddressType.IPv4 &&
+        (ip.rawAddress[0] == 127 || s == '0.0.0.0')) {
+      return false;
+    }
+    if (ip.type == InternetAddressType.IPv6 &&
+        ip.rawAddress.every((b) => b == 0)) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Filters [raw] down to valid IPv4/IPv6 CIDR strings (`addr/prefix`).
+  static List<String> validCidrs(Iterable<String> raw) {
+    final out = <String>[];
+    for (final entry in raw) {
+      final s = entry.trim();
+      final slash = s.indexOf('/');
+      if (slash <= 0 || slash == s.length - 1) continue;
+      final ip = InternetAddress.tryParse(s.substring(0, slash));
+      final bits = int.tryParse(s.substring(slash + 1));
+      if (ip == null || bits == null) continue;
+      final maxBits = ip.type == InternetAddressType.IPv4 ? 32 : 128;
+      if (bits < 0 || bits > maxBits) continue;
+      out.add('${ip.address}/$bits');
+    }
+    return out;
+  }
+
+  /// Whether a parsed server outbound skips TLS certificate verification (`allowInsecure`).
+  static bool isInsecureServer(Map<String, Object?> s) {
+    final tls = s['tls'];
+    return tls is Map && tls['insecure'] == true;
+  }
+
+  /// Opens Android's system VPN settings (for Always-on VPN / Kill Switch).
+  Future<bool> openVpnSettings() async {
+    try {
+      final ok = await _vpn.invokeMethod<bool>('openVpnSettings');
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Timer? _subRetryTimer;
+  final Map<String, int> _subFailCount = {};
+  final Map<String, int> _subNextRetryAt = {};
+
+  /// The subscriptions loaded again when their time is up (the interval of the settings),
+  /// with exponential backoff retry (15m / 30m / 60m) after transient network failures.
   Future<void> _autoUpdate() async {
     final general = state.rules.subHours;
     final now = DateTime.now().millisecondsSinceEpoch;
+    var earliestRetry = 0;
     for (final x in [...state.subs]) {
       final hours = x.hours > 0 ? x.hours : general;
-      if (hours <= 0) continue;
-      if (now - x.at >= hours * 3600 * 1000) {
+      if (hours <= 0 || x.url.startsWith('text:')) continue;
+      final retryAt = _subNextRetryAt[x.url];
+      final dueRegular = now - x.at >= hours * 3600 * 1000;
+      final dueRetry = retryAt != null && now >= retryAt;
+      if (dueRegular || dueRetry) {
+        final beforeAt = x.at;
         // (a refresh by the timer does not restart the tunnel: that is for what the user did)
         _restartOnNewServers = false;
         try {
@@ -2388,7 +2460,28 @@ class Engine extends Notifier<EngineState> {
         } finally {
           _restartOnNewServers = true;
         }
+        final after = state.subs.where((s) => s.url == x.url).firstOrNull;
+        if (after != null && after.at > beforeAt) {
+          _subFailCount.remove(x.url);
+          _subNextRetryAt.remove(x.url);
+        } else {
+          final fails = (_subFailCount[x.url] ?? 0) + 1;
+          _subFailCount[x.url] = fails;
+          final mins = fails == 1 ? 15 : (fails == 2 ? 30 : 60);
+          final nextAt = DateTime.now().millisecondsSinceEpoch + mins * 60 * 1000;
+          _subNextRetryAt[x.url] = nextAt;
+          if (earliestRetry == 0 || nextAt < earliestRetry) earliestRetry = nextAt;
+        }
+      } else if (retryAt != null && (earliestRetry == 0 || retryAt < earliestRetry)) {
+        earliestRetry = retryAt;
       }
+    }
+    _subRetryTimer?.cancel();
+    if (earliestRetry > 0) {
+      final delayMs = max(60_000, earliestRetry - DateTime.now().millisecondsSinceEpoch);
+      _subRetryTimer = Timer(Duration(milliseconds: delayMs), () {
+        unawaited(_autoUpdate());
+      });
     }
   }
 
@@ -3103,7 +3196,11 @@ class Engine extends Notifier<EngineState> {
     final r = state.rules;
     final want = !r.tintIcon
         ? -1
-        : (r.accent >= 0 ? r.accent : (r.style >= 1 ? 18 : 0));
+        : (r.accent >= 0
+              ? r.accent
+              : (r.style == 4
+                    ? 48 // terracotta (Palette.terracottaAccent)
+                    : (r.style >= 1 ? 18 : 0)));
     if (want == _iconShown) return;
     _iconShown = want;
     try {
@@ -3402,10 +3499,36 @@ class Engine extends Notifier<EngineState> {
           i['address'] = [...(i['address'] as List), 'fdfe:dcba:9876::1/126'];
         }
       }
+    } else {
+      // Pre-sniff IPv6 reject guard: when IPv6 is disabled, drop IPv6 immediately before sniffing
+      // so dual-stack LTE apps do not stall waiting on IPv4-only proxies.
+      final routeRules = (built['route'] as Map?)?['rules'];
+      if (routeRules is List) {
+        final already = routeRules.any(
+          (r) => r is Map && r['ip_version'] == 6 && r['action'] == 'reject',
+        );
+        if (!already) {
+          routeRules.insert(0, {
+            'ip_version': 6,
+            'action': 'reject',
+            'method': 'default',
+            'no_drop': true,
+          });
+        }
+      }
     }
-    // the DNS server for the direct traffic: the one chosen (an address) instead of the phone's own
+    // Optional TUN subnet exclusions (`route_exclude_address`)
+    final excluded = validCidrs(rules.excludeCidrs);
+    if (excluded.isNotEmpty) {
+      for (final i in built['inbounds']! as List) {
+        if ((i as Map)['type'] == 'tun') {
+          i['route_exclude_address'] = excluded;
+        }
+      }
+    }
+    // the DNS server for the direct traffic: the one chosen (a valid non-loopback address) instead of the phone's own
     final direct = rules.directDns.trim();
-    if (direct.isNotEmpty && InternetAddress.tryParse(direct) != null) {
+    if (direct.isNotEmpty && isValidDnsIp(direct)) {
       final servers = (built['dns']! as Map)['servers'] as List;
       for (var i = 0; i < servers.length; i++) {
         if ((servers[i] as Map)['tag'] == 'local') {
@@ -3808,9 +3931,10 @@ class Engine extends Notifier<EngineState> {
     final dnsOut = (built['dns']! as Map)['servers'] as List;
     for (final d in dnsOut) {
       if ((d as Map)['tag'] == 'remote') {
+        final customIp = rules.dnsCustom.trim();
         final ip =
-            rules.dns >= dnsServers.length && rules.dnsCustom.trim().isNotEmpty
-            ? rules.dnsCustom.trim()
+            rules.dns >= dnsServers.length && isValidDnsIp(customIp)
+            ? customIp
             : dnsServers[rules.dns.clamp(0, dnsServers.length - 1)].ip;
         d['server'] = ip;
         // Yandex speaks DNS over TLS only
@@ -5802,6 +5926,56 @@ class Engine extends Notifier<EngineState> {
       unawaited(_watchBolt(pick.tag));
     } catch (_) {
       // no connection: nothing to measure
+    } finally {
+      bestRunning.value = false;
+    }
+  }
+
+  /// Re-probes only sleeping, failed, or untested servers in the active pool (long-press ⚡).
+  Future<void> probeSleepingAndFailed() async {
+    if (bestRunning.value || !state.on) return;
+    final c = _control;
+    if (c == null) return;
+    final round = state.rules.rarePolls ? 4 : 2;
+    final staleAfter = Duration(seconds: round * 120 + 30);
+    final now = DateTime.now();
+    final targets = <String>[];
+    for (final e in state.shown) {
+      final dead = e.delay == null || e.delay! >= 65000;
+      final sleeping = e.at != null && now.difference(e.at!) >= staleAfter;
+      if (dead || sleeping) targets.add(e.tag);
+    }
+    if (targets.isEmpty) {
+      toast('Все серверы уже отвечают');
+      return;
+    }
+    bestRunning.value = true;
+    try {
+      var ok = 0;
+      final updated = <String, int?>{};
+      for (var i = 0; i < targets.length; i += 6) {
+        final chunk = targets.skip(i).take(6).toList();
+        await Future.wait([
+          for (final tag in chunk)
+            () async {
+              final d = await c.delay(tag, timeoutMs: 4000);
+              updated[tag] = d;
+              if (d != null && d > 0 && d < 65000) ok++;
+            }(),
+        ]);
+      }
+      final at = DateTime.now();
+      final nextStates = [
+        for (final s in state.states)
+          if (updated.containsKey(s.tag))
+            ServerState(s.tag, updated[s.tag], at)
+          else
+            s,
+      ];
+      state = state.copyWith(states: nextStates, probeSeq: state.probeSeq + 1);
+      toast('Проверено ${targets.length}: ответили $ok');
+    } catch (_) {
+      toast('Не удалось проверить серверы');
     } finally {
       bestRunning.value = false;
     }

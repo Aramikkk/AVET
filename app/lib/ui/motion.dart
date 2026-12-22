@@ -107,6 +107,14 @@ class Frozen extends StatefulWidget {
   static final release = ValueNotifier<int>(0);
   static final Set<State<Frozen>> _all = {};
 
+  /// Discards every cached snapshot while keeping each Frozen widget's active flag intact,
+  /// so routes hidden underneath (e.g. Settings, Shell) re-snapshot in the new theme/accent on pop.
+  static void invalidate() {
+    for (final s in _all) {
+      (s as _FrozenState)._controller.clear();
+    }
+  }
+
   /// how many pictures are held now (for the diagnostics)
   static int get holding => _all
       .where((s) => (s as _FrozenState)._controller.allowSnapshotting)

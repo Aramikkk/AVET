@@ -118,15 +118,29 @@ void _adapt(Object? section, String target) {
       final paths = [
         if (packages is List)
           for (final p in packages)
-            if ('$p'.contains(r'\')) p,
+            if ('$p'.contains(r'\')) '$p',
       ];
       if (paths.isNotEmpty) {
-        rule['process_path'] = paths;
+        rule['process_path_regex'] = [
+          for (final p in paths) '(?i)^${RegExp.escape(p)}\$',
+        ];
       } else if (packages is List && packages.contains('app.avet')) {
-        rule['process_name'] = [windowsProgram];
+        rule['process_path_regex'] = [
+          '(?i)(^|[\\\\/])${RegExp.escape(windowsProgram)}\$',
+        ];
       } else {
         continue;
       }
+    }
+    // Convert plain `process_name` entries into case-insensitive `process_path_regex` on Windows
+    // so e.g. `Steam.exe` and `steam.exe` match identically.
+    final pnames = rule.remove('process_name');
+    if (pnames is List && pnames.isNotEmpty) {
+      final existing = (rule['process_path_regex'] as List?)?.cast<String>() ?? const [];
+      rule['process_path_regex'] = [
+        ...existing,
+        for (final n in pnames) '(?i)(^|[\\\\/])${RegExp.escape('$n')}\$',
+      ];
     }
     // "everything on Wi-Fi": without the network there is nothing left to tell by, it is what happens to the rest
     if (network != null && rule.keys.every(_doing.contains)) {

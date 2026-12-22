@@ -192,15 +192,26 @@ class _DnsPageState extends ConsumerState<_DnsPage> {
                 decoration: const InputDecoration(
                   hintText: 'Адрес сервера DNS over HTTPS, например 8.8.8.8',
                 ),
-                onSubmitted: (v) =>
-                    engine.setRules(r.copyWith(dnsCustom: v.trim())),
+                onSubmitted: (v) {
+                  final s = v.trim();
+                  if (s.isNotEmpty && !Engine.isValidDnsIp(s)) {
+                    toast('Недопустимый DNS (нельзя 127.0.0.1 / ::1)');
+                    return;
+                  }
+                  engine.setRules(r.copyWith(dnsCustom: s));
+                },
               ),
               const SizedBox(height: 10),
               _BigButton(
                 label: 'Сохранить',
                 icon: Icons.check_rounded,
                 onTap: () {
-                  engine.setRules(r.copyWith(dnsCustom: _custom.text.trim()));
+                  final s = _custom.text.trim();
+                  if (s.isNotEmpty && !Engine.isValidDnsIp(s)) {
+                    toast('Недопустимый DNS (нельзя 127.0.0.1 / ::1)');
+                    return;
+                  }
+                  engine.setRules(r.copyWith(dnsCustom: s));
                   FocusScope.of(context).unfocus();
                   toast('DNS сохранён');
                 },

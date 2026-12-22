@@ -112,6 +112,10 @@ class _Panel extends ConsumerWidget {
     final type = {
       for (final x in s.servers) '${x['tag']}': '${x['type']}'.toUpperCase(),
     };
+    final insecureTags = {
+      for (final x in s.servers)
+        if (Engine.isInsecureServer(x)) '${x['tag']}',
+    };
     final delays = {for (final e in s.states) e.tag: e.delay};
     final rows = <({String tag, int? delay, int bytes})>[];
     var total = 0;
@@ -286,6 +290,7 @@ class _Panel extends ConsumerWidget {
                             : r.tag == s.current,
                         now: r.tag == s.current,
                         pinned: all && s.rules.pinned.contains(r.tag),
+                        insecure: insecureTags.contains(r.tag),
                         onLongPress: all
                             ? () => engine.togglePin(r.tag)
                             : null,
@@ -388,6 +393,7 @@ class _Row extends StatelessWidget {
     this.name,
     this.lead,
     this.pinned = false,
+    this.insecure = false,
     this.onLongPress,
     this.compact = false,
   });
@@ -404,6 +410,7 @@ class _Row extends StatelessWidget {
 
   /// pinned by a long press: Auto keeps it awake
   final bool pinned;
+  final bool insecure;
   final VoidCallback? onLongPress;
 
   final String tag;
@@ -507,6 +514,17 @@ class _Row extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
+                  if (insecure) ...[
+                    Tooltip(
+                      message: 'TLS без проверки сертификата (allowInsecure)',
+                      child: Icon(
+                        Icons.gpp_maybe_rounded,
+                        size: compact ? 14 : 16,
+                        color: const Color(0xFFE6A23C),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                  ],
                   if (pinned) ...[
                     Icon(Icons.push_pin_rounded, size: 16, color: Palette.red),
                     const SizedBox(width: 6),

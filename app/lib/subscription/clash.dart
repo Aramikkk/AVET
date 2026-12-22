@@ -11,9 +11,32 @@ abstract final class Clash {
     return RegExp(r'^proxies\s*:', multiLine: true).hasMatch(head);
   }
 
+  /// Wraps unquoted REALITY `short-id` / `short_id` values in single quotes so YAML never parses hex strings
+  /// like `1234e123` as scientific-notation floats or strips leading zeroes (`001234`).
+  static String _quoteShortIds(String yaml) => yaml.replaceAllMapped(
+    RegExp(
+      r'^([ \t]*(?:short-id|short_id)\s*:\s*)([^\s"\x27#\{\[\r\n][^\r\n#]*?)[ \t]*(#[^\r\n]*)?$',
+      multiLine: true,
+    ),
+    (m) {
+      final prefix = m.group(1)!;
+      final value = m.group(2)!.trim();
+      final comment = m.group(3) ?? '';
+      if (value.isEmpty ||
+          value == 'null' ||
+          value == '~' ||
+          value.startsWith("'") ||
+          value.startsWith('"')) {
+        return m.group(0)!;
+      }
+      final escaped = value.replaceAll("'", "''");
+      return "$prefix'$escaped'${comment.isEmpty ? '' : ' $comment'}";
+    },
+  );
+
   /// The outbounds of the `proxies` list; entries of a type this app doesn't read are skipped.
   static List<Map<String, Object?>> parse(String body) {
-    final doc = loadYaml(body);
+    final doc = loadYaml(_quoteShortIds(body));
     if (doc is! YamlMap) return const [];
     final proxies = doc['proxies'];
     if (proxies is! YamlList) return const [];

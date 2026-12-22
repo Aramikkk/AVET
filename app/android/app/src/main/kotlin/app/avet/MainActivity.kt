@@ -222,6 +222,14 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(true)
                 }
+                "openVpnSettings" -> {
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 // a line from the Dart side for the diagnostic log
                 "diag" -> {
                     Diag.log("I app: " + (call.argument<String>("text") ?: ""))
@@ -611,7 +619,7 @@ class MainActivity : FlutterActivity() {
     /** The launcher entry is an alias of this activity; exactly one of them is enabled. Returns whether the icon was changed. */
     private fun setLauncherIcon(index: Int): Boolean {
         val want = if (index < 0) "IconDefault" else "IconA$index"
-        val names = listOf("IconDefault") + (0 until 36).map { "IconA$it" }
+        val names = listOf("IconDefault") + (0 until 49).map { "IconA$it" }
         if (want !in names) return false
         val pm = packageManager
         fun cn(name: String) = android.content.ComponentName(packageName, "$packageName.$name")

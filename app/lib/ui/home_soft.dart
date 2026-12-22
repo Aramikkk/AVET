@@ -41,6 +41,8 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
   DateTime? _takenAt;
   int _slideDir = 1;
   final _history = <String>[];
+  List<String> _sideTags = const [];
+  String? _sideFront;
 
   static const _evenBox = TextHeightBehavior(
     applyHeightToFirstAscent: false,
@@ -113,6 +115,68 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       if (out.length >= 5) break;
     }
     return out;
+  }
+
+  /// Stable list of up to 8 flanking country tags for panoramic unfolded & PC layouts.
+  /// Mirrors Atlas's stability rule: avoids jumping tiles on every ping jitter.
+  List<String> _resolveSideTags(EngineState s, String? frontTag) {
+    final frontKey = frontTag == null ? null : _cardKey(frontTag);
+    final delays = {for (final e in s.states) e.tag: e.delay};
+    var pool = s.shown;
+    if (s.network == 'mobile') {
+      final wl = [
+        for (final e in pool)
+          if (Networks.isMobileOnly(e.tag)) e,
+      ];
+      if (wl.isNotEmpty) pool = wl;
+    }
+
+    final best = <String, String>{};
+    final answering = [
+      for (final e in pool)
+        if (e.delay != null && e.delay! > 0 && e.delay! < 65000) e,
+    ]..sort((a, b) => a.delay!.compareTo(b.delay!));
+    for (final e in answering) {
+      best.putIfAbsent(_cardKey(e.tag), () => e.tag);
+    }
+
+    // Backfill with remaining servers so flanking columns stay populated before pings arrive or when off.
+    if (best.length < 9 || !s.on) {
+      final fallback = pool.isNotEmpty
+          ? [for (final e in pool) e.tag]
+          : [
+              for (final x in s.servers)
+                if (s.network == 'mobile' ||
+                    !Networks.isMobileOnly('${x['tag']}'))
+                  '${x['tag']}',
+            ];
+      for (final tag in fallback) {
+        best.putIfAbsent(_cardKey(tag), () => tag);
+      }
+    }
+
+    final others = [
+      for (final e in best.entries)
+        if (e.key != frontKey) e.value,
+    ];
+    final validSet = others.toSet();
+    final needsRefresh =
+        frontTag != _sideFront ||
+        _sideTags.length < math.min(8, others.length) ||
+        _sideTags.any((t) => !validSet.contains(t)) ||
+        (!s.on && _sideTags.isEmpty && others.isNotEmpty);
+
+    if (needsRefresh) {
+      int rank(String t) {
+        final d = delays[t];
+        return (d != null && d > 0 && d < 65000) ? d : (1 << 30);
+      }
+
+      others.sort((a, b) => rank(a).compareTo(rank(b)));
+      _sideTags = others.length > 8 ? others.sublist(0, 8) : others;
+      _sideFront = frontTag;
+    }
+    return _sideTags;
   }
 
   void _switchTo(String tag, {String? previous, int dir = 1}) {
@@ -238,10 +302,14 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         : 'Вручную';
 
     // --- Header (Symmetrical left [AVET] & right [Sync | Settings] capsules + equal-gap centered Subscription capsule) ---
-    Widget buildHeader(bool narrow, double blockGap) {
-      final btnSize = narrow ? 44.0 : 50.0;
-      final logoH = narrow ? 16.5 : 19.0;
-      final sideW = narrow ? 82.0 : 96.0;
+    Widget buildHeader(
+      bool narrow,
+      double blockGap, {
+      bool wideHeader = false,
+    }) {
+      final btnSize = wideHeader ? 54.0 : (narrow ? 44.0 : 50.0);
+      final logoH = wideHeader ? 21.0 : (narrow ? 16.5 : 19.0);
+      final sideW = wideHeader ? 114.0 : (narrow ? 82.0 : 96.0);
       final hdrGap = narrow ? 10.0 : blockGap;
 
       return Padding(
@@ -258,7 +326,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
             final availTextW = math.max(40.0, slotSpan - 12.0);
 
             final baseStyle = _softText(
-              13.0,
+              wideHeader ? 14.0 : 13.0,
               ink,
               weight: FontWeight.w700,
               letterSpacing: -0.15,
@@ -435,10 +503,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
 
             // On phone widths (slotSpan <= 290), fill the exact slot between left & right capsules
             // so [AVET] <--14dp--> [Подписки] <--14dp--> [Sync | Settings] has identical 14dp gaps everywhere!
-            final pillW = slotSpan <= 290.0
+            final pillMax = wideHeader ? 380.0 : 290.0;
+            final pillW = slotSpan <= pillMax
                 ? slotSpan
                 : (measureSpan(chosenSpan) + 28.0)
-                      .clamp(120.0, math.min(slotSpan, 290.0))
+                      .clamp(120.0, math.min(slotSpan, pillMax))
                       .toDouble();
             final idealLeft = (totalW - pillW) / 2.0;
             final clampedLeft = idealLeft
@@ -527,7 +596,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                             )
                                           : Icon(
                                               Icons.sync_rounded,
-                                              size: narrow ? 18.5 : 20.5,
+                                              size: wideHeader
+                                                  ? 22.0
+                                                  : (narrow ? 18.5 : 20.5),
                                               color: ink,
                                             ),
                                     ),
@@ -557,7 +628,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                       padding: const EdgeInsets.only(right: 2),
                                       child: Icon(
                                         Icons.settings_rounded,
-                                        size: narrow ? 18.5 : 20.5,
+                                        size: wideHeader
+                                            ? 22.0
+                                            : (narrow ? 18.5 : 20.5),
                                         color: ink,
                                       ),
                                     ),
@@ -592,11 +665,21 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       required double packetBarHeight,
       required bool expandCard,
       required bool compact,
+      bool spacious = false,
+      bool showStats = true,
+      bool showCountryStrip = true,
+      double? availH,
     }) {
-      final troughHeight =
-          ((compact ? 76.0 : 82.0) * math.max(1.0, scale * 0.88))
-              .clamp(76.0, 98.0)
-              .toDouble();
+      final troughHeight = spacious && availH != null
+          ? (availH * 0.17).clamp(96.0, 114.0).toDouble()
+          : ((compact ? 76.0 : 82.0) * math.max(1.0, scale * 0.88))
+                .clamp(76.0, 98.0)
+                .toDouble();
+      final statCaptionSz = spacious ? 11.0 : 10.0;
+      final statValSz = spacious ? 23.5 : 20.5;
+      final statValH = spacious ? 30.0 : 26.0;
+      final statSubSz = spacious ? 12.5 : 11.5;
+      final statSubH = spacious ? 17.0 : 15.0;
 
       Widget statCol(
         String caption,
@@ -611,7 +694,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               SizedBox(
-                height: 14,
+                height: spacious ? 15 : 14,
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -619,9 +702,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                       caption,
                       maxLines: 1,
                       textHeightBehavior: _evenBox,
-                      strutStyle: _softStrut(10.0, height: 1.05),
+                      strutStyle: _softStrut(statCaptionSz, height: 1.05),
                       style: _softText(
-                        10.0,
+                        statCaptionSz,
                         muted,
                         weight: FontWeight.w700,
                         letterSpacing: 0.9,
@@ -631,9 +714,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   ),
                 ),
               ),
-              const SizedBox(height: 3.5),
+              SizedBox(height: spacious ? 4.5 : 3.5),
               SizedBox(
-                height: 26,
+                height: statValH,
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -641,9 +724,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                       val,
                       maxLines: 1,
                       textHeightBehavior: _evenBox,
-                      strutStyle: _softStrut(20.5, height: 1.08),
+                      strutStyle: _softStrut(statValSz, height: 1.08),
                       style: _softText(
-                        20.5,
+                        statValSz,
                         valColor ?? ink,
                         weight: FontWeight.w800,
                         letterSpacing: -0.5,
@@ -653,9 +736,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   ),
                 ),
               ),
-              const SizedBox(height: 3.5),
+              SizedBox(height: spacious ? 4.5 : 3.5),
               SizedBox(
-                height: 15,
+                height: statSubH,
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -663,9 +746,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                       sub,
                       maxLines: 1,
                       textHeightBehavior: _evenBox,
-                      strutStyle: _softStrut(11.5, height: 1.08),
+                      strutStyle: _softStrut(statSubSz, height: 1.08),
                       style: _softText(
-                        11.5,
+                        statSubSz,
                         muted,
                         weight: FontWeight.w600,
                         letterSpacing: -0.05,
@@ -686,99 +769,113 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       }
 
       // Reference-inspired 2-segment Soft UI pill switch (Sign in | Join -> Авто | Выбор)
+      final modeToggleH = spacious ? 50.0 : 44.0;
+      final modeToggleTextSz = spacious ? 13.5 : 12.5;
       Widget serverModeToggle() => SoftRecessed(
-        height: 44,
-        radius: 22,
+        height: modeToggleH,
+        radius: modeToggleH / 2,
         color: SoftTokens.well(dark),
         padding: const EdgeInsets.all(4),
         child: Stack(
-            children: [
-              AnimatedAlign(
-                duration: reduceMotionNow
-                    ? Duration.zero
-                    : const Duration(milliseconds: 260),
-                curve: const Cubic(0.28, 0.92, 0.32, 1),
-                alignment: auto ? Alignment.centerLeft : Alignment.centerRight,
-                child: const FractionallySizedBox(
-                  widthFactor: 0.5,
-                  heightFactor: 1,
-                  child: SoftPill(radius: 18, child: SizedBox.expand()),
+          children: [
+            AnimatedAlign(
+              duration: reduceMotionNow
+                  ? Duration.zero
+                  : const Duration(milliseconds: 260),
+              curve: const Cubic(0.28, 0.92, 0.32, 1),
+              alignment: auto ? Alignment.centerLeft : Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: 0.5,
+                heightFactor: 1,
+                child: SoftPill(
+                  radius: (modeToggleH - 8) / 2,
+                  child: const SizedBox.expand(),
                 ),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: SoftPress(
-                      pressedScale: 0.96,
-                      onTap: () {
-                        if (!auto && s.on) {
-                          _history.clear();
-                          setState(() => _taken = null);
-                          unawaited(
-                            engine.choose(ConfigBuilder.autoFor(s.network)),
-                          );
-                          toast('Снова автовыбор сервера');
-                        } else if (!s.on) {
-                          unawaited(showNetworkServers(context));
-                        }
-                      },
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(
-                              'Авто',
-                              maxLines: 1,
-                              textHeightBehavior: _evenBox,
-                              strutStyle: _softStrut(12.5),
-                              style: _softText(
-                                12.5,
-                                auto ? ink : muted,
-                                weight: auto ? FontWeight.w700 : FontWeight.w600,
-                                letterSpacing: -0.1,
-                              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: SoftPress(
+                    pressedScale: 0.96,
+                    onTap: () {
+                      if (!auto && s.on) {
+                        _history.clear();
+                        setState(() => _taken = null);
+                        unawaited(
+                          engine.choose(ConfigBuilder.autoFor(s.network)),
+                        );
+                        toast('Снова автовыбор сервера');
+                      } else if (!s.on) {
+                        unawaited(showNetworkServers(context));
+                      }
+                    },
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            'Авто',
+                            maxLines: 1,
+                            textHeightBehavior: _evenBox,
+                            strutStyle: _softStrut(modeToggleTextSz),
+                            style: _softText(
+                              modeToggleTextSz,
+                              auto ? ink : muted,
+                              weight: auto ? FontWeight.w700 : FontWeight.w600,
+                              letterSpacing: -0.1,
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                  Expanded(
-                    child: SoftPress(
-                      pressedScale: 0.96,
-                      onTap: () => unawaited(
-                        s.subs.isEmpty
-                            ? openPage(context, subscriptionsPage())
-                            : showNetworkServers(context),
-                      ),
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(
-                              auto ? 'Выбор' : manualBadge,
-                              maxLines: 1,
-                              textHeightBehavior: _evenBox,
-                              strutStyle: _softStrut(12.5),
-                              style: _softText(
-                                12.5,
-                                !auto ? accent : muted,
-                                weight: !auto ? FontWeight.w700 : FontWeight.w600,
-                                letterSpacing: -0.1,
-                              ),
+                ),
+                Expanded(
+                  child: SoftPress(
+                    pressedScale: 0.96,
+                    onTap: () => unawaited(
+                      s.subs.isEmpty
+                          ? openPage(context, subscriptionsPage())
+                          : showNetworkServers(context),
+                    ),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            auto ? 'Выбор' : manualBadge,
+                            maxLines: 1,
+                            textHeightBehavior: _evenBox,
+                            strutStyle: _softStrut(modeToggleTextSz),
+                            style: _softText(
+                              modeToggleTextSz,
+                              !auto ? accent : muted,
+                              weight: !auto ? FontWeight.w700 : FontWeight.w600,
+                              letterSpacing: -0.1,
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
+        ),
       );
+
+      final hdrRowH = spacious ? 62.0 : (compact ? 48.0 : 52.0);
+      final flagSz = spacious ? 60.0 : (compact ? 46.0 : 52.0);
+      final countryH = spacious ? 33.0 : (compact ? 25.0 : 29.0);
+      final countrySz = spacious ? 30.0 : (compact ? 22.0 : 26.0);
+      final subH = spacious ? 17.0 : 16.0;
+      final subSz = spacious ? 12.2 : 12.5;
+      final boltOuter = spacious ? 58.0 : 52.0;
+      final boltInner = spacious ? 44.0 : 38.0;
 
       return SoftEnter(
         delayMs: 0,
@@ -786,492 +883,529 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
           child: SoftRaised(
             radius: 34,
             strong: true,
-            padding: EdgeInsets.all(compact ? 15 : 18),
-          child: Column(
-            mainAxisSize: expandCard ? MainAxisSize.max : MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Row 1: Recessed Flag Frame + Editorial Country/Subtitle + Stepped 52dp Bolt Collar
-              GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragEnd: s.on
-                    ? (d) {
-                        final v = d.primaryVelocity ?? 0;
-                        if (v < -220 && nextItem != null) {
-                          _switchTo(nextItem.tag, previous: frontTag, dir: 1);
-                        } else if (v > 220 && _history.isNotEmpty) {
-                          _switchTo(_history.removeLast(), dir: -1);
+            padding: EdgeInsets.all(spacious ? 24 : (compact ? 15 : 18)),
+            child: Column(
+              mainAxisSize: expandCard ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Row 1: Recessed Flag Frame + Editorial Country/Subtitle + Stepped Bolt Collar
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragEnd: s.on
+                      ? (d) {
+                          final v = d.primaryVelocity ?? 0;
+                          if (v < -220 && nextItem != null) {
+                            _switchTo(nextItem.tag, previous: frontTag, dir: 1);
+                          } else if (v > 220 && _history.isNotEmpty) {
+                            _switchTo(_history.removeLast(), dir: -1);
+                          }
                         }
-                      }
-                    : null,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: SoftPress(
-                        pressedScale: 0.98,
-                        onTap: () => unawaited(
-                          s.subs.isEmpty
-                              ? openPage(context, subscriptionsPage())
-                              : showNetworkServers(context),
-                        ),
-                        child: SizedBox(
-                          height: compact ? 48 : 52,
-                          child: AnimatedSwitcher(
-                            duration: reduceMotionNow
-                                ? Duration.zero
-                                : const Duration(milliseconds: 260),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, anim) => FadeTransition(
-                              opacity: anim,
-                              child: SlideTransition(
-                                position: Tween<Offset>(
-                                  begin: Offset(0.08 * _slideDir, 0),
-                                  end: Offset.zero,
-                                ).animate(anim),
-                                child: child,
-                              ),
-                            ),
-                            child: Row(
-                              key: ValueKey(frontTag ?? titleText),
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                SoftFlagMedallion(
-                                  flag: frontName?.flag,
-                                  size: compact ? 46 : 52,
-                                ),
-                                const SizedBox(width: 13),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      SizedBox(
-                                        height: compact ? 25 : 29,
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(
-                                              titleText,
-                                              maxLines: 1,
-                                              textHeightBehavior: _evenBox,
-                                              strutStyle: _softStrut(
-                                                compact ? 22 : 26,
-                                                height: 1.08,
-                                              ),
-                                              style: _softText(
-                                                compact ? 22 : 26,
-                                                ink,
-                                                weight: FontWeight.w800,
-                                                letterSpacing: -0.65,
-                                                height: 1.08,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      SizedBox(
-                                        height: 16,
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.center,
-                                          children: [
-                                          SoftLiveLed(
-                                            active: s.on && !s.offline,
-                                            pulse: pingSlow,
-                                            color: s.on
-                                                ? (pingSlow
-                                                      ? accent
-                                                      : (dark
-                                                            ? const Color(
-                                                                0xFF98948E,
-                                                              )
-                                                            : const Color(
-                                                                0xFF6E6B65,
-                                                              )))
-                                                : muted,
-                                            size: 6.5,
-                                          ),
-                                          const SizedBox(width: 7),
-                                          Expanded(
-                                            child: Text(
-                                              s.subs.isEmpty
-                                                  ? 'Добавьте подписку'
-                                                  : s.phase == Phase.connecting
-                                                  ? 'Поиск лучшего маршрута…'
-                                                  : s.on
-                                                  ? [
-                                                      if (activeSub.isNotEmpty)
-                                                        activeSub,
-                                                      if (defaultTargetPlatform !=
-                                                          TargetPlatform
-                                                              .windows)
-                                                        netLabel,
-                                                      ?proto,
-                                                    ].join('  ·  ')
-                                                  : 'Готов к подключению',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              textHeightBehavior: _evenBox,
-                                              strutStyle: _softStrut(12.5),
-                                                style: _softText(
-                                                  12.5,
-                                                  muted,
-                                                  weight: FontWeight.w600,
-                                                  letterSpacing: -0.05,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: Engine.bestRunning,
-                      builder: (context, running, _) => Semantics(
-                        button: true,
-                        label: 'Быстрый сервер',
-                        child: SoftPress(
-                          pressedScale: 0.93,
-                          onTap: !s.on || running
-                              ? null
-                              : () => unawaited(engine.chooseBest()),
-                          child: SoftRecessed(
-                            circle: true,
-                            width: 52,
-                            height: 52,
-                            color: SoftTokens.well(dark),
-                            padding: const EdgeInsets.all(7),
-                            child: SoftRaised(
-                              circle: true,
-                              width: 38,
-                              height: 38,
-                              child: Center(
-                                child: running
-                                    ? SizedBox(
-                                        width: 17,
-                                        height: 17,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.2,
-                                          color: accent,
-                                        ),
-                                      )
-                                    : Icon(
-                                        Icons.bolt_rounded,
-                                        size: 21,
-                                        color: s.on ? accent : muted,
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (expandCard)
-                const Spacer(flex: 10)
-              else
-                SizedBox(height: compact ? 10 : 12),
-
-              // Row 2: Sculpted Packet-Loss & Ping-Quality Scale (directly ABOVE Ping!)
-              SoftPacketScale(
-                pings: s.pings,
-                probeSeq: s.probeSeq,
-                currentPing: pingVal,
-                lossPercent: s.loss,
-                slowAt: s.slowAt,
-                active: s.on && !s.offline,
-                accent: accent,
-                barHeight: packetBarHeight,
-              ),
-              if (expandCard)
-                const Spacer(flex: 7)
-              else
-                SizedBox(height: compact ? 10 : 12),
-
-              // Row 3: Reference-Style Авто|Выбор Switch + Centered Label (left) & Full-Height SoftPingDisplay (right)
-              LayoutBuilder(
-                builder: (context, rowBox) {
-                  // 12dp caption + 7dp gap (matching SoftPacketScale's 7dp gap!) + 44dp toggle = 63dp base
-                  final leftH =
-                      (compact ? 61.0 : 63.0) +
-                      math.max(0.0, (scale - 1.0) * 22.0);
-                  const toggleMaxW = 158.0;
-                  final maxPingW = rowBox.maxWidth >= 285
-                      ? (rowBox.maxWidth - (toggleMaxW + 8.0))
-                            .clamp(120.0, 218.0)
-                            .toDouble()
-                      : (rowBox.maxWidth * 0.52).clamp(110.0, 176.0).toDouble();
-                  return Row(
+                      : null,
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: toggleMaxW,
-                            ),
-                            child: SizedBox(
-                              height: leftH,
-                              width: double.infinity,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.topCenter,
-                                      child: Text(
-                                        'РЕЖИМ СЕРВЕРА',
-                                        textHeightBehavior: _evenBox,
-                                        style: _softText(
-                                          10.5,
-                                          muted,
-                                          weight: FontWeight.w700,
-                                          letterSpacing: 0.9,
-                                          height: 1.0,
-                                        ),
-                                      ),
+                        child: SoftPress(
+                          pressedScale: 0.98,
+                          onTap: () => unawaited(
+                            s.subs.isEmpty
+                                ? openPage(context, subscriptionsPage())
+                                : showNetworkServers(context),
+                          ),
+                          child: SizedBox(
+                            height: hdrRowH,
+                            child: AnimatedSwitcher(
+                              duration: reduceMotionNow
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 260),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(
+                                    opacity: anim,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: Offset(0.08 * _slideDir, 0),
+                                        end: Offset.zero,
+                                      ).animate(anim),
+                                      child: child,
                                     ),
                                   ),
-                                  serverModeToggle(),
+                              child: Row(
+                                key: ValueKey(frontTag ?? titleText),
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  SoftFlagMedallion(
+                                    flag: frontName?.flag,
+                                    size: flagSz,
+                                  ),
+                                  SizedBox(width: spacious ? 15 : 13),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        SizedBox(
+                                          height: countryH,
+                                          child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                titleText,
+                                                maxLines: 1,
+                                                textHeightBehavior: _evenBox,
+                                                strutStyle: _softStrut(
+                                                  countrySz,
+                                                  height: 1.08,
+                                                ),
+                                                style: _softText(
+                                                  countrySz,
+                                                  ink,
+                                                  weight: FontWeight.w800,
+                                                  letterSpacing: -0.65,
+                                                  height: 1.08,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(height: spacious ? 4 : 3),
+                                        SizedBox(
+                                          height: subH,
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.center,
+                                            children: [
+                                              SoftLiveLed(
+                                                active: s.on && !s.offline,
+                                                pulse: pingSlow,
+                                                color: s.on
+                                                    ? (pingSlow
+                                                          ? accent
+                                                          : (dark
+                                                                ? const Color(
+                                                                    0xFF98948E,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFF6E6B65,
+                                                                  )))
+                                                    : muted,
+                                                size: spacious ? 7.0 : 6.5,
+                                              ),
+                                              const SizedBox(width: 7),
+                                              Expanded(
+                                                child: Text(
+                                                  s.subs.isEmpty
+                                                      ? 'Добавьте подписку'
+                                                      : s.phase ==
+                                                            Phase.connecting
+                                                      ? 'Поиск лучшего маршрута…'
+                                                      : s.on
+                                                      ? [
+                                                          if (activeSub
+                                                              .isNotEmpty)
+                                                            activeSub,
+                                                          if (defaultTargetPlatform !=
+                                                              TargetPlatform
+                                                                  .windows)
+                                                            netLabel,
+                                                          ?proto,
+                                                        ].join(
+                                                          spacious
+                                                              ? ' · '
+                                                              : '  ·  ',
+                                                        )
+                                                      : 'Готов к подключению',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  textHeightBehavior: _evenBox,
+                                                  strutStyle: _softStrut(subSz),
+                                                  style: _softText(
+                                                    subSz,
+                                                    muted,
+                                                    weight: FontWeight.w600,
+                                                    letterSpacing: -0.05,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      if (s.on && s.offline)
-                        SizedBox(
-                          height: leftH,
-                          child: Center(
-                            child: NoNetwork(size: 20, colour: ink),
-                          ),
-                        )
-                      else
-                        ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: maxPingW),
-                          child: SizedBox(
-                            height: leftH,
-                            child: SoftPingDisplay(
-                              ping: pingVal,
-                              probeSeq: s.probeSeq,
-                              active: s.on && !s.offline,
-                              slow: pingSlow,
-                              size: leftH,
-                              color: pingSlow ? accent : ink,
-                              unitColor: muted,
-                              accent: accent,
+                      const SizedBox(width: 10),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: Engine.bestRunning,
+                        builder: (context, running, _) => Semantics(
+                          button: true,
+                          label: 'Быстрый сервер',
+                          child: SoftPress(
+                            pressedScale: 0.93,
+                            onTap: !s.on || running
+                                ? null
+                                : () => unawaited(engine.chooseBest()),
+                            onLongPress: !s.on || running
+                                ? null
+                                : () => unawaited(
+                                    engine.probeSleepingAndFailed(),
+                                  ),
+                            child: SoftRecessed(
+                              circle: true,
+                              width: boltOuter,
+                              height: boltOuter,
+                              color: SoftTokens.well(dark),
+                              padding: const EdgeInsets.all(7),
+                              child: SoftRaised(
+                                circle: true,
+                                width: boltInner,
+                                height: boltInner,
+                                child: Center(
+                                  child: running
+                                      ? SizedBox(
+                                          width: spacious ? 19 : 17,
+                                          height: spacious ? 19 : 17,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: accent,
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.bolt_rounded,
+                                          size: spacious ? 23 : 21,
+                                          color: s.on ? accent : muted,
+                                        ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
+                      ),
                     ],
-                  );
-                },
-              ),
+                  ),
+                ),
+                if (expandCard)
+                  Spacer(flex: spacious ? 8 : 10)
+                else
+                  SizedBox(height: compact ? 10 : 12),
 
-              // Row 4: Fixed 18dp Country Switcher Slot (always keeps its height across Off / Connecting / On so no label shifts!)
-              if (expandCard)
-                const Spacer(flex: 7)
-              else
-                const SizedBox(height: 6),
-              SizedBox(
-                height: 18,
-                child: IgnorePointer(
-                  ignoring: pool.length <= 1,
-                  child: AnimatedOpacity(
-                    duration: reduceMotionNow
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    opacity: pool.length > 1 ? 1.0 : 0.0,
-                    child: Row(
+                // Row 2: Sculpted Packet-Loss & Ping-Quality Scale (directly ABOVE Ping!)
+                SoftPacketScale(
+                  pings: s.pings,
+                  probeSeq: s.probeSeq,
+                  currentPing: pingVal,
+                  lossPercent: s.loss,
+                  slowAt: s.slowAt,
+                  active: s.on && !s.offline,
+                  accent: accent,
+                  barHeight: packetBarHeight,
+                ),
+                if (expandCard)
+                  const Spacer(flex: 7)
+                else
+                  SizedBox(height: compact ? 10 : 12),
+
+                // Row 3: Reference-Style Авто|Выбор Switch + Centered Label (left) & Full-Height SoftPingDisplay (right)
+                LayoutBuilder(
+                  builder: (context, rowBox) {
+                    // 12dp caption + 7dp gap (matching SoftPacketScale's 7dp gap!) + 44dp toggle = 63dp base
+                    final leftH = !showStats && expandCard
+                        ? (availH != null
+                                  ? (availH * 0.25).clamp(64.0, 74.0).toDouble()
+                                  : 68.0) +
+                              math.max(0.0, (scale - 1.0) * 14.0)
+                        : spacious && availH != null
+                        ? (availH * 0.122).clamp(74.0, 78.0).toDouble()
+                        : (compact ? 61.0 : 63.0) +
+                              math.max(0.0, (scale - 1.0) * 22.0);
+                    final toggleMaxW = spacious ? 156.0 : 158.0;
+                    final maxPingW = rowBox.maxWidth >= 285
+                        ? (rowBox.maxWidth - (toggleMaxW + 8.0))
+                              .clamp(120.0, spacious ? 240.0 : 218.0)
+                              .toDouble()
+                        : (rowBox.maxWidth * 0.52)
+                              .clamp(110.0, 176.0)
+                              .toDouble();
+                    final centerToggleStack = spacious || (!showStats && expandCard);
+                    return Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: toggleMaxW,
+                              ),
+                              child: SizedBox(
+                                height: leftH,
+                                width: double.infinity,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  mainAxisAlignment: centerToggleStack
+                                      ? MainAxisAlignment.center
+                                      : MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.topCenter,
+                                        child: Text(
+                                          'РЕЖИМ СЕРВЕРА',
+                                          textHeightBehavior: _evenBox,
+                                          style: _softText(
+                                            spacious ? 11.5 : 10.5,
+                                            muted,
+                                            weight: FontWeight.w700,
+                                            letterSpacing: 0.9,
+                                            height: 1.0,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (centerToggleStack)
+                                      const SizedBox(height: 7),
+                                    serverModeToggle(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (s.on && s.offline)
+                          SizedBox(
+                            height: leftH,
+                            child: Center(
+                              child: NoNetwork(size: 20, colour: ink),
+                            ),
+                          )
+                        else
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: maxPingW),
+                            child: SizedBox(
+                              height: leftH,
+                              child: SoftPingDisplay(
+                                ping: pingVal,
+                                probeSeq: s.probeSeq,
+                                active: s.on && !s.offline,
+                                slow: pingSlow,
+                                size: leftH,
+                                color: pingSlow ? accent : ink,
+                                unitColor: muted,
+                                accent: accent,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+
+                // Row 4: Fixed Country Switcher Slot (always keeps its height across Off / Connecting / On so no label shifts!)
+                if (showCountryStrip) ...[
+                  if (expandCard)
+                    const Spacer(flex: 7)
+                  else
+                    const SizedBox(height: 6),
+                  SizedBox(
+                    height: spacious ? 24 : 18,
+                    child: IgnorePointer(
+                      ignoring: pool.length <= 1,
+                      child: AnimatedOpacity(
+                        duration: reduceMotionNow
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        opacity: pool.length > 1 ? 1.0 : 0.0,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            for (final item in pool)
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  if (item.key != frontKey) {
-                                    _switchTo(
-                                      item.tag,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final item in pool)
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      if (item.key != frontKey) {
+                                        _switchTo(
+                                          item.tag,
+                                          previous: frontTag,
+                                          dir: 1,
+                                        );
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 3.5,
+                                        vertical: 5.5,
+                                      ),
+                                      child: AnimatedContainer(
+                                        duration: reduceMotionNow
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 260),
+                                        curve: Curves.easeOutCubic,
+                                        width: item.key == frontKey
+                                            ? (spacious ? 28 : 24)
+                                            : (spacious ? 8 : 7),
+                                        height: spacious ? 8 : 7,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            spacious ? 4 : 3.5,
+                                          ),
+                                          color: item.key == frontKey
+                                              ? accent
+                                              : muted.withValues(alpha: .32),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(width: 8),
+                            if (nextItem != null)
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: SoftPress(
+                                    pressedScale: 0.96,
+                                    onTap: () => _switchTo(
+                                      nextItem.tag,
                                       previous: frontTag,
                                       dir: 1,
-                                    );
-                                  }
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 3.5,
-                                    vertical: 5.5,
-                                  ),
-                                  child: AnimatedContainer(
-                                    duration: reduceMotionNow
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 260),
-                                    curve: Curves.easeOutCubic,
-                                    width: item.key == frontKey ? 24 : 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(3.5),
-                                      color: item.key == frontKey
-                                          ? accent
-                                          : muted.withValues(alpha: .32),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              '${nextItem.key} · ${nextItem.delay} мс',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textHeightBehavior: _evenBox,
+                                              strutStyle: _softStrut(
+                                                spacious ? 13.5 : 12.5,
+                                              ),
+                                              style: _softText(
+                                                spacious ? 13.5 : 12.5,
+                                                muted,
+                                                weight: FontWeight.w600,
+                                                letterSpacing: -0.15,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: spacious ? 18 : 16,
+                                            color: muted,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                           ],
                         ),
-                        const SizedBox(width: 8),
-                        if (nextItem != null)
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: SoftPress(
-                                pressedScale: 0.96,
-                                onTap: () => _switchTo(
-                                  nextItem.tag,
-                                  previous: frontTag,
-                                  dir: 1,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          '${nextItem.key} · ${nextItem.delay} мс',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          textHeightBehavior: _evenBox,
-                                          strutStyle: _softStrut(12.5),
-                                          style: _softText(
-                                            12.5,
-                                            muted,
-                                            weight: FontWeight.w600,
-                                            letterSpacing: -0.15,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 16,
-                                        color: muted,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
+                      ),
+                    ),
+                  ),
+                ],
+                if (showStats) ...[
+                  if (expandCard)
+                    const Spacer(flex: 7)
+                  else
+                    const SizedBox(height: 6),
+
+                  // Row 5: Recessed 3-Stat Trough (editorial 3-tier typography: CAPTION / figure / detail)
+                  SoftRecessed(
+                    height: troughHeight,
+                    radius: spacious ? 28 : 24,
+                    color: SoftTokens.well(dark),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      children: [
+                        _OnlineClockTick(
+                          since: s.on ? s.since : null,
+                          builder: (context) => statCol(
+                            'В СЕТИ',
+                            s.on && s.since != null
+                                ? _onlineText(
+                                    DateTime.now().difference(s.since!),
+                                  )
+                                : '—',
+                            s.on
+                                ? bytesText(
+                                    s.rules.superLight
+                                        ? s.totalUp + s.totalDown
+                                        : s.vpnBytes + s.directBytes,
+                                  )
+                                : 'сессия',
+                            onTap: s.on
+                                ? () => unawaited(showSessionServers(context))
+                                : null,
                           ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: spacious ? 44 : 36,
+                          color: SoftTokens.divider(dark),
+                        ),
+                        statCol(
+                          'КАЧЕСТВО',
+                          s.on ? '$stability%' : '—',
+                          s.on && answers.length > 1
+                              ? 'джиттер ±${jitter.round()} мс'
+                              : 'стабильность',
+                          valColor: s.on
+                              ? (s.loss > 30 ? Palette.alert : accent)
+                              : ink,
+                        ),
+                        Container(
+                          width: 1,
+                          height: spacious ? 44 : 36,
+                          color: SoftTokens.divider(dark),
+                        ),
+                        statCol(
+                          'СЕРВЕРЫ',
+                          s.on ? '${s.answering.length}' : '—',
+                          s.on
+                              ? (s.sleeping.isEmpty
+                                    ? 'из ${s.shown.length} серверов'
+                                    : 'из ${s.shown.length} · спят ${s.sleeping.length}')
+                              : 'в пуле',
+                          onTap: s.on && s.answering.isNotEmpty
+                              ? () => unawaited(showAnsweringServers(context))
+                              : null,
+                        ),
                       ],
                     ),
                   ),
-                ),
-              ),
-              if (expandCard)
-                const Spacer(flex: 7)
-              else
-                const SizedBox(height: 6),
-
-              // Row 5: Recessed 3-Stat Trough (editorial 3-tier typography: CAPTION / figure / detail)
-              SoftRecessed(
-                height: troughHeight,
-                radius: 24,
-                color: SoftTokens.well(dark),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  children: [
-                    _OnlineClockTick(
-                      since: s.on ? s.since : null,
-                      builder: (context) => statCol(
-                        'В СЕТИ',
-                        s.on && s.since != null
-                            ? _onlineText(
-                                DateTime.now().difference(s.since!),
-                              )
-                            : '—',
-                        s.on
-                            ? bytesText(
-                                s.rules.superLight
-                                    ? s.totalUp + s.totalDown
-                                    : s.vpnBytes + s.directBytes,
-                              )
-                            : 'сессия',
-                        onTap: s.on
-                            ? () => unawaited(showSessionServers(context))
-                            : null,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 36,
-                      color: SoftTokens.divider(dark),
-                    ),
-                    statCol(
-                      'КАЧЕСТВО',
-                      s.on ? '$stability%' : '—',
-                      s.on && answers.length > 1
-                          ? 'джиттер ±${jitter.round()} мс'
-                          : 'стабильность',
-                      valColor: s.on
-                          ? (s.loss > 30 ? Palette.alert : accent)
-                          : ink,
-                    ),
-                    Container(
-                      width: 1,
-                      height: 36,
-                      color: SoftTokens.divider(dark),
-                    ),
-                    statCol(
-                      'СЕРВЕРЫ',
-                      s.on ? '${s.answering.length}' : '—',
-                      s.on
-                          ? (s.sleeping.isEmpty
-                                ? 'из ${s.shown.length} серверов'
-                                : 'из ${s.shown.length} · спят ${s.sleeping.length}')
-                          : 'в пуле',
-                      onTap: s.on && s.answering.isNotEmpty
-                          ? () => unawaited(showAnsweringServers(context))
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+                ] else if (expandCard)
+                  const Spacer(flex: 2),
+              ],
+            ),
           ),
         ),
       );
@@ -1290,8 +1424,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       String label,
       IconData icon,
       bool active,
-      VoidCallback onTap,
-    ) {
+      VoidCallback onTap, {
+      bool spacious = false,
+    }) {
+      final pillH = spacious ? 48.0 : 42.0;
+      final labelSz = spacious ? 13.5 : 12.5;
       final inner = FittedBox(
         fit: BoxFit.scaleDown,
         child: Padding(
@@ -1306,7 +1443,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 curve: Curves.easeOutCubic,
                 child: Icon(
                   icon,
-                  size: 14.5,
+                  size: spacious ? 16.0 : 14.5,
                   color: active ? accent : muted.withValues(alpha: .78),
                 ),
               ),
@@ -1317,7 +1454,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                     : const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
                 style: _softText(
-                  12.5,
+                  labelSz,
                   active ? ink : muted,
                   weight: active ? FontWeight.w700 : FontWeight.w600,
                   letterSpacing: -0.1,
@@ -1326,7 +1463,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   label,
                   maxLines: 1,
                   textHeightBehavior: _evenBox,
-                  strutStyle: _softStrut(12.5),
+                  strutStyle: _softStrut(labelSz),
                 ),
               ),
             ],
@@ -1353,13 +1490,13 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
             child: active
                 ? SoftPill(
                     key: const ValueKey('mode-on'),
-                    height: 42,
-                    radius: 21,
+                    height: pillH,
+                    radius: pillH / 2,
                     child: inner,
                   )
                 : SizedBox(
                     key: const ValueKey('mode-off'),
-                    height: 42,
+                    height: pillH,
                     child: Center(child: inner),
                   ),
           ),
@@ -1370,22 +1507,31 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
     Widget buildBottomBlock({
       required double dialSize,
       required bool expandCard,
+      bool spacious = false,
+      bool panoramic = false,
     }) {
       // Atlas-style dual speed measurement mini-blocks:
       // Top-left = ЧЕРЕЗ VPN (spd.down Mbit/s), Top-right = НАПРЯМУЮ (spd.direct Mbit/s).
       // Tapping either mini-block runs a full speed measurement (engine.measureSpeed(manual: true)).
       Widget speedTestMiniBlock({
         required bool isVpn,
-        required double width,
+        double? width,
+        double height = 44.0,
+        bool wingCard = false,
       }) => ValueListenableBuilder(
         valueListenable: Engine.speed,
         builder: (context, spd, _) {
+          final isTall = height >= 54.0;
+          final valSz = wingCard ? 18.0 : (isTall ? 15.5 : 13.0);
+          final capSz = wingCard ? 10.5 : (isTall ? 10.5 : 9.5);
           final mbitVal = isVpn ? spd.down : spd.direct;
           final unmeasured =
               !spd.running && spd.down == null && spd.direct == null;
           final formatted = mbitVal == null
               ? '—'
               : '${mbitVal.toStringAsFixed(mbitVal < 10 ? 1 : 0)} Мбит/с';
+          final showRefreshHint =
+              wingCard && s.on && !spd.running && !unmeasured && height >= 74.0;
 
           Widget bottomContent;
           if (!s.on) {
@@ -1393,9 +1539,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
               '—',
               maxLines: 1,
               textHeightBehavior: _evenBox,
-              strutStyle: _softStrut(13.0, height: 1.08),
+              strutStyle: _softStrut(valSz, height: 1.08),
               style: _softText(
-                13.0,
+                valSz,
                 muted,
                 weight: FontWeight.w700,
                 letterSpacing: -0.2,
@@ -1416,9 +1562,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   'замерить',
                   maxLines: 1,
                   textHeightBehavior: _evenBox,
-                  strutStyle: _softStrut(12.0, height: 1.08),
+                  strutStyle: _softStrut(isTall ? 13.5 : 12.0, height: 1.08),
                   style: _softText(
-                    12.0,
+                    isTall ? 13.5 : 12.0,
                     promptCol,
                     weight: FontWeight.w700,
                     letterSpacing: -0.15,
@@ -1428,7 +1574,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 const SizedBox(width: 3.5),
                 Icon(
                   Icons.refresh_rounded,
-                  size: 12.5,
+                  size: isTall ? 14.0 : 12.5,
                   color: isVpn ? accent : muted,
                 ),
               ],
@@ -1438,9 +1584,9 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
               formatted,
               maxLines: 1,
               textHeightBehavior: _evenBox,
-              strutStyle: _softStrut(13.0, height: 1.08),
+              strutStyle: _softStrut(valSz, height: 1.08),
               style: _softText(
-                13.0,
+                valSz,
                 mbitVal != null ? ink : muted,
                 weight: FontWeight.w800,
                 letterSpacing: -0.25,
@@ -1459,68 +1605,84 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   : null,
               child: SoftRecessed(
                 width: width,
-                height: 44,
-                radius: 22,
+                height: height,
+                radius: wingCard ? 26 : (isTall ? 24 : 22),
                 color: SoftTokens.well(dark),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
+                padding: EdgeInsets.symmetric(
+                  horizontal: wingCard ? 14 : (isTall ? 12 : 10),
+                  vertical: wingCard ? 8 : (isTall ? 7 : 5),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    SizedBox(
-                      height: 12,
-                      child: Center(
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: wingCard ? 6.0 : (isTall ? 5.5 : 5),
+                              height: wingCard ? 6.0 : (isTall ? 5.5 : 5),
+                              decoration: BoxDecoration(
+                                color: !s.on
+                                    ? muted.withValues(alpha: .5)
+                                    : (isVpn
+                                          ? accent
+                                          : (dark
+                                                ? const Color(0xFF8C8882)
+                                                : const Color(0xFF6E6B65))),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: wingCard ? 5.5 : 4.5),
+                            Text(
+                              isVpn ? 'ЧЕРЕЗ VPN' : 'НАПРЯМУЮ',
+                              maxLines: 1,
+                              textHeightBehavior: _evenBox,
+                              strutStyle: _softStrut(capSz, height: 1.05),
+                              style: _softText(
+                                capSz,
+                                muted,
+                                weight: FontWeight.w700,
+                                letterSpacing: wingCard ? 0.75 : 0.7,
+                                height: 1.05,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: wingCard ? 5.0 : (isTall ? 4.0 : 2.5)),
+                    Flexible(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: bottomContent,
+                      ),
+                    ),
+                    if (showRefreshHint) ...[
+                      const SizedBox(height: 2),
+                      Flexible(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 5,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: !s.on
-                                      ? muted.withValues(alpha: .5)
-                                      : (isVpn
-                                            ? accent
-                                            : (dark
-                                                  ? const Color(0xFF8C8882)
-                                                  : const Color(0xFF6E6B65))),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 4.5),
-                              Text(
-                                isVpn ? 'ЧЕРЕЗ VPN' : 'НАПРЯМУЮ',
-                                maxLines: 1,
-                                textHeightBehavior: _evenBox,
-                                strutStyle: _softStrut(9.5, height: 1.05),
-                                style: _softText(
-                                  9.5,
-                                  muted,
-                                  weight: FontWeight.w700,
-                                  letterSpacing: 0.7,
-                                  height: 1.05,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            'обновить',
+                            maxLines: 1,
+                            textHeightBehavior: _evenBox,
+                            strutStyle: _softStrut(10.0, height: 1.05),
+                            style: _softText(
+                              10.0,
+                              muted.withValues(alpha: .72),
+                              weight: FontWeight.w600,
+                              letterSpacing: -0.05,
+                              height: 1.05,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 2.5),
-                    SizedBox(
-                      height: 17,
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: bottomContent,
-                        ),
-                      ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -1529,9 +1691,10 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         },
       );
 
+      final trackH = spacious ? 56.0 : 48.0;
       final modesTrack = SoftRecessed(
-        height: 48,
-        radius: 24,
+        height: trackH,
+        radius: trackH / 2,
         color: SoftTokens.well(dark),
         padding: const EdgeInsets.all(4),
         child: Row(
@@ -1546,6 +1709,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   engine.setRules(s.rules.copyWith(games: !s.rules.games));
                   unawaited(restartIfOn());
                 },
+                spacious: spacious,
               )
             else
               modeTab(
@@ -1568,6 +1732,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   );
                   unawaited(restartIfOn());
                 },
+                spacious: spacious,
               ),
             modeTab(
               'Суперлайт',
@@ -1585,6 +1750,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   unawaited(restartIfOn());
                 }
               },
+              spacious: spacious,
             ),
             modeTab(
               'Глобально',
@@ -1599,6 +1765,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 engine.setRules(s.rules.copyWith(global: !s.rules.global));
                 unawaited(restartIfOn());
               },
+              spacious: spacious,
             ),
           ],
         ),
@@ -1612,7 +1779,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         alignment: Alignment.topCenter,
         child: sharing
             ? Padding(
-                padding: EdgeInsets.only(bottom: expandCard ? 4 : 10),
+                padding: EdgeInsets.only(bottom: expandCard ? 8 : 10),
                 child: _SoftShareBar(
                   port: s.rules.sharePort,
                   password: s.rules.sharePass,
@@ -1639,103 +1806,411 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
           child: SoftRaised(
             radius: 34,
             strong: true,
-          padding: EdgeInsets.all(expandCard ? 18 : 15),
-          child: expandCard
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    shareAnimated,
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, stageBox) {
-                          final sw = stageBox.maxWidth;
-                          final sh = stageBox.maxHeight;
-                          final badgeW = (sw * 0.34).clamp(96.0, 122.0);
-                          const badgeH = 44.0;
-                          const badgeR = 22.0;
-                          // Symmetrical clearance both to the r=22 upper speed capsules AND to modesTrack below!
-                          final arcCx = badgeW - badgeR;
-                          const arcCy = badgeH - badgeR;
-                          final maxVertDial = math.max(104.0, sh - 24.0);
-                          final desiredR =
-                              math.min(dialSize, maxVertDial) / 2.0;
-                          final cy = ((sh + badgeH * 0.38) / 2.0).clamp(
-                            desiredR + 6.0,
-                            math.max(desiredR + 6.0, sh - desiredR - 12.0),
-                          );
-                          final dxArc = math.max(0.0, sw / 2.0 - arcCx);
-                          final dyArc = math.max(0.0, cy - arcCy);
-                          final trueDistToCapsule =
-                              math.sqrt(dxArc * dxArc + dyArc * dyArc) - badgeR;
-                          final safeDiameter =
-                              ((trueDistToCapsule - 12.0) * 2.0).clamp(
-                                108.0,
-                                dialSize,
-                              );
-                          final finalDial = math
-                              .min(dialSize, math.min(maxVertDial, safeDiameter))
-                              .clamp(108.0, dialSize)
-                              .toDouble();
-                          final dialTop = (cy - finalDial / 2.0)
-                              .clamp(0.0, math.max(0.0, sh - finalDial - 8.0))
-                              .toDouble();
-                          return Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned(
-                                top: 0,
-                                left: 0,
-                                child: speedTestMiniBlock(
+            padding: EdgeInsets.all(
+              panoramic ? 16 : (spacious ? 24 : (expandCard ? 18 : 15)),
+            ),
+            child: panoramic
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      shareAnimated,
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, stageBox) {
+                            final wingW = (stageBox.maxWidth * 0.255)
+                                .clamp(146.0, 196.0)
+                                .toDouble();
+                            final wingH = (stageBox.maxHeight * 0.56)
+                                .clamp(66.0, 84.0)
+                                .toDouble();
+                            final finalDial = math
+                                .min(
+                                  stageBox.maxHeight * 0.94,
+                                  math.max(
+                                    108.0,
+                                    stageBox.maxWidth - wingW * 2 - 24.0,
+                                  ),
+                                )
+                                .clamp(112.0, 178.0)
+                                .toDouble();
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                speedTestMiniBlock(
                                   isVpn: true,
-                                  width: badgeW,
+                                  width: wingW,
+                                  height: wingH,
+                                  wingCard: true,
                                 ),
-                              ),
-                              Positioned(
-                                top: 0,
-                                right: 0,
-                                child: speedTestMiniBlock(
+                                Expanded(
+                                  child: Center(child: buildDial(finalDial)),
+                                ),
+                                speedTestMiniBlock(
                                   isVpn: false,
-                                  width: badgeW,
+                                  width: wingW,
+                                  height: wingH,
+                                  wingCard: true,
                                 ),
-                              ),
-                              Positioned(
-                                top: dialTop,
-                                left: (sw - finalDial) / 2.0,
-                                width: finalDial,
-                                height: finalDial,
-                                child: buildDial(finalDial),
-                              ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      modesTrack,
+                    ],
+                  )
+                : expandCard && spacious
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      shareAnimated,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: speedTestMiniBlock(
+                              isVpn: true,
+                              height: 58,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: speedTestMiniBlock(
+                              isVpn: false,
+                              height: 58,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, stageBox) {
+                            final finalDial = math
+                                .min(
+                                  stageBox.maxWidth * 0.82,
+                                  stageBox.maxHeight * 0.78,
+                                )
+                                .clamp(164.0, 286.0)
+                                .toDouble();
+                            return Center(child: buildDial(finalDial));
+                          },
+                        ),
+                      ),
+                      modesTrack,
+                    ],
+                  )
+                : expandCard
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      shareAnimated,
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, stageBox) {
+                            final sw = stageBox.maxWidth;
+                            final sh = stageBox.maxHeight;
+                            final badgeW = (sw * 0.34).clamp(96.0, 122.0);
+                            const badgeH = 44.0;
+                            const badgeR = 22.0;
+                            // Symmetrical clearance both to the r=22 upper speed capsules AND to modesTrack below!
+                            final arcCx = badgeW - badgeR;
+                            const arcCy = badgeH - badgeR;
+                            final maxVertDial = math.max(104.0, sh - 24.0);
+                            final desiredR =
+                                math.min(dialSize, maxVertDial) / 2.0;
+                            final cy = ((sh + badgeH * 0.38) / 2.0).clamp(
+                              desiredR + 6.0,
+                              math.max(desiredR + 6.0, sh - desiredR - 12.0),
+                            );
+                            final dxArc = math.max(0.0, sw / 2.0 - arcCx);
+                            final dyArc = math.max(0.0, cy - arcCy);
+                            final trueDistToCapsule =
+                                math.sqrt(dxArc * dxArc + dyArc * dyArc) -
+                                badgeR;
+                            final safeDiameter =
+                                ((trueDistToCapsule - 12.0) * 2.0).clamp(
+                                  108.0,
+                                  dialSize,
+                                );
+                            final finalDial = math
+                                .min(
+                                  dialSize,
+                                  math.min(maxVertDial, safeDiameter),
+                                )
+                                .clamp(108.0, dialSize)
+                                .toDouble();
+                            final dialTop = (cy - finalDial / 2.0)
+                                .clamp(0.0, math.max(0.0, sh - finalDial - 8.0))
+                                .toDouble();
+                            return Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Positioned(
+                                  top: 0,
+                                  left: 0,
+                                  child: speedTestMiniBlock(
+                                    isVpn: true,
+                                    width: badgeW,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 0,
+                                  right: 0,
+                                  child: speedTestMiniBlock(
+                                    isVpn: false,
+                                    width: badgeW,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: dialTop,
+                                  left: (sw - finalDial) / 2.0,
+                                  width: finalDial,
+                                  height: finalDial,
+                                  child: buildDial(finalDial),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      modesTrack,
+                    ],
+                  )
+                : LayoutBuilder(
+                    builder: (context, colBox) {
+                      final badgeW = (colBox.maxWidth * 0.36).clamp(
+                        96.0,
+                        122.0,
+                      );
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          shareAnimated,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              speedTestMiniBlock(isVpn: true, width: badgeW),
+                              speedTestMiniBlock(isVpn: false, width: badgeW),
                             ],
-                          );
-                        },
+                          ),
+                          const SizedBox(height: 6),
+                          Center(child: buildDial(dialSize)),
+                          const SizedBox(height: 14),
+                          modesTrack,
+                        ],
+                      );
+                    },
+                  ),
+          ),
+        ),
+      );
+    }
+
+    Widget buildPanoramicStatsStrip(double height) {
+      Widget tile(
+        String caption,
+        String val,
+        String sub, {
+        Color? valColor,
+        VoidCallback? onTap,
+      }) => Expanded(
+        child: SoftPress(
+          pressedScale: 0.96,
+          onTap: onTap,
+          child: SoftRaised(
+            radius: 26,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      caption,
+                      maxLines: 1,
+                      textHeightBehavior: _evenBox,
+                      strutStyle: _softStrut(10.5, height: 1.05),
+                      style: _softText(
+                        10.5,
+                        muted,
+                        weight: FontWeight.w700,
+                        letterSpacing: 0.9,
+                        height: 1.05,
                       ),
                     ),
-                    modesTrack,
-                  ],
-                )
-              : LayoutBuilder(
-                  builder: (context, colBox) {
-                    final badgeW = (colBox.maxWidth * 0.36).clamp(96.0, 122.0);
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        shareAnimated,
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            speedTestMiniBlock(isVpn: true, width: badgeW),
-                            speedTestMiniBlock(isVpn: false, width: badgeW),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Center(child: buildDial(dialSize)),
-                        const SizedBox(height: 14),
-                        modesTrack,
-                      ],
-                    );
-                  },
+                  ),
                 ),
+                const SizedBox(height: 3.5),
+                Flexible(
+                  flex: 2,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      val,
+                      maxLines: 1,
+                      textHeightBehavior: _evenBox,
+                      strutStyle: _softStrut(23.0, height: 1.08),
+                      style: _softText(
+                        23.0,
+                        valColor ?? ink,
+                        weight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        height: 1.08,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 3.5),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      sub,
+                      maxLines: 1,
+                      textHeightBehavior: _evenBox,
+                      strutStyle: _softStrut(11.5, height: 1.08),
+                      style: _softText(
+                        11.5,
+                        muted,
+                        weight: FontWeight.w600,
+                        letterSpacing: -0.05,
+                        height: 1.08,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      return SizedBox(
+        height: height,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _OnlineClockTick(
+              since: s.on ? s.since : null,
+              builder: (context) => tile(
+                'В СЕТИ',
+                s.on && s.since != null
+                    ? _onlineText(DateTime.now().difference(s.since!))
+                    : '—',
+                s.on
+                    ? bytesText(
+                        s.rules.superLight
+                            ? s.totalUp + s.totalDown
+                            : s.vpnBytes + s.directBytes,
+                      )
+                    : 'сессия',
+                onTap: s.on
+                    ? () => unawaited(showSessionServers(context))
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 12),
+            tile(
+              'КАЧЕСТВО',
+              s.on ? '$stability%' : '—',
+              s.on && answers.length > 1
+                  ? 'джиттер ±${jitter.round()} мс'
+                  : 'стабильность',
+              valColor: s.on ? (s.loss > 30 ? Palette.alert : accent) : ink,
+            ),
+            const SizedBox(width: 12),
+            tile(
+              'СЕРВЕРЫ',
+              s.on ? '${s.answering.length}' : '—',
+              s.on
+                  ? (s.sleeping.isEmpty
+                        ? 'из ${s.shown.length} серверов'
+                        : 'из ${s.shown.length} · спят ${s.sleeping.length}')
+                  : 'в пуле',
+              onTap: s.on && s.answering.isNotEmpty
+                  ? () => unawaited(showAnsweringServers(context))
+                  : null,
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildSideCountryTile(String? tag, Map<String, int?> delays) {
+      if (tag == null) return const SizedBox.shrink();
+      final n = ServerName.of(tag);
+      final title = n.whitelist ? n.title : n.country;
+      final d = delays[tag];
+      final pingText = (d == null || d <= 0 || d >= 65000) ? '—' : '$d мс';
+      return Semantics(
+        button: s.on,
+        label: '$title, $pingText',
+        child: SoftPress(
+          pressedScale: 0.96,
+          onTap: s.on
+              ? () => _switchTo(tag, previous: frontTag, dir: 1)
+              : null,
+          child: SoftRaised(
+            radius: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+            child: AnimatedOpacity(
+              duration: reduceMotionNow
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              opacity: s.on ? 1.0 : 0.72,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SoftFlagMedallion(flag: n.flag, size: 30),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textHeightBehavior: _evenBox,
+                            strutStyle: _softStrut(13.5, height: 1.08),
+                            style: _softText(
+                              13.5,
+                              ink,
+                              weight: FontWeight.w700,
+                              letterSpacing: -0.25,
+                              height: 1.08,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Flexible(
+                          child: Text(
+                            pingText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textHeightBehavior: _evenBox,
+                            strutStyle: _softStrut(11.5, height: 1.05),
+                            style: _softText(
+                              11.5,
+                              muted,
+                              weight: FontWeight.w600,
+                              letterSpacing: -0.1,
+                              height: 1.05,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
@@ -1748,20 +2223,154 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
         final narrow = w < 360;
-        final wide = h.isFinite && w >= 700 && w >= h;
+        final wideHeader = w >= 620;
         // Shell adds 4dp top padding above _SoftDock (or 6dp + bottom in Superlight),
         // so padBottom makes BottomBlock -> Dock (and Superlight bottom) equal to blockGap (14dp)!
         final padBottom = s.rules.superLight
             ? (blockGap - 6.0)
             : (blockGap - 4.0);
-        final headerH = top + 8.0 + (narrow ? 44.0 : 50.0);
-        final header = buildHeader(narrow, blockGap);
+        final headerH =
+            top + 8.0 + (wideHeader ? 54.0 : (narrow ? 44.0 : 50.0));
+        final availH = h - headerH - blockGap - padBottom;
+        final panoramic = h.isFinite && w >= 660 && availH >= 530;
+        final wide = h.isFinite && w >= 660 && w >= h * 0.85;
+        final header = buildHeader(narrow, blockGap, wideHeader: wideHeader);
 
-        // Wide / Foldable Inner / Landscape / Windows: 50 / 50 side-by-side mirror blocks!
+        // Panoramic Atlas-inspired 3-tier layout for unfolded foldables, tablets (portrait & landscape) & Windows PC:
+        // Top band: 8 flanking country tiles + focused center hero card;
+        // Middle band: 3 equal full-width stat tiles (В СЕТИ | КАЧЕСТВО | СЕРВЕРЫ);
+        // Bottom band: full-width power console with speed wings + modes track.
+        if (panoramic) {
+          final maxW = math.min(w, 1040.0);
+          final innerW = maxW - blockGap * 2;
+          final effectiveAvailH = math.min(availH, 820.0);
+          final sideTags = _resolveSideTags(s, frontTag);
+          final delays = {for (final e in s.states) e.tag: e.delay};
+          final statsBandH = (effectiveAvailH * 0.14)
+              .clamp(84.0, 98.0)
+              .toDouble();
+          final bodyH = math.max(
+            0.0,
+            effectiveAvailH - statsBandH - blockGap * 2,
+          );
+          final topBandH = bodyH * 44 / 85;
+          final packetBarH = (topBandH * 0.155).clamp(34.0, 44.0).toDouble();
+          final sideColW = (innerW * 0.215).clamp(138.0, 184.0).toDouble();
+          final half = (sideTags.length + 1) ~/ 2;
+          final leftTags = sideTags.sublist(0, half);
+          final rightTags = sideTags.sublist(half);
+
+          Widget sideColumn(List<String> tags) => SizedBox(
+            width: sideColW,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < 4; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  Expanded(
+                    child: buildSideCountryTile(
+                      i < tags.length ? tags[i] : null,
+                      delays,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+
+          final centerHero = buildTopBlock(
+            packetBarHeight: packetBarH,
+            expandCard: true,
+            compact: false,
+            showStats: false,
+            showCountryStrip: false,
+            availH: topBandH,
+          );
+
+          return PullPing(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxW),
+                    child: header,
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: maxW,
+                        maxHeight: effectiveAvailH + blockGap + padBottom,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          blockGap,
+                          blockGap,
+                          blockGap,
+                          padBottom,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              flex: 44,
+                              child: sideTags.isEmpty
+                                  ? Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 480,
+                                        ),
+                                        child: centerHero,
+                                      ),
+                                    )
+                                  : Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        sideColumn(leftTags),
+                                        const SizedBox(width: 12),
+                                        Expanded(child: centerHero),
+                                        const SizedBox(width: 12),
+                                        sideColumn(rightTags),
+                                      ],
+                                    ),
+                            ),
+                            const SizedBox(height: blockGap),
+                            buildPanoramicStatsStrip(statsBandH),
+                            const SizedBox(height: blockGap),
+                            Expanded(
+                              flex: 41,
+                              child: buildBottomBlock(
+                                dialSize: 164,
+                                expandCard: true,
+                                panoramic: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        // Ultra-wide short / Car head unit / Landscape phone:
+        // On wide car screens (w >= 860 with height fitting), show a 3-column cockpit:
+        // left column of flanking countries + center status card + right power console.
         if (wide) {
-          final availH = h - headerH - blockGap - padBottom;
           final sideFits = availH >= 350 * scale;
-          final dialSize = (availH * 0.54).clamp(138.0, 204.0).toDouble();
+          final spacious = sideFits && availH >= 480 && scale <= 1.15;
+          final sideTags = _resolveSideTags(s, frontTag);
+          final delays = {for (final e in s.states) e.tag: e.delay};
+          final carCockpit = sideFits && w >= 860 && sideTags.isNotEmpty;
+          final dialSize = (availH * (carCockpit ? 0.50 : 0.54))
+              .clamp(124.0, 204.0)
+              .toDouble();
           return PullPing(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1775,17 +2384,79 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                       blockGap,
                       padBottom,
                     ),
-                    child: sideFits
+                    child: carCockpit
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: ((w - blockGap * 2) * 0.175)
+                                    .clamp(152.0, 192.0)
+                                    .toDouble(),
+                                child: Builder(
+                                  builder: (context) {
+                                    final count = availH >= 420 ? 5 : 4;
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (var i = 0; i < count; i++) ...[
+                                          if (i > 0) const SizedBox(height: 8),
+                                          Expanded(
+                                            child: buildSideCountryTile(
+                                              i < sideTags.length
+                                                  ? sideTags[i]
+                                                  : null,
+                                              delays,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 52,
+                                child: buildTopBlock(
+                                  packetBarHeight: (availH * 0.095)
+                                      .clamp(32.0, 44.0)
+                                      .toDouble(),
+                                  expandCard: true,
+                                  compact: availH < 420,
+                                  spacious: false,
+                                  showCountryStrip: false,
+                                  availH: availH,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 48,
+                                child: buildBottomBlock(
+                                  dialSize: dialSize,
+                                  expandCard: true,
+                                  spacious: false,
+                                ),
+                              ),
+                            ],
+                          )
+                        : sideFits
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Expanded(
                                 child: buildTopBlock(
-                                  packetBarHeight: (availH * 0.10)
-                                      .clamp(34.0, 46.0)
-                                      .toDouble(),
+                                  packetBarHeight: spacious
+                                      ? (availH * 0.088)
+                                            .clamp(46.0, 58.0)
+                                            .toDouble()
+                                      : (availH * 0.10)
+                                            .clamp(34.0, 46.0)
+                                            .toDouble(),
                                   expandCard: true,
                                   compact: false,
+                                  spacious: spacious,
+                                  availH: availH,
                                 ),
                               ),
                               const SizedBox(width: blockGap),
@@ -1793,6 +2464,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                 child: buildBottomBlock(
                                   dialSize: dialSize,
                                   expandCard: true,
+                                  spacious: spacious,
                                 ),
                               ),
                             ],

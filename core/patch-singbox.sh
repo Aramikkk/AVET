@@ -5,7 +5,7 @@
 # taken as the site's), so Auto jumped from server to server.
 set -euo pipefail
 cd "$(dirname "$0")"
-SINGBOX=v1.14.7
+SINGBOX=v1.14.10
 if [[ -d C:/dev/tools/gopath/pkg/mod ]]; then
   MODCACHE="${GOMODCACHE:-C:/dev/tools/gopath/pkg/mod}"
 else

@@ -60,7 +60,7 @@ void main() {
       {
         'domain': ['speed.cloudflare.com'],
         'outbound': 'select',
-        'process_name': ['avet.exe'],
+        'process_path_regex': [r'(?i)(^|[\\/])avet\.exe$'],
       },
       {
         'domain_suffix': ['instagram.com'],

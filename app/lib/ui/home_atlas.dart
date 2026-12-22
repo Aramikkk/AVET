@@ -1760,6 +1760,11 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                               onBest: s.on
                                   ? () => unawaited(engine.chooseBest())
                                   : null,
+                              onBestLongPress: s.on
+                                  ? () => unawaited(
+                                      engine.probeSleepingAndFailed(),
+                                    )
+                                  : null,
                               onPower: () => unawaited(engine.toggle()),
                             ),
                           ),
@@ -3018,6 +3023,7 @@ class _Capsule extends StatefulWidget {
     required this.on,
     required this.connecting,
     required this.onBest,
+    this.onBestLongPress,
     required this.onPower,
     this.bare = false,
   });
@@ -3030,6 +3036,7 @@ class _Capsule extends StatefulWidget {
   final bool on;
   final bool connecting;
   final VoidCallback? onBest;
+  final VoidCallback? onBestLongPress;
   final VoidCallback onPower;
 
   @override
@@ -3170,6 +3177,7 @@ class _CapsuleState extends State<_Capsule>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onBest,
+              onLongPress: widget.onBestLongPress,
               child: Center(
                 child: SizedBox(
                   width: 20,

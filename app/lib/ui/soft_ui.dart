@@ -189,12 +189,14 @@ class SoftPress extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onLongPress,
     this.pressedScale = 0.96,
     this.haptic = true,
   });
 
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final double pressedScale;
   final bool haptic;
 
@@ -207,18 +209,31 @@ class _SoftPressState extends State<SoftPress> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.onTap == null) return widget.child;
+    if (widget.onTap == null && widget.onLongPress == null) return widget.child;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _down = true),
       onTapCancel: () => setState(() => _down = false),
       onTapUp: (_) {
         setState(() => _down = false);
-        if (widget.haptic && !reduceMotionNow) {
-          HapticFeedback.selectionClick();
-        }
-        widget.onTap!();
       },
+      onTap: widget.onTap == null
+          ? null
+          : () {
+              if (widget.haptic && !reduceMotionNow) {
+                HapticFeedback.selectionClick();
+              }
+              widget.onTap!();
+            },
+      onLongPress: widget.onLongPress == null
+          ? null
+          : () {
+              setState(() => _down = false);
+              if (widget.haptic && !reduceMotionNow) {
+                HapticFeedback.mediumImpact();
+              }
+              widget.onLongPress!();
+            },
       child: AnimatedScale(
         scale: _down && !reduceMotionNow ? widget.pressedScale : 1.0,
         duration: reduceMotionNow
@@ -483,6 +498,64 @@ class _InnerShadowPainter extends CustomPainter {
   final Color darkShadow;
   final Color lightHighlight;
 
+  static const _sigmaOffsets = [
+    -0.95,
+    -0.50,
+    -0.15,
+    0.15,
+    0.45,
+    0.78,
+    1.12,
+    1.48,
+    1.88,
+    2.32,
+  ];
+  static const _gaussianCdf = [
+    0.829,
+    0.691,
+    0.560,
+    0.440,
+    0.326,
+    0.218,
+    0.131,
+    0.069,
+    0.030,
+    0.010,
+  ];
+
+  /// Zero-blur Gaussian-profile inner shadow using 10 concentric `drawDRRect` iso-contours
+  /// (avoids Impeller's slow CPU path tessellation + offscreen Gaussian blur for evenOdd paths).
+  static void _paintInsetBand(
+    Canvas canvas,
+    Rect rect,
+    RRect inner,
+    Color color,
+    double maxAlpha,
+    double sigma,
+  ) {
+    if (maxAlpha <= 0.001 || sigma <= 0.01) return;
+    final pad = sigma * 2.5 + 8.0;
+    final outer = RRect.fromRectAndRadius(
+      rect.inflate(pad),
+      Radius.circular(math.max(inner.tlRadiusX, inner.tlRadiusY) + pad),
+    );
+    var covered = 0.0;
+    for (var k = _sigmaOffsets.length - 1; k >= 0; k--) {
+      final want = (maxAlpha * _gaussianCdf[k]).clamp(0.0, 0.999);
+      if (want <= covered + 0.0005) continue;
+      final stepAlpha = ((want - covered) / (1.0 - covered)).clamp(0.0, 1.0);
+      final d = _sigmaOffsets[k] * sigma;
+      final hole = d >= 0 ? inner.deflate(d) : inner.inflate(-d);
+      final paint = Paint()..color = color.withValues(alpha: stepAlpha);
+      if (hole.width <= 0.5 || hole.height <= 0.5) {
+        canvas.drawRect(rect, paint);
+      } else {
+        canvas.drawDRRect(outer, hole, paint);
+      }
+      covered = want;
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 1 || size.height <= 1) return;
@@ -518,35 +591,26 @@ class _InnerShadowPainter extends CustomPainter {
       );
     }
     final sigma = (isDarkWell ? 9.0 : 7.8) * depth;
-    final outer = rect.inflate(sigma * 3);
-    final cavityPath = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(outer)
-      ..addRRect(
-        rrect
-            .deflate(isDarkWell ? 1.0 : 0.6)
-            .shift(Offset(0, (isDarkWell ? 0.8 : 2.2) * depth)),
-      );
-    canvas.drawPath(
-      cavityPath,
-      Paint()
-        ..color = darkShadow.withValues(
-          alpha: darkShadow.a * (isDarkWell ? 0.62 : 0.92),
-        )
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
+    _paintInsetBand(
+      canvas,
+      rect,
+      rrect
+          .deflate(isDarkWell ? 1.0 : 0.6)
+          .shift(Offset(0, (isDarkWell ? 0.8 : 2.2) * depth)),
+      darkShadow,
+      darkShadow.a * (isDarkWell ? 0.62 : 0.92),
+      sigma,
     );
 
-    // On Day, add a wide soft blurred lower pillow bounce (zero sharp 1px line!) to amplify lush sunken depth
+    // On Day, add a wide soft lower pillow bounce (zero sharp 1px line!) to amplify lush sunken depth
     if (!isDarkWell && lightHighlight.a > 0) {
-      final botPath = Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRect(outer)
-        ..addRRect(rrect.shift(Offset(0, -2.4 * depth)));
-      canvas.drawPath(
-        botPath,
-        Paint()
-          ..color = lightHighlight.withValues(alpha: lightHighlight.a * 0.82)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4.6 * depth),
+      _paintInsetBand(
+        canvas,
+        rect,
+        rrect.shift(Offset(0, -2.4 * depth)),
+        lightHighlight,
+        lightHighlight.a * 0.82,
+        4.6 * depth,
       );
     }
     canvas.restore();
@@ -1791,20 +1855,25 @@ class _DialArcPainter extends CustomPainter {
     ).createShader(rect);
 
     if (showGlow) {
-      canvas.drawArc(
-        rect,
-        rotation,
-        sweep,
-        false,
-        Paint()
-          ..color = accent.withValues(
-            alpha: (dark ? 0.10 : 0.13) + (dark ? 0.12 : 0.10) * glowIntensity,
-          )
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeWidth * (dark ? 2.05 : 2.10)
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-      );
+      final baseAlpha =
+          (dark ? 0.10 : 0.13) + (dark ? 0.12 : 0.10) * glowIntensity;
+      for (final (widthMul, alphaMul) in const [
+        (2.55, 0.24),
+        (1.95, 0.40),
+        (1.45, 0.58),
+      ]) {
+        canvas.drawArc(
+          rect,
+          rotation,
+          sweep,
+          false,
+          Paint()
+            ..color = accent.withValues(alpha: baseAlpha * alphaMul)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeWidth * widthMul
+            ..strokeCap = StrokeCap.round,
+        );
+      }
     }
 
     canvas.drawArc(

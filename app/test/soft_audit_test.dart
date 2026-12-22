@@ -505,6 +505,178 @@ void main() {
       expect(find.text('из 61 · спят 15'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'SoftHome unfolded panoramic Variant B shows 8 flanking countries, full-width stats, speed wings, and switches on tap',
+    (tester) async {
+      final oldStyle = Palette.style;
+      Palette.style = 4;
+      addTearDown(() {
+        Palette.style = oldStyle;
+        tester.view.reset();
+      });
+
+      final problems = <String>[];
+      final oldErr = FlutterError.onError;
+      FlutterError.onError = (d) => problems.add(d.toString());
+      addTearDown(() => FlutterError.onError = oldErr);
+
+      final picked = <String>[];
+      final panoramicSizes = [
+        const Size(750, 832),
+        const Size(750, 748),
+        const Size(1280, 800),
+        const Size(800, 1280),
+      ];
+      for (final size in panoramicSizes) {
+        for (final scale in [1.0, 1.4]) {
+          picked.clear();
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                engineProvider.overrideWith(
+                  () => _PanoramicFakeEngine(onChoose: picked.add),
+                ),
+              ],
+              child: MaterialApp(
+                theme: ThemeData(
+                  brightness: Brightness.dark,
+                  useMaterial3: true,
+                  fontFamily: 'Manrope',
+                ),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: child!,
+                ),
+                home: const Scaffold(body: SoftHome()),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+
+          // Active center country + 8 flanking country tiles (9 of 10 shown).
+          expect(find.text('Германия'), findsOneWidget);
+          expect(find.text('Нидерланды'), findsOneWidget);
+          expect(find.text('Швеция'), findsOneWidget);
+          expect(find.text('Финляндия'), findsOneWidget);
+          expect(find.text('Дания'), findsOneWidget);
+          expect(find.text('Норвегия'), findsOneWidget);
+          expect(find.text('Франция'), findsOneWidget);
+          expect(find.text('Польша'), findsOneWidget);
+          expect(find.text('Австрия'), findsOneWidget);
+          expect(find.text('Чехия'), findsNothing);
+
+          // Full-width middle stat strip + panoramic speed wings.
+          expect(find.text('В СЕТИ'), findsOneWidget);
+          expect(find.text('КАЧЕСТВО'), findsOneWidget);
+          expect(find.text('СЕРВЕРЫ'), findsOneWidget);
+          expect(find.text('ЧЕРЕЗ VPN'), findsOneWidget);
+          expect(find.text('НАПРЯМУЮ'), findsOneWidget);
+
+          if (size == const Size(750, 832) && scale == 1.0) {
+            await tester.tap(find.text('Нидерланды'));
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(picked, contains('🇳🇱 Нидерланды'));
+          }
+        }
+      }
+
+      // Car head unit (1280x600): 3-column cockpit with 5 flanking countries on the left + 2 main blocks.
+      for (final scale in [1.0, 1.4]) {
+        tester.view.physicalSize = const Size(1280, 600);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              engineProvider.overrideWith(
+                () => _PanoramicFakeEngine(onChoose: picked.add),
+              ),
+            ],
+            child: MaterialApp(
+              theme: ThemeData(
+                brightness: Brightness.dark,
+                useMaterial3: true,
+                fontFamily: 'Manrope',
+              ),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: child!,
+              ),
+              home: const Scaffold(body: SoftHome()),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.text('Германия'), findsOneWidget);
+        expect(find.text('Нидерланды'), findsOneWidget);
+        expect(find.text('Швеция'), findsOneWidget);
+        expect(find.text('Финляндия'), findsOneWidget);
+        expect(find.text('Дания'), findsOneWidget);
+        expect(find.text('Норвегия'), findsOneWidget);
+        expect(find.text('Франция'), findsNothing);
+        expect(find.text('В СЕТИ'), findsOneWidget);
+        expect(find.text('ЧЕРЕЗ VPN'), findsOneWidget);
+      }
+
+      expect(problems, isEmpty, reason: problems.join('\n---\n'));
+    },
+  );
+}
+
+class _PanoramicFakeEngine extends Engine {
+  _PanoramicFakeEngine({required this.onChoose});
+
+  final void Function(String tag) onChoose;
+
+  static const _tags = [
+    '🇩🇪 Германия',
+    '🇳🇱 Нидерланды',
+    '🇸🇪 Швеция',
+    '🇫🇮 Финляндия',
+    '🇩🇰 Дания',
+    '🇳🇴 Норвегия',
+    '🇫🇷 Франция',
+    '🇵🇱 Польша',
+    '🇦🇹 Австрия',
+    '🇨🇿 Чехия',
+  ];
+
+  @override
+  EngineState build() {
+    final now = DateTime.now();
+    return EngineState(
+      ready: true,
+      phase: Phase.on,
+      rules: const RuleSettings(style: 4),
+      subs: [SubInfo('https://1.test', title: 'CHILLGUY')],
+      since: now.subtract(const Duration(minutes: 4)),
+      pings: const [58, 62, 64, 60, 68],
+      servers: [
+        for (final t in _tags) {'tag': t, 'type': 'vless', 'server': 'eu.test'},
+      ],
+      states: [
+        for (final (i, t) in _tags.indexed) ServerState(t, 50 + i * 5, now),
+      ],
+      selected: 'auto',
+      autoNow: _tags[0],
+    );
+  }
+
+  @override
+  Future<void> choose(String tag, {bool bolt = false}) async {
+    onChoose(tag);
+  }
+
+  @override
+  Future<void> watchSwiped(String tag) async {}
 }
 
 class _SleepingFakeEngine extends Engine {

@@ -253,6 +253,7 @@ abstract final class ConfigBuilder {
     ];
     return {
       'log': {'level': logLevel, 'timestamp': true, 'output': ?logFile},
+      'certificate': {'store': 'chrome'},
       'dns': {
         // (typed: the app changes a server's type and adds ports and TLS to it)
         'servers': <Map<String, Object?>>[

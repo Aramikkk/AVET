@@ -888,17 +888,24 @@ class _FlowPainter extends CustomPainter {
           canvas.drawPath(path1, groovePaint);
           canvas.drawPath(path2, groovePaint);
 
-          // 2) Soft ambient glow along active / picked threads
+          // 2) Soft zero-blur ambient glow along active / picked threads
           if (on && (live || sel != null)) {
-            final haloPaint = Paint()
+            final outerHalo = Paint()
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 4.6
+              ..strokeWidth = 7.2
               ..strokeCap = StrokeCap.round
               ..strokeJoin = StrokeJoin.round
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2)
-              ..color = colour.withValues(alpha: dark ? .24 : .20);
-            canvas.drawPath(path1, haloPaint);
-            canvas.drawPath(path2, haloPaint);
+              ..color = colour.withValues(alpha: dark ? .09 : .075);
+            final innerHalo = Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4.4
+              ..strokeCap = StrokeCap.round
+              ..strokeJoin = StrokeJoin.round
+              ..color = colour.withValues(alpha: dark ? .17 : .14);
+            canvas.drawPath(path1, outerHalo);
+            canvas.drawPath(path2, outerHalo);
+            canvas.drawPath(path1, innerHalo);
+            canvas.drawPath(path2, innerHalo);
           }
 
           // 3) Smooth round-capped satin silk thread
@@ -1120,14 +1127,17 @@ class _FlowDots extends CustomPainter {
           ? soft
           : _AppColours.of(f.key.app, dark: dark);
       final paint = Paint()..color = colour;
-      final halo = softLook
-          ? (Paint()
-              ..color = colour.withValues(alpha: dark ? .30 : .24)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6))
+      final outerHalo = softLook
+          ? (Paint()..color = colour.withValues(alpha: dark ? .13 : .10))
+          : null;
+      final innerHalo = softLook
+          ? (Paint()..color = colour.withValues(alpha: dark ? .26 : .21))
           : null;
       for (final path in [lay.first(f), lay.second(f)]) {
         final metrics = path.computeMetrics().iterator;
-        if (metrics.moveNext()) _tracks.add((metrics.current, paint, halo));
+        if (metrics.moveNext()) {
+          _tracks.add((metrics.current, paint, outerHalo, innerHalo));
+        }
       }
     }
   }
@@ -1137,7 +1147,7 @@ class _FlowDots extends CustomPainter {
   final bool dark;
   final bool softLook;
   final ValueListenable<double> clock;
-  final _tracks = <(PathMetric, Paint, Paint?)>[];
+  final _tracks = <(PathMetric, Paint, Paint?, Paint?)>[];
   late final Paint? _coreSpec = softLook
       ? (Paint()
           ..color = const Color(0xFFF6F4F0).withValues(
@@ -1149,13 +1159,14 @@ class _FlowDots extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final phase = clock.value;
     final coreSpec = _coreSpec;
-    for (final (m, paint, halo) in _tracks) {
+    for (final (m, paint, outerHalo, innerHalo) in _tracks) {
       for (var d = 0; d < 3; d++) {
         final at = ((phase + d / 3) % 1.0) * m.length;
         final tangent = m.getTangentForOffset(at);
         if (tangent != null) {
-          if (halo != null) {
-            canvas.drawCircle(tangent.position, 5.2, halo);
+          if (outerHalo != null && innerHalo != null) {
+            canvas.drawCircle(tangent.position, 6.2, outerHalo);
+            canvas.drawCircle(tangent.position, 4.2, innerHalo);
             canvas.drawCircle(tangent.position, 2.75, paint);
             canvas.drawCircle(tangent.position, 1.05, coreSpec!);
           } else {

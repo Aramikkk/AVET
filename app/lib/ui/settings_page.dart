@@ -1092,7 +1092,40 @@ class _Launch extends ConsumerWidget {
           'Автопауза в домашнем Wi-Fi',
           const _Pauses(),
         ),
-      (Icons.lan_rounded, 'Сеть', 'MTU и режим «Глобально»', const _Net()),
+      (Icons.lan_rounded, 'Сеть', 'MTU, исключения, «Глобально»', const _Net()),
+      if (!onComputer)
+        (
+          Icons.verified_user_outlined,
+          'Постоянная VPN (Kill Switch)',
+          'Системная блокировка трафика без VPN',
+          const _KillSwitch(),
+        ),
+    ],
+  );
+}
+
+class _KillSwitch extends ConsumerWidget {
+  const _KillSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _Sub(
+    title: 'Постоянная VPN',
+    children: [
+      _hint(
+        context,
+        'Чтобы Android не пропускал трафик мимо туннеля при перезагрузке или сбое ядра, '
+        'откройте системные настройки VPN, нажмите на значок шестерёнки рядом с AVET и включите '
+        '«Постоянная VPN» и «Блокировать подключения без VPN».',
+      ),
+      const SizedBox(height: 16),
+      _BigButton(
+        label: 'Открыть настройки VPN',
+        icon: Icons.open_in_new_rounded,
+        onTap: () async {
+          final ok = await ref.read(engineProvider.notifier).openVpnSettings();
+          if (!ok) toast('Не удалось открыть настройки VPN');
+        },
+      ),
     ],
   );
 }
@@ -1240,11 +1273,48 @@ class _Pauses extends ConsumerWidget {
   }
 }
 
-class _Net extends ConsumerWidget {
+class _Net extends ConsumerStatefulWidget {
   const _Net();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Net> createState() => _NetState();
+}
+
+class _NetState extends ConsumerState<_Net> {
+  late final TextEditingController _exclude;
+
+  @override
+  void initState() {
+    super.initState();
+    _exclude = TextEditingController(
+      text: ref.read(engineProvider).rules.excludeCidrs.join(', '),
+    );
+  }
+
+  @override
+  void dispose() {
+    _exclude.dispose();
+    super.dispose();
+  }
+
+  void _saveExclude(RuleSettings r, Engine engine) {
+    final parts = _exclude.text
+        .split(RegExp(r'[\s,;]+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final valid = Engine.validCidrs(parts);
+    if (parts.isNotEmpty && valid.length != parts.length) {
+      toast('Проверьте формат CIDR, например 10.0.0.0/8');
+      return;
+    }
+    engine.setRules(r.copyWith(excludeCidrs: valid));
+    _exclude.text = valid.join(', ');
+    FocusScope.of(context).unfocus();
+    toast(valid.isEmpty ? 'Исключения очищены' : 'Сохранено подсетей: ${valid.length}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final r = ref.watch(engineProvider.select((e) => e.rules));
     final engine = ref.read(engineProvider.notifier);
     return _Sub(
@@ -1273,6 +1343,32 @@ class _Net extends ConsumerWidget {
           (v) => engine.setRules(r.copyWith(global: v)),
           hint: 'Весь трафик идёт через VPN, списки обхода отключены.',
         ),
+        const SizedBox(height: 18),
+        Text(
+          'Исключить подсети из туннеля (CIDR)',
+          style: mono(context, 14, weight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _exclude,
+          autocorrect: false,
+          style: mono(context, 13),
+          decoration: const InputDecoration(
+            hintText: 'Например: 10.0.0.0/8, 192.168.50.0/24',
+          ),
+          onSubmitted: (_) => _saveExclude(r, engine),
+        ),
+        const SizedBox(height: 10),
+        _BigButton(
+          label: 'Сохранить исключения',
+          icon: Icons.check_rounded,
+          onTap: () => _saveExclude(r, engine),
+        ),
+        _hint(
+          context,
+          'Указанные подсети не направляются в TUN (`route_exclude_address`). Со следующего подключения.',
+        ),
+        const SizedBox(height: 12),
         _hint(
           context,
           'Порт управления ядром 9090, доступен только на этом ${onComputer ? 'компьютере' : 'телефоне'}.',
@@ -2838,10 +2934,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.78',
+          '22.12',
+          'Исправлены лаги при переключении вкладок на главной — теперь стабильные 120 Гц. Мгновенная смена дневной и ночной темы, переключение цвета иконки для всех 49 акцентов, тема «Sand» стала основной при первой установке. Добавлен адаптивный панорамный режим Sand для разложенных складных экранов, планшетов, ПК (8 стран по бокам, полоса статистики, крылья скорости) и автомагнитол (колонка стран слева + 2 блока). Ядро обновлено до sing-box 1.14.10, добавлены сертификаты Chrome, пометка allowInsecure, свой x-hwid на провайдера, защита short-id в Clash YAML, проверка DNS, лимит ответа подписки 8 МБ, запись причин завершения процесса (Android 11+), долгое нажатие на ⚡ для проверки спящих серверов и регистронезависимые правила процессов на Windows.',
+          true,
+        ),
+        entry(
           '2.3.77',
           '21.12',
           'Новый стиль «Sand» (Темы → Стиль): симметричный дуэт двух матовых скульптурных блоков на сплошном фоне (тёплый песочный камень днём и матовый базальт ночью), мягкая типографика Manrope, шкала доставки и потерь пакетов, плавная анимация пинга, двойной ступенчатый обод диска питания с переключателем режимов внизу и единое оформление всех разделов.',
-          true,
+          false,
         ),
         entry(
           '2.3.76',

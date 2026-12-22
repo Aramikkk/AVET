@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/home_atlas.dart';
+import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -195,5 +198,68 @@ void main() {
     final r = RuleSettings.fromJson({'fontScaleV2': 1.05, 'textWeight': 0});
     final again = RuleSettings.fromJson(r.toJson());
     expect([again.fontScale, again.textWeight], [1.0, 1]);
+  });
+
+  test('fresh installs default to Sand with terracotta accent and flat depth', () {
+    const fresh = RuleSettings();
+    expect(fresh.style, 4);
+    expect(fresh.accent, 48);
+    expect(fresh.depth, 0);
+    expect(fresh.bg, 2);
+    final atlas = fresh.switchedTo(3);
+    expect([atlas.style, atlas.depth, atlas.accent, atlas.bg], [3, 0, 18, 2]);
+  });
+
+  test('Android launcher icon assets cover every Palette accent index', () {
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
+    final mainActivity = File(
+      'android/app/src/main/kotlin/app/avet/MainActivity.kt',
+    ).readAsStringSync();
+    final count = Palette.accents.length;
+    expect(mainActivity.contains('0 until $count'), isTrue);
+    for (var i = 0; i < count; i++) {
+      expect(manifest.contains('android:name=".IconA$i"'), isTrue,
+          reason: 'Missing .IconA$i in AndroidManifest.xml');
+      expect(
+        File('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_a$i.xml')
+            .existsSync(),
+        isTrue,
+        reason: 'Missing ic_launcher_a$i.xml',
+      );
+      expect(
+        File('android/app/src/main/res/drawable-nodpi/ic_launcher_fg_a$i.png')
+            .existsSync(),
+        isTrue,
+        reason: 'Missing day ic_launcher_fg_a$i.png',
+      );
+      expect(
+        File(
+          'android/app/src/main/res/drawable-night-nodpi/ic_launcher_fg_a$i.png',
+        ).existsSync(),
+        isTrue,
+        reason: 'Missing night ic_launcher_fg_a$i.png',
+      );
+    }
+  });
+
+  testWidgets('Frozen.invalidate clears cached snapshots while keeping frozen state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Frozen(
+          frozen: true,
+          child: ColoredBox(color: Colors.red, child: SizedBox(width: 40, height: 40)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(Frozen.holding, 1);
+    Frozen.invalidate();
+    await tester.pump();
+    expect(Frozen.holding, 1);
+    await tester.pumpWidget(const SizedBox());
+    expect(Frozen.holding, 0);
   });
 }

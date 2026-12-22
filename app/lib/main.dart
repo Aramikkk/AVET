@@ -9,12 +9,13 @@ import 'package:avet/state/diag.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/figures.dart';
 import 'package:avet/ui/launch_screen.dart';
-import 'package:avet/ui/motion.dart' show RouteLog;
+import 'package:avet/ui/motion.dart' show Frozen, RouteLog;
 import 'package:avet/ui/shell.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/toast.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// A build made with --dart-define=FRAMELOG=true prints, every few seconds, how long the frames took (for measuring).
@@ -128,12 +129,13 @@ final _rootNavigator = GlobalKey<NavigatorState>();
 class AvetApp extends ConsumerWidget {
   const AvetApp({super.key});
 
+  static Object? _lastVisualKey;
+
   ThemeData _theme(Brightness brightness, int accent) {
     final dark = brightness == Brightness.dark;
     final softStyle = Palette.style == 4;
     final face = softStyle ? 'Manrope' : Palette.textFonts[Palette.textFont].$1;
-    Palette.red = Palette.accentFor(accent, Palette.style, dark);
-    Palette.mono = false;
+    final accentColor = Palette.accentFor(accent, Palette.style, dark);
     return ThemeData(
       brightness: brightness,
       useMaterial3: true,
@@ -216,7 +218,7 @@ class AvetApp extends ConsumerWidget {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(18),
-                borderSide: BorderSide(color: Palette.red, width: 1.4),
+                borderSide: BorderSide(color: accentColor, width: 1.4),
               ),
               hintStyle: TextStyle(color: Palette.soft(dark)),
             )
@@ -245,14 +247,14 @@ class AvetApp extends ConsumerWidget {
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? Palette.red
+              ? accentColor
               : (softStyle
                     ? (dark ? const Color(0xFF151413) : const Color(0xFFC2BEB7))
                     : Colors.transparent),
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? Palette.red
+              ? accentColor
               : (softStyle
                     ? (dark
                           ? Colors.white.withValues(alpha: .08)
@@ -265,7 +267,7 @@ class AvetApp extends ConsumerWidget {
                 ? Icons.check_rounded
                 : Icons.remove_rounded,
             color: states.contains(WidgetState.selected)
-                ? Palette.red
+                ? accentColor
                 : (softStyle
                       ? (dark
                             ? const Color(0xFFBEB9B2)
@@ -302,9 +304,9 @@ class AvetApp extends ConsumerWidget {
         ),
       ),
       colorScheme: ColorScheme.fromSeed(
-        seedColor: Palette.red,
+        seedColor: accentColor,
         brightness: brightness,
-      ).copyWith(primary: Palette.red),
+      ).copyWith(primary: accentColor),
     );
   }
 
@@ -354,6 +356,7 @@ class AvetApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light, look.$2),
       darkTheme: _theme(Brightness.dark, look.$2),
+      themeAnimationDuration: Duration.zero,
       themeMode: switch (nightNow ? 2 : look.$1) {
         1 => ThemeMode.light,
         2 => ThemeMode.dark,
@@ -363,13 +366,37 @@ class AvetApp extends ConsumerWidget {
         final dark = Theme.of(context).brightness == Brightness.dark;
         Palette.red = Palette.accentFor(look.$2, look.$6, dark, mobile: look.$12);
         Palette.mono = false;
+        final visualKey = (
+          dark,
+          look.$2,
+          look.$6,
+          look.$3,
+          look.$7,
+          look.$8,
+          look.$12,
+          look.$13,
+        );
+        if (_lastVisualKey != null && _lastVisualKey != visualKey) {
+          Frozen.invalidate();
+        }
+        _lastVisualKey = visualKey;
         paintWindow(Palette.paper(dark), dark);
         final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(textScaler: TextScaler.linear(look.$5 * _baseText)),
-          child: PcBack(
-            navigator: _rootNavigator,
-            child: child ?? const SizedBox.shrink(),
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+            statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+            systemNavigationBarIconBrightness:
+                dark ? Brightness.light : Brightness.dark,
+          ),
+          child: MediaQuery(
+            data: mq.copyWith(textScaler: TextScaler.linear(look.$5 * _baseText)),
+            child: PcBack(
+              navigator: _rootNavigator,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         );
       },

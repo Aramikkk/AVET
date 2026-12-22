@@ -670,22 +670,26 @@ class _SoftDockState extends State<_SoftDock> {
     final ink = SoftTokens.ink(dark);
     final muted = SoftTokens.muted(dark);
     final accent = Palette.mark(dark);
-    final named = defaultTargetPlatform == TargetPlatform.windows;
-    final barH = named ? 68.0 : 64.0;
-    final pillH = named ? 48.0 : 44.0;
+    final isWin = defaultTargetPlatform == TargetPlatform.windows;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(14, 4, 14, 10 + bottom),
-      child: SoftRaised(
-        height: barH,
-        radius: barH / 2,
-        strong: true,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            LayoutBuilder(
-              builder: (context, box) {
+      child: LayoutBuilder(
+        builder: (context, outerBox) {
+          final named = isWin || outerBox.maxWidth >= 560.0;
+          final barH = named ? 68.0 : 64.0;
+          final pillH = named ? 48.0 : 44.0;
+          return SoftRaised(
+            height: barH,
+            radius: barH / 2,
+            strong: true,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
                 final totalW = math.max(120.0, box.maxWidth);
                 final wActive = named
                     ? totalW / _tabs.length
@@ -709,14 +713,19 @@ class _SoftDockState extends State<_SoftDock> {
                       children: [
                         // Continuous 1:1 swipe-synced recessed active well
                         Positioned(
-                          left: wellLeft,
+                          left: 0,
                           top: (barH - pillH) / 2,
-                          width: wActive,
-                          height: pillH,
-                          child: SoftRecessed(
-                            radius: pillH / 2,
-                            color: SoftTokens.well(dark),
-                            child: const SizedBox.expand(),
+                          child: Transform.translate(
+                            offset: Offset(wellLeft, 0),
+                            child: RepaintBoundary(
+                              child: SoftRecessed(
+                                width: wActive,
+                                height: pillH,
+                                radius: pillH / 2,
+                                color: SoftTokens.well(dark),
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
                           ),
                         ),
                         Row(
@@ -743,6 +752,18 @@ class _SoftDockState extends State<_SoftDock> {
                                               child: Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
+                                                  IconTheme(
+                                                    data: IconThemeData(
+                                                      size: 18,
+                                                      color: Color.lerp(
+                                                        muted,
+                                                        accent,
+                                                        a,
+                                                      ),
+                                                    ),
+                                                    child: NavIcon(paths),
+                                                  ),
+                                                  const SizedBox(width: 7),
                                                   Text(
                                                     name,
                                                     maxLines: 1,
@@ -797,17 +818,16 @@ class _SoftDockState extends State<_SoftDock> {
                                       alignment: Alignment.center,
                                       children: [
                                         if (icoOpacity > 0.01)
-                                          Opacity(
-                                            opacity: icoOpacity,
-                                            child: Transform.scale(
-                                              scale: 0.86 + 0.14 * icoOpacity,
-                                              child: IconTheme(
-                                                data: IconThemeData(
-                                                  size: 21,
-                                                  color: muted,
+                                          Transform.scale(
+                                            scale: 0.86 + 0.14 * icoOpacity,
+                                            child: IconTheme(
+                                              data: IconThemeData(
+                                                size: 21,
+                                                color: muted.withValues(
+                                                  alpha: muted.a * icoOpacity,
                                                 ),
-                                                child: NavIcon(paths),
                                               ),
+                                              child: NavIcon(paths),
                                             ),
                                           ),
                                         if (lblOpacity > 0.01)
@@ -908,10 +928,13 @@ class _SoftDockState extends State<_SoftDock> {
                   },
                 );
               },
+                  ),
+                ),
+                const Positioned.fill(child: _SoftDockNotice()),
+              ],
             ),
-            const Positioned.fill(child: _SoftDockNotice()),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

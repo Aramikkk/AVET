@@ -406,11 +406,16 @@ class _BranchSwiperState extends State<BranchSwiper>
     // every tab in the same wrapping, only its place and state changing: a tab that came into sight was rebuilt
     // in a new wrapping and stayed blank for the first frames of a drag
     // the tab that goes away: the one under the finger while it drags, the one left behind while the change settles
-    final outgoing = _previous ?? (_drag != 0 ? _current : null);
     final sliding = _previous == null ? _drag != 0 : _bySwipe;
     Widget tab(int i, {double x = 0, bool shown = false, bool live = false}) {
       // (a layer of its own for the page: while it slides it is a picture that is moved, not drawn again)
       final content = RepaintBoundary(child: widget.children[i]);
+      final freezeTab =
+          _inMotion &&
+          (sliding
+              ? x != 0
+              : (_previous != null &&
+                    (i == _previous || (i == _current && _slide.value > 0))));
       return Offstage(
         // (each tab keeps its own element whatever its place in the stack: the stack is reordered when the tab in
         // front changes, and without a key a tab took over another's state, its picture too)
@@ -423,11 +428,12 @@ class _BranchSwiperState extends State<BranchSwiper>
             // a tab coming into sight runs its own motions already (its figures and charts): held still until the
             // finger was let go, they all started at once then, and the page seemed to leap
             // the tab going away is a picture of itself while it fades (it was fully seen when the motion began, so
-            // the picture is right; the tab coming in stays live): its heavy page is not drawn anew at every frame
+            // the picture is right); the incoming tab stays live for frame 0 so TickerMode rebuilds it, then freezes
+            // once _slide.value > 0 so fade+scale composits a single GPU texture instead of re-rasterizing per frame
             // (sliding, both tabs are fully seen: both are pictures while they move, the swipe moves two images
             // and draws nothing)
             child: Frozen(
-              frozen: _inMotion && x != 0 && (i == outgoing || sliding),
+              frozen: freezeTab,
               child: TickerMode(enabled: live || shown, child: content),
             ),
           ),

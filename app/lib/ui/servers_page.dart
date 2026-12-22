@@ -47,6 +47,10 @@ class ServersPage extends ConsumerWidget {
     final type = {
       for (final x in s.servers) '${x['tag']}': '${x['type']}'.toUpperCase(),
     };
+    final insecureTags = {
+      for (final x in s.servers)
+        if (Engine.isInsecureServer(x)) '${x['tag']}',
+    };
     return Container(
       // (lower on the screen, and all of it 35% smaller than it was: the rows were large for a list of servers)
       height: MediaQuery.sizeOf(context).height * .5,
@@ -116,6 +120,7 @@ class ServersPage extends ConsumerWidget {
                           delay: e.delay,
                           chosen: s.selected == e.tag,
                           pinned: s.rules.pinned.contains(e.tag),
+                          insecure: insecureTags.contains(e.tag),
                           onLongPress: () => engine.togglePin(e.tag),
                           onTap: () {
                             unawaited(engine.choose(e.tag));
@@ -142,6 +147,7 @@ class _Row extends StatelessWidget {
     this.lead,
     this.caption,
     this.pinned = false,
+    this.insecure = false,
     this.onLongPress,
   });
 
@@ -155,6 +161,7 @@ class _Row extends StatelessWidget {
 
   /// pinned by a long press: Auto keeps it awake
   final bool pinned;
+  final bool insecure;
   final VoidCallback? onLongPress;
 
   @override
@@ -241,6 +248,17 @@ class _Row extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              if (insecure) ...[
+                const Tooltip(
+                  message: 'TLS без проверки сертификата (allowInsecure)',
+                  child: Icon(
+                    Icons.gpp_maybe_rounded,
+                    size: 14,
+                    color: Color(0xFFE6A23C),
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
               if (pinned) ...[
                 Icon(Icons.push_pin_rounded, size: 13, color: Palette.red),
                 const SizedBox(width: 6),

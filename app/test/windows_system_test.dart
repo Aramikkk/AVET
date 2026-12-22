@@ -70,7 +70,7 @@ void main() {
         {
           'action': 'route',
           'outbound': 'direct',
-          'process_path': [r'C:\Apps\a.exe'],
+          'process_path_regex': [r'(?i)^C:\\Apps\\a\.exe$'],
         },
       ]);
     },
