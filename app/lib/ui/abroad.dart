@@ -7,6 +7,7 @@ import 'package:avet/data/countries.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/settings_page.dart' show desc;
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -195,17 +196,34 @@ class _LandSheetState extends State<LandSheet> {
                       : null;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Material(
-                      color: ink.withValues(alpha: .04),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: on ? Palette.red : ink.withValues(alpha: .1),
-                          width: on ? 2 : 1,
+                    child: DecoratedBox(
+                      decoration: Palette.style == 4
+                          ? SoftTokens.raisedDeco(
+                              dark,
+                              radius: 18,
+                              borderColor: on ? Palette.red : null,
+                              borderWidth: 1.6,
+                            )
+                          : const BoxDecoration(),
+                      child: Material(
+                        color: Palette.style == 4
+                            ? Colors.transparent
+                            : ink.withValues(alpha: .04),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            Palette.style == 4 ? 18 : 16,
+                          ),
+                          side: Palette.style == 4
+                              ? BorderSide.none
+                              : BorderSide(
+                                  color: on
+                                      ? Palette.red
+                                      : ink.withValues(alpha: .1),
+                                  width: on ? 2 : 1,
+                                ),
                         ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
                         onTap: () {
                           Navigator.of(context).pop();
                           widget.onChosen(c.code);
@@ -247,6 +265,7 @@ class _LandSheetState extends State<LandSheet> {
                           ),
                         ),
                       ),
+                    ),
                     ),
                   );
                 },
@@ -352,15 +371,29 @@ class OfferCard extends StatelessWidget {
       bottom: false,
       child: Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: Material(
-          color: dark ? const Color(0xFF1B1E24) : Colors.white,
-          elevation: 12,
-          shadowColor: Colors.black54,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: BorderSide(color: Palette.red, width: 1.5),
-          ),
-          child: Padding(
+        child: DecoratedBox(
+          decoration: Palette.style == 4
+              ? SoftTokens.raisedDeco(
+                  dark,
+                  radius: 26,
+                  strong: true,
+                  borderColor: Palette.red.withValues(alpha: .55),
+                  borderWidth: 1.4,
+                )
+              : const BoxDecoration(),
+          child: Material(
+            color: Palette.style == 4
+                ? Colors.transparent
+                : (dark ? const Color(0xFF1B1E24) : Colors.white),
+            elevation: Palette.style == 4 ? 0 : 12,
+            shadowColor: Colors.black54,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Palette.style == 4 ? 26 : 22),
+              side: Palette.style == 4
+                  ? BorderSide.none
+                  : BorderSide(color: Palette.red, width: 1.5),
+            ),
+            child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -404,6 +437,7 @@ class OfferCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

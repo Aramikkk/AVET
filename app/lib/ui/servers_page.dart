@@ -79,47 +79,50 @@ class ServersPage extends ConsumerWidget {
                   )
                 : PullPing(
                     local: true,
-                    child: ListView(
+                    child: ListView.builder(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(10, 0, 10, 18),
-                      children: [
-                        _Row(
-                          lead: const Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 26,
-                          ),
-                          caption: null,
-                          title:
-                              '${autoName == null ? '' : '${autoName.label} · '}АВТО'
-                                  .toUpperCase(),
-                          delay: autoDelay,
-                          chosen: s.selected == auto,
-                          onTap: () {
-                            unawaited(engine.choose(auto));
-                            Navigator.of(context).pop();
-                          },
-                          flag: autoName?.flag,
-                        ),
-                        for (final e in sorted)
-                          _Row(
-                            flag: ServerName.of(e.tag).flag,
-                            caption: [
-                              if (s.subs.where((x) => x.enabled).length > 1 &&
-                                  (s.providers[e.tag] ?? '').isNotEmpty)
-                                shortSub(s.providers[e.tag]!),
-                              ?type[e.tag],
-                            ].join(' · '),
-                            title: ServerName.of(e.tag).label.toUpperCase(),
-                            delay: e.delay,
-                            chosen: s.selected == e.tag,
-                            pinned: s.rules.pinned.contains(e.tag),
-                            onLongPress: () => engine.togglePin(e.tag),
+                      itemCount: sorted.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return _Row(
+                            lead: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 26,
+                            ),
+                            caption: null,
+                            title:
+                                '${autoName == null ? '' : '${autoName.label} · '}АВТО'
+                                    .toUpperCase(),
+                            delay: autoDelay,
+                            chosen: s.selected == auto,
                             onTap: () {
-                              unawaited(engine.choose(e.tag));
+                              unawaited(engine.choose(auto));
                               Navigator.of(context).pop();
                             },
-                          ),
-                      ],
+                            flag: autoName?.flag,
+                          );
+                        }
+                        final e = sorted[index - 1];
+                        return _Row(
+                          flag: ServerName.of(e.tag).flag,
+                          caption: [
+                            if (s.subs.where((x) => x.enabled).length > 1 &&
+                                (s.providers[e.tag] ?? '').isNotEmpty)
+                              shortSub(s.providers[e.tag]!),
+                            ?type[e.tag],
+                          ].join(' · '),
+                          title: ServerName.of(e.tag).label.toUpperCase(),
+                          delay: e.delay,
+                          chosen: s.selected == e.tag,
+                          pinned: s.rules.pinned.contains(e.tag),
+                          onLongPress: () => engine.togglePin(e.tag),
+                          onTap: () {
+                            unawaited(engine.choose(e.tag));
+                            Navigator.of(context).pop();
+                          },
+                        );
+                      },
                     ),
                   ),
           ),

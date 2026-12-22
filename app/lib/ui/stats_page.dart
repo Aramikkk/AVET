@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:avet/data/history.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/shown.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,73 +95,118 @@ class _StatsPageState extends ConsumerState<StatsPage> {
               ],
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                for (final r in Range.values) ...[
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _range = r),
-                      // (the chip is 36 high, the place to press 48)
-                      child: SizedBox(
-                        height: 48,
-                        child: Center(
-                          child: Container(
-                            height: 36,
-                            alignment: Alignment.center,
-                            // (Atlas: white chips, the one chosen in the accent)
-                            decoration: Palette.style == 3
-                                ? BoxDecoration(
-                                    color: _range == r
-                                        ? Palette.red
-                                        : (dark
-                                              ? const Color(0xFF1B1E24)
-                                              : Colors.white),
-                                    borderRadius: BorderRadius.circular(14),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: dark ? .2 : .05,
+            Palette.style == 4
+                ? SoftRecessed(
+                    height: 46,
+                    radius: 23,
+                    color: SoftTokens.well(dark),
+                    padding: const EdgeInsets.all(4),
+                    child: Row(
+                      children: [
+                        for (final r in Range.values)
+                          Expanded(
+                            child: SoftPress(
+                              pressedScale: 0.95,
+                              onTap: () => setState(() => _range = r),
+                              child: _range == r
+                                  ? SoftPill(
+                                      radius: 19,
+                                      child: Text(
+                                        r.label,
+                                        maxLines: 1,
+                                        style: mono(
+                                          context,
+                                          11.5,
+                                          weight: FontWeight.w800,
+                                          colour: Palette.ink(dark),
+                                          spacing: 0,
                                         ),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 3),
                                       ),
-                                    ],
-                                  )
-                                : BoxDecoration(
-                                    color: _range == r
-                                        ? Palette.ink(dark)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: Palette.ink(
-                                        dark,
-                                      ).withValues(alpha: .35),
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        r.label,
+                                        maxLines: 1,
+                                        style: mono(
+                                          context,
+                                          11.5,
+                                          weight: FontWeight.w600,
+                                          colour: soft,
+                                          spacing: 0,
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  )
+                : Row(
+                    children: [
+                      for (final r in Range.values) ...[
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => _range = r),
+                            // (the chip is 36 high, the place to press 48)
+                            child: SizedBox(
+                              height: 48,
+                              child: Center(
+                                child: Container(
+                                  height: 36,
+                                  alignment: Alignment.center,
+                                  decoration: Palette.style == 3
+                                      ? BoxDecoration(
+                                          color: _range == r
+                                              ? Palette.red
+                                              : (dark
+                                                    ? const Color(0xFF1B1E24)
+                                                    : Colors.white),
+                                          borderRadius: BorderRadius.circular(14),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(
+                                                alpha: dark ? .2 : .05,
+                                              ),
+                                              blurRadius: 10,
+                                              offset: const Offset(0, 3),
+                                            ),
+                                          ],
+                                        )
+                                      : BoxDecoration(
+                                          color: _range == r
+                                              ? Palette.ink(dark)
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: Palette.ink(
+                                              dark,
+                                            ).withValues(alpha: .35),
+                                          ),
+                                        ),
+                                  child: Text(
+                                    r.label,
+                                    style: mono(
+                                      context,
+                                      11,
+                                      weight: FontWeight.w800,
+                                      colour: _range == r
+                                          ? (Palette.style == 3
+                                                ? Palette.onAccent
+                                                : Palette.paper(dark))
+                                          : null,
+                                      spacing: .5,
                                     ),
                                   ),
-                            child: Text(
-                              r.label,
-                              style: mono(
-                                context,
-                                11,
-                                weight: FontWeight.w800,
-                                colour: _range == r
-                                    ? (Palette.style == 3
-                                          ? Palette.onAccent
-                                          : Palette.paper(dark))
-                                    : null,
-                                spacing: .5,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                        if (r != Range.values.last) const SizedBox(width: 6),
+                      ],
+                    ],
                   ),
-                  if (r != Range.values.last) const SizedBox(width: 6),
-                ],
-              ],
-            ),
             const SizedBox(height: 10),
             graphBox(
               Paper(
@@ -187,14 +233,16 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     ),
                     const SizedBox(height: 10),
                     graphBox(
-                      CustomPaint(
-                        painter: _SpeedPainter(
-                          speed: speed,
-                          range: _range,
-                          dark: dark,
-                          soft: soft,
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _SpeedPainter(
+                            speed: speed,
+                            range: _range,
+                            dark: dark,
+                            soft: soft,
+                          ),
+                          size: Size.infinite,
                         ),
-                        size: Size.infinite,
                       ),
                       190,
                       3,
@@ -221,16 +269,18 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     ),
                     const SizedBox(height: 10),
                     graphBox(
-                      CustomPaint(
-                        painter: _PingBars(
-                          samples: barSamples,
-                          losses: barLosses,
-                          ink: Palette.ink(dark),
-                          soft: soft,
-                          lost: Palette.alert,
-                          track: Palette.ink(dark).withValues(alpha: .07),
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _PingBars(
+                            samples: barSamples,
+                            losses: barLosses,
+                            ink: Palette.ink(dark),
+                            soft: soft,
+                            lost: Palette.alert,
+                            track: Palette.ink(dark).withValues(alpha: .07),
+                          ),
+                          size: Size.infinite,
                         ),
-                        size: Size.infinite,
                       ),
                       120,
                       2,
@@ -368,9 +418,12 @@ class _Tile extends StatelessWidget {
                 Text(
                   figure,
                   style: TextStyle(
-                    fontFamily: 'Unbounded',
-                    fontWeight: FontWeight.w800,
+                    fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
+                    fontWeight: Palette.style == 4
+                        ? FontWeight.w700
+                        : FontWeight.w800,
                     fontSize: 31,
+                    letterSpacing: Palette.style == 4 ? -0.9 : 0,
                     color: Palette.ink(isDark(context)),
                     height: 1.1,
                   ),
@@ -521,7 +574,12 @@ class _SpeedPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpeedPainter old) => true;
+  bool shouldRepaint(_SpeedPainter old) =>
+      old.range != range ||
+      old.dark != dark ||
+      old.soft != soft ||
+      old.speed.length != speed.length ||
+      old.speed.lastOrNull != speed.lastOrNull;
 }
 
 /// A bar for each probe (or slot): the ping rising from the bottom (scaled to the usual ping), red where probes were lost.
@@ -603,5 +661,20 @@ class _PingBars extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PingBars old) => true;
+  bool shouldRepaint(_PingBars old) {
+    if (old.ink != ink ||
+        old.soft != soft ||
+        old.lost != lost ||
+        old.track != track ||
+        old.samples.length != samples.length ||
+        old.losses.length != losses.length) {
+      return true;
+    }
+    for (var i = 0; i < samples.length; i++) {
+      if (old.samples[i] != samples[i] || old.losses[i] != losses[i]) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

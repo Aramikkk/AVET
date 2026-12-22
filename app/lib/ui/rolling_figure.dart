@@ -15,11 +15,15 @@ class RollingFigure extends StatefulWidget {
     super.key,
     required this.size,
     required this.colour,
+    this.fontFamily,
+    this.fontWeight,
   });
 
   final String text;
   final double size;
   final Color colour;
+  final String? fontFamily;
+  final FontWeight? fontWeight;
 
   @override
   State<RollingFigure> createState() => _RollingFigureState();
@@ -95,6 +99,16 @@ class _RollingFigureState extends State<RollingFigure>
   }
 
   TextStyle _style() {
+    if (widget.fontFamily != null) {
+      return TextStyle(
+        fontFamily: widget.fontFamily,
+        fontWeight: widget.fontWeight ?? FontWeight.w700,
+        fontSize: widget.size,
+        letterSpacing: -widget.size * 0.035,
+        height: 1.0,
+        color: widget.colour,
+      );
+    }
     final mono = digitStyleNow == DigitStyle.mono;
     return TextStyle(
       fontFamily: mono ? 'JetBrains Mono' : 'Unbounded',
@@ -117,8 +131,9 @@ class _RollingFigureState extends State<RollingFigure>
         animation: _run,
         builder: (context, _) {
           final grid =
-              digitStyleNow == DigitStyle.dots ||
-              digitStyleNow == DigitStyle.blocks;
+              widget.fontFamily == null &&
+              (digitStyleNow == DigitStyle.dots ||
+                  digitStyleNow == DigitStyle.blocks);
           final style = _style();
           // what a place is made of in the style in use: the room of a digit, the height, the way a character is drawn
           final double slot;

@@ -6,8 +6,10 @@ import 'package:avet/data/server_name.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/home_mosaic.dart';
 import 'package:avet/ui/home_atlas.dart';
+import 'package:avet/ui/home_soft.dart';
 import 'package:avet/ui/home_studio.dart';
 import 'package:avet/ui/home_page.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/connect_toggle.dart';
 import 'package:avet/ui/connections_page.dart';
 import 'package:avet/ui/dock_sheets.dart';
@@ -86,7 +88,10 @@ class _ShellState extends ConsumerState<Shell>
               final s = ref.read(engineProvider);
               if (!s.on) break;
               final sites =
-                  s.rules.superLight || s.rules.style == 2 || s.sitesMeasured;
+                  s.rules.superLight ||
+                  s.rules.style == 2 ||
+                  s.rules.style == 4 ||
+                  s.sitesMeasured;
               if (s.ping != null && s.states.isNotEmpty && sites) break;
               await Future<void>.delayed(const Duration(milliseconds: 100));
             }
@@ -123,6 +128,7 @@ class _ShellState extends ConsumerState<Shell>
     _hold.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _tabNotifier.dispose();
+    _pagePos.dispose();
     super.dispose();
   }
 
@@ -176,6 +182,7 @@ class _ShellState extends ConsumerState<Shell>
 
   /// the tab shown: a notifier, because the pages live in a route that is built once and has to follow it
   final _tabNotifier = ValueNotifier<int>(2);
+  final _pagePos = ValueNotifier<double>(2.0);
   int get _tab => _tabNotifier.value;
   set _tab(int v) => _tabNotifier.value = v;
   final _nav = GlobalKey<NavigatorState>();
@@ -196,6 +203,7 @@ class _ShellState extends ConsumerState<Shell>
           1 => const MosaicHome(),
           2 => const StudioHome(),
           3 => const AtlasHome(),
+          4 => const SoftHome(),
           _ => const HomePage(),
         },
       ),
@@ -236,12 +244,12 @@ class _ShellState extends ConsumerState<Shell>
     // (the moving sheets move behind every tab, not behind a page opened over them)
     final onHome = !_pageOpen;
     WidgetsBinding.instance.addPostFrameCallback((_) => Sheen.homeTab(onHome));
-    noticeInDock =
-        !(light && ref.watch(engineProvider.select((e) => e.rules.style)) == 3);
+    final styleNow = ref.watch(engineProvider.select((e) => e.rules.style));
+    noticeInDock = !(light && (styleNow == 3 || styleNow == 4));
     homeVisibleNow =
         (_tab == 2 || light) &&
         !_pageOpen &&
-        ref.watch(engineProvider.select((e) => e.rules.style)) == 0;
+        (styleNow == 0 || styleNow == 4);
     dotsNow = ref.watch(engineProvider.select((e) => e.rules.dots));
     hapticsNow = ref.watch(engineProvider.select((e) => e.rules.haptics));
     // the ping is slow (red): the ping block's rim turns red too (see Sheen)
@@ -373,8 +381,9 @@ class _ShellState extends ConsumerState<Shell>
                     children: [
                       Expanded(
                         // the pages opened over the tabs (settings, the servers) live in this navigator, so the panel stays under them
+                        // (Фарфор keeps its own sculpted matte relief when off: its power dial and controls live inside the page)
                         child: GreyWhenOff(
-                          off: !running,
+                          off: !running && styleNow != 4,
                           fade: .5,
                           child: Navigator(
                             // (not cut at its edges: the shadows of the blocks reach past the bottom of the page)
@@ -394,6 +403,7 @@ class _ShellState extends ConsumerState<Shell>
                                         );
                                         return BranchSwiper(
                                           index: superLight ? 2 : shown,
+                                          position: _pagePos,
                                           onGoto: (i) =>
                                               setState(() => _tab = i),
                                           // (a computer changes tabs by the bar: a drag of the mouse is not a swipe)
@@ -410,33 +420,71 @@ class _ShellState extends ConsumerState<Shell>
                           ),
                         ),
                       ),
-                      // a page of the settings has the whole screen: the panel goes down out of the way and comes back with the tabs
+                      // a page of the settings has the whole screen: the panel glides down with fade & subtle slide, and springs back with the tabs
                       ClipRect(
+                        clipBehavior: _pageOpen ? Clip.hardEdge : Clip.none,
                         child: AnimatedAlign(
                           duration: reduceMotionNow
                               ? Duration.zero
-                              : const Duration(milliseconds: 230),
-                          curve: const Cubic(0.32, 0.72, 0, 1),
+                              : const Duration(milliseconds: 340),
+                          curve: const Cubic(0.28, 0.90, 0.32, 1),
                           alignment: Alignment.topCenter,
                           heightFactor: _pageOpen ? 0 : 1,
-                          // (on a computer the panel is no wider than the blocks above it)
-                          child: _pcNarrow(
-                            RepaintBoundary(
+                          child: AnimatedOpacity(
+                            duration: reduceMotionNow
+                                ? Duration.zero
+                                : Duration(milliseconds: _pageOpen ? 190 : 300),
+                            curve: Curves.easeOutCubic,
+                            opacity: _pageOpen ? 0 : 1,
+                            child: AnimatedSlide(
+                              duration: reduceMotionNow
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 340),
+                              curve: const Cubic(0.28, 0.90, 0.32, 1),
+                              offset: _pageOpen
+                                  ? const Offset(0, 0.24)
+                                  : Offset.zero,
+                              // (on a computer the panel is no wider than the blocks above it)
+                              child: _pcNarrow(
+                                RepaintBoundary(
                               // (Atlas's Superlight needs no panel: the switch is on its card, the mode in its foot)
                               child:
                                   light &&
-                                      ref.watch(
-                                            engineProvider.select(
-                                              (e) => e.rules.style,
-                                            ),
-                                          ) ==
-                                          3
+                                      (ref.watch(
+                                                engineProvider.select(
+                                                  (e) => e.rules.style,
+                                                ),
+                                              ) ==
+                                              3 ||
+                                          ref.watch(
+                                                engineProvider.select(
+                                                  (e) => e.rules.style,
+                                                ),
+                                              ) ==
+                                              4)
                                   ? SizedBox(
                                       height:
                                           MediaQuery.viewPaddingOf(
                                             context,
                                           ).bottom +
                                           6,
+                                    )
+                                  : ref.watch(
+                                              engineProvider.select(
+                                                (e) => e.rules.style,
+                                              ),
+                                            ) ==
+                                            4 &&
+                                        !light
+                                  ? _SoftDock(
+                                      tab: tab,
+                                      position: _pagePos,
+                                      onTab: (i) {
+                                        _nav.currentState?.popUntil(
+                                          (r) => r.isFirst,
+                                        );
+                                        setState(() => _tab = i);
+                                      },
                                     )
                                   : ref.watch(
                                               engineProvider.select(
@@ -464,6 +512,8 @@ class _ShellState extends ConsumerState<Shell>
                                         setState(() => _tab = i);
                                       },
                                     ),
+                            ),
+                          ),
                             ),
                           ),
                         ),
@@ -527,6 +577,448 @@ Widget _pcNarrow(Widget panel) =>
         ),
       )
     : panel;
+
+/// «Фарфор» soft tactile floating dock: raised capsule with continuous 1:1 swipe-synced recessed active well,
+/// direct finger-scrubbing along the bar, and native Soft UI notice overlay.
+class _SoftDock extends StatefulWidget {
+  const _SoftDock({
+    required this.tab,
+    required this.position,
+    required this.onTab,
+  });
+
+  final int tab;
+  final ValueListenable<double> position;
+  final ValueChanged<int> onTab;
+
+  @override
+  State<_SoftDock> createState() => _SoftDockState();
+}
+
+class _SoftDockState extends State<_SoftDock> {
+  static const _tabs = [
+    (0, NavIcons.stats, 'Статистика'),
+    (1, NavIcons.connections, 'Соединения'),
+    (2, NavIcons.home, 'Главная'),
+    (3, NavIcons.topology, 'Топология'),
+    (4, NavIcons.traffic, 'Трафик'),
+  ];
+
+  double? _scrubPos;
+  int? _scrubIndex;
+  double _downX = 0;
+  bool _scrubbing = false;
+
+  int _hitSlot(double dx, double pos, double wIdle, double wExtra) {
+    var cursor = 0.0;
+    for (var i = 0; i < _tabs.length; i++) {
+      final a = (1.0 - (pos - i).abs()).clamp(0.0, 1.0);
+      final w = wIdle + a * wExtra;
+      if (dx <= cursor + w || i == _tabs.length - 1) return i;
+      cursor += w;
+    }
+    return _tabs.length - 1;
+  }
+
+  void _onDown(PointerDownEvent e, double pos, double wIdle, double wExtra) {
+    _downX = e.localPosition.dx;
+    _scrubbing = false;
+    _scrubIndex = _hitSlot(_downX, pos, wIdle, wExtra);
+  }
+
+  void _onMove(PointerMoveEvent e, double totalW, double wActive) {
+    final dx = e.localPosition.dx;
+    if (!_scrubbing && (dx - _downX).abs() < 10) return;
+    _scrubbing = true;
+    final span = math.max(1.0, totalW - wActive);
+    final p = (((dx - wActive / 2) / span) * (_tabs.length - 1))
+        .clamp(0.0, (_tabs.length - 1).toDouble());
+    final nearest = p.round().clamp(0, _tabs.length - 1);
+    if (nearest != _scrubIndex) {
+      _scrubIndex = nearest;
+      if (hapticsNow && !reduceMotionNow) {
+        unawaited(HapticFeedback.selectionClick());
+      }
+    }
+    setState(() => _scrubPos = p);
+  }
+
+  void _onUp() {
+    final pick = _scrubIndex;
+    final wasScrub = _scrubbing;
+    if (_scrubPos != null) setState(() => _scrubPos = null);
+    _scrubbing = false;
+    _scrubIndex = null;
+    if (pick != null && (pick != widget.tab || wasScrub)) {
+      if (!wasScrub && hapticsNow && !reduceMotionNow) {
+        unawaited(HapticFeedback.selectionClick());
+      }
+      widget.onTab(pick);
+    }
+  }
+
+  void _onCancel() {
+    if (_scrubPos != null) setState(() => _scrubPos = null);
+    _scrubbing = false;
+    _scrubIndex = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = isDark(context);
+    final bottom = MediaQuery.viewPaddingOf(context).bottom;
+    final ink = SoftTokens.ink(dark);
+    final muted = SoftTokens.muted(dark);
+    final accent = Palette.mark(dark);
+    final named = defaultTargetPlatform == TargetPlatform.windows;
+    final barH = named ? 68.0 : 64.0;
+    final pillH = named ? 48.0 : 44.0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14, 4, 14, 10 + bottom),
+      child: SoftRaised(
+        height: barH,
+        radius: barH / 2,
+        strong: true,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            LayoutBuilder(
+              builder: (context, box) {
+                final totalW = math.max(120.0, box.maxWidth);
+                final wActive = named
+                    ? totalW / _tabs.length
+                    : math.min(
+                        (totalW * 0.43).clamp(108.0, 154.0),
+                        math.max(84.0, totalW - 128.0),
+                      );
+                final wIdle = named
+                    ? totalW / _tabs.length
+                    : (totalW - wActive) / (_tabs.length - 1);
+                final wExtra = wActive - wIdle;
+
+                return ValueListenableBuilder<double>(
+                  valueListenable: widget.position,
+                  builder: (context, pagePos, _) {
+                    final pos = (_scrubPos ?? pagePos)
+                        .clamp(0.0, (_tabs.length - 1).toDouble());
+                    final wellLeft = pos * wIdle;
+
+                    final track = Stack(
+                      children: [
+                        // Continuous 1:1 swipe-synced recessed active well
+                        Positioned(
+                          left: wellLeft,
+                          top: (barH - pillH) / 2,
+                          width: wActive,
+                          height: pillH,
+                          child: SoftRecessed(
+                            radius: pillH / 2,
+                            color: SoftTokens.well(dark),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            for (final (i, paths, name) in _tabs)
+                              Builder(
+                                builder: (context) {
+                                  final a =
+                                      (1.0 - (pos - i).abs()).clamp(0.0, 1.0);
+                                  final slotW = wIdle + a * wExtra;
+                                  if (named) {
+                                    return MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: SizedBox(
+                                        width: slotW,
+                                        height: barH,
+                                        child: Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                            ),
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    name,
+                                                    maxLines: 1,
+                                                    style: TextStyle(
+                                                      fontFamily: 'Manrope',
+                                                      fontSize: 14,
+                                                      fontWeight: a > 0.5
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w600,
+                                                      letterSpacing: -0.1,
+                                                      color: Color.lerp(
+                                                        muted,
+                                                        ink,
+                                                        a,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (a > 0.08) ...[
+                                                    SizedBox(width: 6 * a),
+                                                    Transform.scale(
+                                                      scale: a,
+                                                      child: Container(
+                                                        width: 6.5,
+                                                        height: 6.5,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: accent,
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  final icoOpacity =
+                                      (1.0 - a * 1.65).clamp(0.0, 1.0);
+                                  final lblOpacity =
+                                      ((a - 0.30) / 0.70).clamp(0.0, 1.0);
+
+                                  return SizedBox(
+                                    width: slotW,
+                                    height: barH,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        if (icoOpacity > 0.01)
+                                          Opacity(
+                                            opacity: icoOpacity,
+                                            child: Transform.scale(
+                                              scale: 0.86 + 0.14 * icoOpacity,
+                                              child: IconTheme(
+                                                data: IconThemeData(
+                                                  size: 21,
+                                                  color: muted,
+                                                ),
+                                                child: NavIcon(paths),
+                                              ),
+                                            ),
+                                          ),
+                                        if (lblOpacity > 0.01)
+                                          Opacity(
+                                            opacity: lblOpacity,
+                                            child: Transform.scale(
+                                              scale: 0.90 + 0.10 * lblOpacity,
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                    ),
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        name,
+                                                        maxLines: 1,
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        textHeightBehavior:
+                                                            const TextHeightBehavior(
+                                                              applyHeightToFirstAscent:
+                                                                  false,
+                                                              applyHeightToLastDescent:
+                                                                  false,
+                                                              leadingDistribution:
+                                                                  TextLeadingDistribution
+                                                                      .even,
+                                                            ),
+                                                        strutStyle:
+                                                            const StrutStyle(
+                                                              fontFamily:
+                                                                  'Manrope',
+                                                              fontSize: 13,
+                                                              height: 1.15,
+                                                              forceStrutHeight:
+                                                                  true,
+                                                            ),
+                                                        style: TextStyle(
+                                                          fontFamily: 'Manrope',
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          letterSpacing: -0.15,
+                                                          height: 1.15,
+                                                          color: ink,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 7),
+                                                      Container(
+                                                        width: 6.5,
+                                                        height: 6.5,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: accent,
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                              boxShadow: [
+                                                                BoxShadow(
+                                                                  color: accent
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            .42,
+                                                                      ),
+                                                                  blurRadius: 5,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    );
+
+                    return Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (e) => _onDown(e, pos, wIdle, wExtra),
+                      onPointerMove: (e) => _onMove(e, totalW, wActive),
+                      onPointerUp: (_) => _onUp(),
+                      onPointerCancel: (_) => _onCancel(),
+                      child: track,
+                    );
+                  },
+                );
+              },
+            ),
+            const Positioned.fill(child: _SoftDockNotice()),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Sculpted Soft UI notice overlay inside [_SoftDock] so main-screen toasts (Global mode, Sharing port, Auto, Copy, Notes)
+/// appear smoothly in «Фарфор» style and dismiss on tap.
+class _SoftDockNotice extends StatelessWidget {
+  const _SoftDockNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = isDark(context);
+    final ink = SoftTokens.ink(dark);
+    final accent = Palette.mark(dark);
+    return ValueListenableBuilder<Notice?>(
+      valueListenable: homeNotice,
+      builder: (context, n, _) => IgnorePointer(
+        ignoring: n == null,
+        child: AnimatedSwitcher(
+          duration: reduceMotionNow
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.94, end: 1.0).animate(anim),
+              child: child,
+            ),
+          ),
+          child: n == null
+              ? const SizedBox.shrink(key: ValueKey('soft-notice-none'))
+              : GestureDetector(
+                  key: ValueKey('soft-notice-${n.text}-${n.big ?? ''}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: hideNotice,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: SoftPill(
+                      radius: 25,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              n.text,
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Manrope',
+                                fontSize: n.text.length > 32 ? 11.5 : 13,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.15,
+                                height: 1.15,
+                                color: ink,
+                              ),
+                            ),
+                          ),
+                          if (n.big != null) ...[
+                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: .14),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                n.big!,
+                                style: TextStyle(
+                                  fontFamily: 'Manrope',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4,
+                                  color: accent,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Atlas's bar: a floating pill in the theme's colour, the tabs at its sides and the home tab in its middle (a pill with its
 /// name alone); the tab shown is white. The switch of the VPN is in the server's card.

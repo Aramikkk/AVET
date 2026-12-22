@@ -6,9 +6,10 @@ import 'dart:math';
 /// The parts of Windows the app asks about apart from the core: the speed past the VPN, the programs there are, the
 /// start with Windows, and an update's file.
 
-/// where the line's own speed is measured (as on the phone): Yandex's mirror, which Russia does not slow down
+/// where the line's own speed is measured (as on the phone): Yandex's high-bandwidth mirror first + Selectel fallback
 const speedSources = [
-  'https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.3-live-server-amd64.iso',
+  'https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso',
+  'https://speedtest.selectel.ru/100MB',
   'https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-desktop-amd64.iso',
 ];
 
@@ -18,8 +19,10 @@ const speedSources = [
 Future<double?> directSpeed({
   int? proxy,
   bool full = false,
+  double minMbit = 0,
   List<String> sources = speedSources,
 }) async {
+  double? best;
   for (final source in sources) {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 8)
@@ -34,12 +37,14 @@ Future<double?> directSpeed({
       if (got.isEmpty) continue;
       final bytes = got.fold(0, (a, p) => a + p.$1);
       final seconds = got.map((p) => p.$2).reduce(max);
-      return bytes * 8 / seconds / 1e6;
+      final candidate = bytes * 8 / seconds / 1e6;
+      best = best == null ? candidate : max(best, candidate);
+      if (minMbit <= 0 || candidate >= minMbit) return best;
     } finally {
       client.close(force: true);
     }
   }
-  return null;
+  return best;
 }
 
 /// what one connection carried after its start, and in how long; null when too little to tell by

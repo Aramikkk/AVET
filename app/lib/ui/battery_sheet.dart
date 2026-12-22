@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/settings_page.dart' show desc;
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,9 +23,12 @@ Future<void> showBatterySheet(BuildContext context, WidgetRef ref) {
       final dark = isDark(context);
       final ink = Palette.ink(dark);
       final soft = Palette.soft(dark);
+      final softStyle = Palette.style == 4;
       return Container(
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
+          color: softStyle
+              ? Palette.paper(dark)
+              : (dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA)),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(40)),
         ),
         child: SafeArea(
@@ -48,19 +52,33 @@ Future<void> showBatterySheet(BuildContext context, WidgetRef ref) {
                 const SizedBox(height: 22),
                 Row(
                   children: [
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        color: ink,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        Icons.battery_charging_full_rounded,
-                        size: 28,
-                        color: Palette.paper(dark),
-                      ),
-                    ),
+                    softStyle
+                        ? SoftRecessed(
+                            width: 50,
+                            height: 50,
+                            radius: 15,
+                            color: SoftTokens.well(dark),
+                            child: Center(
+                              child: Icon(
+                                Icons.battery_charging_full_rounded,
+                                size: 26,
+                                color: Palette.mark(dark),
+                              ),
+                            ),
+                          )
+                        : Container(
+                            width: 50,
+                            height: 50,
+                            decoration: BoxDecoration(
+                              color: ink,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.battery_charging_full_rounded,
+                              size: 28,
+                              color: Palette.paper(dark),
+                            ),
+                          ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Text(

@@ -342,6 +342,7 @@ class RuleSettings {
     1: [3, 15, 2],
     2: [3, 11, 2],
     3: [0, 18, 2],
+    4: [0, 48, 2],
   };
 
   /// "The world without Russia and Belarus": those two switched off (or back on) in the lists of both networks.
@@ -1420,6 +1421,7 @@ class EngineState {
     this.selected,
     this.autoNow,
     this.pings = const [],
+    this.probeSeq = 0,
     this.heldPing,
     this.up = 0,
     this.down = 0,
@@ -1469,6 +1471,9 @@ class EngineState {
 
   /// the last answers of the probe through the server in use (null: lost), the newest last
   final List<int?> pings;
+
+  /// monotonic counter incremented on every completed probe (keeps UI animations in 1:1 sync even after [pings] caps at [keptPings])
+  final int probeSeq;
 
   /// the figure on the screen, held while the answers stay near it (see [steady])
   final int? heldPing;
@@ -1613,6 +1618,7 @@ class EngineState {
     Object? selected = _keep,
     Object? autoNow = _keep,
     List<int?>? pings,
+    int? probeSeq,
     int? heldPing,
     int? up,
     int? down,
@@ -1653,6 +1659,7 @@ class EngineState {
     selected: identical(selected, _keep) ? this.selected : selected as String?,
     autoNow: identical(autoNow, _keep) ? this.autoNow : autoNow as String?,
     pings: pings ?? this.pings,
+    probeSeq: probeSeq ?? this.probeSeq,
     heldPing: heldPing ?? this.heldPing,
     up: up ?? this.up,
     down: down ?? this.down,
@@ -1780,8 +1787,11 @@ class Engine extends Notifier<EngineState> {
   /// groups' choice). Otherwise once, when the app is opened; and again while nothing has answered yet.
   bool get _sitesFollow {
     final r = state.rules;
-    return r.aiGroup ||
-        (state.network == 'mobile' ? r.siteGroupsLte : r.siteGroups) ||
+    final hasMulti =
+        r.aiGroup ||
+        (state.network == 'mobile' ? r.siteGroupsLte : r.siteGroups);
+    if ((r.style == 4 || r.style == 2) && !hasMulti) return false;
+    return hasMulti ||
         !state.sitesMeasured ||
         state.sites.values.every((v) => v == null);
   }
@@ -1798,6 +1808,7 @@ class Engine extends Notifier<EngineState> {
   Timer? _autoTimer;
   Timer? _homeTimer;
   Timer? _ipTimer;
+  Timer? _wakeCarryTimer;
   bool _measuring = false;
   StreamSubscription<({int up, int down})>? _traffic;
   final _slowAuto = SlowAuto();
@@ -4061,9 +4072,18 @@ class Engine extends Notifier<EngineState> {
     // screen said "Вручную" until its first look ten seconds later
     _readTemp();
     // back after a while away (the night): is the server in use carrying traffic? Looked at once, not when some app's
-    // connections are seen standing (on waking, the bypass taken in the night was silent and nothing moved)
-    Timer(const Duration(seconds: 6), () {
-      if (_foreground && state.on) unawaited(_checkCarries(waking: true));
+    // connections are seen standing (on waking, the bypass taken in the night was silent and nothing moved).
+    // Debounced and skipped if this exact server was already verified within the last 2 minutes (shade/fold blips).
+    _wakeCarryTimer?.cancel();
+    _wakeCarryTimer = Timer(const Duration(seconds: 6), () {
+      if (!_foreground || !state.on) return;
+      final cur = state.current;
+      if (cur != null &&
+          cur == _carriedTag &&
+          DateTime.now().difference(_carriedAt) < const Duration(minutes: 2)) {
+        return;
+      }
+      unawaited(_checkCarries(waking: true));
     });
     try {
       await _vpn
@@ -4080,6 +4100,7 @@ class Engine extends Notifier<EngineState> {
           state = state.copyWith(
             since: state.since ?? saved.since,
             pings: saved.pings,
+            probeSeq: state.probeSeq + 1,
           );
         }
         _resolveApps();
@@ -4129,7 +4150,9 @@ class Engine extends Notifier<EngineState> {
       homeShown
         ..removeListener(_seenHome)
         ..addListener(_seenHome);
-      Timer(const Duration(seconds: 2), () => unawaited(measureSites()));
+      if (_sitesFollow) {
+        Timer(const Duration(seconds: 2), () => unawaited(measureSites()));
+      }
     }
     final c = _control;
     if (c != null) {
@@ -4140,7 +4163,9 @@ class Engine extends Notifier<EngineState> {
           history?.traffic.add(t.up, t.down);
           history?.save();
         }
-        state = state.copyWith(up: t.up, down: t.down, rev: state.rev + 1);
+        if (t.up != state.up || t.down != state.down) {
+          state = state.copyWith(up: t.up, down: t.down);
+        }
       }, onError: (_) {});
     }
     // the first ping at once, once the servers are known (not after the first period)
@@ -4331,6 +4356,11 @@ class Engine extends Notifier<EngineState> {
   Future<void> measureSites() async {
     final c = _control;
     if (c == null || _measuring || !state.on || speed.value.running) return;
+    final r = state.rules;
+    final hasMulti =
+        r.aiGroup ||
+        (state.network == 'mobile' ? r.siteGroupsLte : r.siteGroups);
+    if ((r.style == 4 || r.style == 2) && !hasMulti) return;
     _measuring = true;
     try {
       final out = <String, int?>{};
@@ -4611,6 +4641,7 @@ class Engine extends Notifier<EngineState> {
         pings: list.length > keptPings
             ? list.sublist(list.length - keptPings)
             : list,
+        probeSeq: state.probeSeq + 1,
       );
       _speedIfWorse();
     } finally {
@@ -5244,10 +5275,8 @@ class Engine extends Notifier<EngineState> {
     return '${d.year}-${d.month}-${d.day}';
   }
 
-  /// measures the speed a few seconds after the VPN came up (the tunnel settled first)
-  // (ten seconds: the start's first work is done by then; twenty, and a minute after a change of country, were too long
-  // to wait for the figure)
-  void _speedSoon() => _speedLater(const Duration(seconds: 10));
+  /// measures the speed once the tunnel and Auto's initial 10s server test round have settled
+  void _speedSoon() => _speedLater(const Duration(seconds: 16));
 
   /// One measurement waiting at a time: a later reason (Auto moved to another country just after the start, the network
   /// changed again) puts the waiting one off instead of adding a second, so a start does not measure twice in a row.
@@ -5269,6 +5298,12 @@ class Engine extends Notifier<EngineState> {
     if (state.offline || Engine.bestRunning.value || _carrying) return true;
     if (_lostInRow > 0) return true;
     if (DateTime.now().difference(_rescuedAt) < const Duration(seconds: 45)) {
+      return true;
+    }
+    // (just started: let Auto finish its initial 10s probe round so the first speed test isn't aborted mid-flight)
+    if (state.since != null &&
+        DateTime.now().difference(state.since!) < const Duration(seconds: 14) &&
+        state.pings.length < 2) {
       return true;
     }
     // (the server was changed just now: the choice is settling)
@@ -5404,6 +5439,7 @@ class Engine extends Notifier<EngineState> {
   }
 
   Future<void> _locate() async {
+    if (state.rules.style == 4) return;
     if (_manualPlace()) return;
     if (_placeFresh || _placeBusy) return;
     // the phone's own place first (coarse, by the network and the satellites): the address told a city of the
@@ -5522,66 +5558,91 @@ class Engine extends Notifier<EngineState> {
       // abroad, fills the line by a third: the speed read as the stream's, not the tunnel's), counted as the direct one is
       // (from the answer on, the first half second left out: the connection speeding up)
       try {
-        Future<({int got, double s, int status})?> stream() async {
+        final sharedWatch = Stopwatch();
+        var totalBytes = 0;
+        var windowStartUs = 0;
+        var windowBaseBytes = 0;
+        var windowEndUs = 0;
+        final stopAll = Completer<void>();
+        void finishWindow() {
+          if (sharedWatch.isRunning && windowEndUs == 0) {
+            windowEndUs = sharedWatch.elapsedMicroseconds;
+          }
+          if (!stopAll.isCompleted) stopAll.complete();
+        }
+
+        final targetBytes = manual ? 50000000 : 25000000;
+        Future<int?> stream() async {
           try {
             final req = await client.getUrl(
-              Uri.parse('https://speed.cloudflare.com/__down?bytes=25000000'),
+              Uri.parse(
+                'https://speed.cloudflare.com/__down?bytes=$targetBytes',
+              ),
             );
             final res = await req.close().timeout(const Duration(seconds: 8));
-            final watch = Stopwatch()..start();
-            var bytes = 0;
-            var fromBytes = -1;
-            var fromUs = 0;
-            final enough = Completer<void>();
-            void stop() {
-              if (!enough.isCompleted) enough.complete();
+            if (res.statusCode != 200) {
+              await res.drain<void>().catchError((_) {});
+              return res.statusCode;
+            }
+            if (!sharedWatch.isRunning) sharedWatch.start();
+            final localDone = Completer<void>();
+            void stopLocal() {
+              if (!localDone.isCompleted) localDone.complete();
             }
 
             final sub = res.listen(
               (chunk) {
-                bytes += chunk.length;
-                // (the speeding up not counted: the first half second, or the first two megabytes on a fast line)
-                if (fromBytes < 0 &&
-                    (watch.elapsedMilliseconds > 500 ||
-                        (!manual && bytes > 2000000))) {
-                  fromBytes = bytes;
-                  fromUs = watch.elapsedMicroseconds;
+                if (stopAll.isCompleted) {
+                  stopLocal();
+                  return;
                 }
-                // (by volume too: four seconds of a fast line were fifty megabytes)
-                if (!manual && bytes >= _speedBytes ~/ 2) stop();
+                totalBytes += chunk.length;
+                final us = sharedWatch.elapsedMicroseconds;
+                // Shared warmup across all streams so staggered handshakes never double-count throughput
+                if (windowStartUs == 0 &&
+                    (us > 500000 || (!manual && totalBytes > 3000000))) {
+                  windowStartUs = us;
+                  windowBaseBytes = totalBytes;
+                }
+                if (us >= 4000000 || (!manual && totalBytes >= _speedBytes)) {
+                  finishWindow();
+                  stopLocal();
+                }
               },
-              onError: (_) => stop(),
-              onDone: stop,
+              onError: (_) => stopLocal(),
+              onDone: stopLocal,
             );
             await Future.any([
-              enough.future,
-              Future<void>.delayed(const Duration(seconds: 4)),
+              localDone.future,
+              stopAll.future,
+              Future<void>.delayed(const Duration(milliseconds: 4200)),
             ]);
-            final s = (watch.elapsedMicroseconds - fromUs) / 1e6;
             await sub.cancel();
-            return (
-              got: bytes - (fromBytes < 0 ? 0 : fromBytes),
-              s: s,
-              status: res.statusCode,
-            );
+            return 200;
           } catch (_) {
             return null;
           }
         }
 
-        final parts = (await Future.wait([
+        final statuses = (await Future.wait([
           for (var i = 0; i < 2; i++) stream(),
-        ])).whereType<({int got, double s, int status})>().toList();
-        final got = parts.fold<int>(0, (a, p) => a + p.got);
-        final s = parts.fold<double>(0, (a, p) => p.s > a ? p.s : a);
+        ])).whereType<int>().toList();
+        if (sharedWatch.isRunning) {
+          if (windowEndUs == 0) windowEndUs = sharedWatch.elapsedMicroseconds;
+          sharedWatch.stop();
+        }
+        final got = windowStartUs > 0
+            ? (totalBytes - windowBaseBytes)
+            : totalBytes;
+        final s = (windowEndUs - windowStartUs) / 1e6;
         if (got > 100000 && s > 0) down = got * 8 / s / 1e6;
         if (down == null) {
           diag(
-            'speed: download ${parts.isEmpty ? 'failed' : parts.first.status}, $got bytes',
+            'speed: download ${statuses.isEmpty ? 'failed' : statuses.first}, $got bytes',
           );
           // (Cloudflare limits a test asked often: 429; rested for five minutes, not asked again every half minute, and
           // not taken for a server that carries nothing)
-          if (parts.any((p) => p.status == 429)) {
+          if (statuses.any((st) => st == 429)) {
             _speedLimited = true;
             _speedCoolUntil = DateTime.now().add(const Duration(minutes: 5));
           }
@@ -5653,16 +5714,16 @@ class Engine extends Notifier<EngineState> {
       try {
         direct = (await _vpn.invokeMethod<num>('speedDirect', {
           'full': manual,
+          'minMbit': down,
         }))?.toDouble();
       } catch (_) {}
       diag(
         'speed: down ${down?.toStringAsFixed(1)} up ${up?.toStringAsFixed(1)} direct ${direct?.toStringAsFixed(1)} Mbit/s',
       );
-      // What goes through the VPN goes over the same line: the line cannot be slower than what the tunnel just carried. The
-      // direct test (one stream, three seconds, to Yandex's mirror) sometimes reads lower than the tunnel's (Cloudflare,
-      // longer): the line is then at least the tunnel's figure.
-      // (a test asked by hand shows what was measured, the one made by itself keeps this)
-      if (!manual && down != null && direct != null && direct < down) {
+      // What goes through the VPN goes over the same physical line: the line cannot be slower than what the tunnel just
+      // carried over it (even on a manual test, a direct mirror throttled per-IP cannot mean the physical radio carried
+      // less than the encrypted tunnel running inside it).
+      if (down != null && direct != null && direct < down) {
         direct = down;
       }
       // nothing came through the VPN while the phone's own network works: the server is checked at once (the pings
@@ -5805,7 +5866,10 @@ class Engine extends Notifier<EngineState> {
         group: ConfigBuilder.autoFor(state.network),
       );
     }
+    _probeClient?.close();
+    _probeClient = null;
     await _refresh();
+    if (state.on) unawaited(_probeOnce());
     // (and once more a moment later: the core may answer with the old choice for a moment after a change)
     Timer(const Duration(milliseconds: 800), () {
       if (state.on) unawaited(_refresh());

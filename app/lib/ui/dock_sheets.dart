@@ -10,6 +10,7 @@ import 'package:avet/state/engine.dart';
 import 'package:avet/ui/figures.dart';
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pixel_flag.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,8 +35,9 @@ Future<void> showSessionServers(BuildContext context) =>
 /// All the servers of the network the phone is on, the fastest first, under a row for Auto: a tap chooses one (a long
 /// press pins it). Atlas's list, in the look of the answering servers', as a small window in the middle of the screen
 /// (it grows in from a little smaller as it shows; a tap beside it or "back" closes it).
-Future<void> showNetworkServers(BuildContext context) => Palette.style == 3
-    // (Atlas: a sheet from the foot with a row for each country)
+Future<void> showNetworkServers(BuildContext context) =>
+    Palette.style == 3 || Palette.style == 4
+    // (Atlas / Фарфор: a sheet from the foot with a row for each country)
     ? _sheet(context, const _PullClose(child: _Countries()))
     : showGeneralDialog<void>(
         context: context,
@@ -86,7 +88,24 @@ class _Panel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(engineProvider);
+    ref.watch(
+      engineProvider.select(
+        (e) => (
+          e.selected,
+          e.current,
+          e.autoNow,
+          e.network,
+          e.slowAt,
+          e.states,
+          e.servers,
+          e.subs,
+          e.rules.pinned,
+          e.rules.style,
+          session ? e.vpnBytes ~/ 65536 : 0,
+        ),
+      ),
+    );
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final soft = Palette.soft(dark);
@@ -137,10 +156,12 @@ class _Panel extends ConsumerWidget {
         maxHeight: MediaQuery.sizeOf(context).height * (popup ? .5 : .66),
       ),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
+        color: Palette.style == 4
+            ? Palette.paper(dark)
+            : (dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA)),
         borderRadius: popup
             ? BorderRadius.circular(30)
-            : const BorderRadius.vertical(top: Radius.circular(40)),
+            : const BorderRadius.vertical(top: Radius.circular(34)),
         boxShadow: popup
             ? const [
                 BoxShadow(
@@ -218,15 +239,16 @@ class _Panel extends ConsumerWidget {
               Flexible(
                 child: _FootFade(
                   on: popup,
-                  child: ListView(
+                  child: ListView.builder(
                     shrinkWrap: true,
                     padding: popup
                         ? const EdgeInsets.fromLTRB(12, 0, 12, 22)
                         : const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    children: [
-                      // Auto first: the server it is on now in its line
-                      if (all)
-                        _Row(
+                    itemCount: rows.length + (all ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (all && index == 0) {
+                        // Auto first: the server it is on now in its line
+                        return _Row(
                           compact: popup,
                           tag: s.autoNow ?? '',
                           name: 'Авто',
@@ -244,37 +266,38 @@ class _Panel extends ConsumerWidget {
                             unawaited(engine.choose(auto));
                             Navigator.of(context).pop();
                           },
-                        ),
-                      for (final r in rows)
-                        _Row(
-                          compact: popup,
-                          tag: r.tag,
-                          type: [
-                            if (s.subs.where((x) => x.enabled).length > 1 &&
-                                (s.providers[r.tag] ?? '').isNotEmpty)
-                              shortSub(s.providers[r.tag]!),
-                            if ((type[r.tag] ?? '').isNotEmpty) type[r.tag]!,
-                          ].join(' · '),
-                          delay: r.delay,
-                          bytes: session ? r.bytes : null,
-                          share: session && total > 0 ? r.bytes / total : null,
-                          chosen: all
-                              ? s.selected == r.tag
-                              : r.tag == s.current,
-                          now: r.tag == s.current,
-                          pinned: all && s.rules.pinned.contains(r.tag),
-                          onLongPress: all
-                              ? () => engine.togglePin(r.tag)
-                              : null,
-                          slowAt: s.slowAt,
-                          onTap: session
-                              ? null
-                              : () {
-                                  unawaited(engine.choose(r.tag));
-                                  Navigator.of(context).pop();
-                                },
-                        ),
-                    ],
+                        );
+                      }
+                      final r = rows[all ? index - 1 : index];
+                      return _Row(
+                        compact: popup,
+                        tag: r.tag,
+                        type: [
+                          if (s.subs.where((x) => x.enabled).length > 1 &&
+                              (s.providers[r.tag] ?? '').isNotEmpty)
+                            shortSub(s.providers[r.tag]!),
+                          if ((type[r.tag] ?? '').isNotEmpty) type[r.tag]!,
+                        ].join(' · '),
+                        delay: r.delay,
+                        bytes: session ? r.bytes : null,
+                        share: session && total > 0 ? r.bytes / total : null,
+                        chosen: all
+                            ? s.selected == r.tag
+                            : r.tag == s.current,
+                        now: r.tag == s.current,
+                        pinned: all && s.rules.pinned.contains(r.tag),
+                        onLongPress: all
+                            ? () => engine.togglePin(r.tag)
+                            : null,
+                        slowAt: s.slowAt,
+                        onTap: session
+                            ? null
+                            : () {
+                                unawaited(engine.choose(r.tag));
+                                Navigator.of(context).pop();
+                              },
+                      );
+                    },
                   ),
                 ),
               ),
@@ -413,17 +436,30 @@ class _Row extends StatelessWidget {
           padding: compact
               ? const EdgeInsets.fromLTRB(11, 7, 13, 7)
               : const EdgeInsets.fromLTRB(14, 10, 16, 10),
-          decoration: BoxDecoration(
-            // (a calm row: a faint fill and a hairline, not a heavy outline; the chosen one in the accent)
-            color: chosen
-                ? Palette.red.withValues(alpha: .12)
-                : ink.withValues(alpha: dark ? .06 : .04),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: chosen ? Palette.red : ink.withValues(alpha: .08),
-              width: chosen ? 1.6 : 1,
-            ),
-          ),
+          decoration: Palette.style == 4
+              ? SoftTokens.raisedDeco(
+                  dark,
+                  radius: 20,
+                  color: chosen
+                      ? Color.alphaBlend(
+                          Palette.red.withValues(alpha: .09),
+                          SoftTokens.slab(dark),
+                        )
+                      : SoftTokens.slab(dark),
+                  borderColor: chosen ? Palette.red : null,
+                  borderWidth: 1.5,
+                )
+              : BoxDecoration(
+                  // (a calm row: a faint fill and a hairline, not a heavy outline; the chosen one in the accent)
+                  color: chosen
+                      ? Palette.red.withValues(alpha: .12)
+                      : ink.withValues(alpha: dark ? .06 : .04),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: chosen ? Palette.red : ink.withValues(alpha: .08),
+                    width: chosen ? 1.6 : 1,
+                  ),
+                ),
           child: Column(
             children: [
               Row(
@@ -573,13 +609,18 @@ class _CountriesState extends ConsumerState<_Countries> {
     final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
-    final card = dark ? const Color(0xFF1B1E24) : Colors.white;
+    final softStyle = Palette.style == 4;
+    final card = softStyle
+        ? SoftTokens.slab(dark)
+        : (dark ? const Color(0xFF1B1E24) : Colors.white);
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
     // the page of the sheet and the cards on it, as on the home screen; each card with its edge
     final page = Palette.paper(dark);
-    final edge = dark ? const Color(0xFF343A46) : const Color(0xFFDEE3ED);
-    final line = edge;
+    final edge = softStyle
+        ? Colors.transparent
+        : (dark ? const Color(0xFF343A46) : const Color(0xFFDEE3ED));
+    final line = softStyle ? soft.withValues(alpha: .35) : edge;
     final accent = Palette.mark(dark);
     final plate = Color.alphaBlend(accent.withValues(alpha: .1), card);
     final auto = ConfigBuilder.autoFor(s.network);
@@ -624,19 +665,31 @@ class _CountriesState extends ConsumerState<_Countries> {
       bool filled = false,
       bool small = false,
     }) => Padding(
-      padding: EdgeInsets.fromLTRB(small ? 18 : 0, 0, 0, 6),
-      child: Material(
-        color: filled ? plate : card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(17),
-          side: BorderSide(
-            color: marked || filled ? accent : edge,
-            width: filled ? 1.6 : 1.2,
+      padding: EdgeInsets.fromLTRB(small ? 18 : 0, 0, 0, softStyle ? 8 : 6),
+      child: DecoratedBox(
+        decoration: softStyle
+            ? SoftTokens.raisedDeco(
+                dark,
+                radius: 20,
+                color: filled ? plate : card,
+                borderColor: marked || filled ? accent : null,
+                borderWidth: filled ? 1.6 : 1.3,
+              )
+            : const BoxDecoration(),
+        child: Material(
+          color: softStyle ? Colors.transparent : (filled ? plate : card),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(softStyle ? 20 : 17),
+            side: softStyle
+                ? BorderSide.none
+                : BorderSide(
+                    color: marked || filled ? accent : edge,
+                    width: filled ? 1.6 : 1.2,
+                  ),
           ),
-        ),
-        // (no clip of its own on every card: the press is rounded by the ink well)
-        child: InkWell(
-          borderRadius: BorderRadius.circular(17),
+          // (no clip of its own on every card: the press is rounded by the ink well)
+          child: InkWell(
+            borderRadius: BorderRadius.circular(softStyle ? 20 : 17),
           onTap: onTap,
           onLongPress: onLongPress,
           onSecondaryTap: onLongPress,
@@ -684,6 +737,7 @@ class _CountriesState extends ConsumerState<_Countries> {
                 ],
               ),
             ),
+            ),
           ),
         ),
       ),
@@ -695,12 +749,20 @@ class _CountriesState extends ConsumerState<_Countries> {
       final one = g.servers.length == 1;
       final here = g.servers.any((x) => x.tag == s.current);
       final open = !one && _open.contains(key);
+      final groupSubs = manySubs
+          ? {
+              for (final x in g.servers)
+                if ((s.providers[x.tag] ?? '').isNotEmpty)
+                  shortSub(s.providers[x.tag]!),
+            }.where((e) => e.isNotEmpty).take(3).join(', ')
+          : '';
       list.add(
         row(
           lead: flagMark(g.flag, width: 32),
           title: g.name,
           under: [
             serversWord(g.servers.length),
+            if (groupSubs.isNotEmpty) groupSubs,
             if (here) 'сейчас здесь',
           ].join(' · '),
           marked: here,
@@ -783,20 +845,47 @@ class _CountriesState extends ConsumerState<_Countries> {
                       ),
                     ),
                     // the fastest server now, as the bolt on the card
-                    IconButton(
-                      onPressed: () {
-                        unawaited(engine.chooseBest());
-                        Navigator.of(context).pop();
-                      },
-                      style: IconButton.styleFrom(
-                        backgroundColor: card,
-                        side: BorderSide(color: edge, width: 1.2),
-                        fixedSize: const Size(48, 48),
-                      ),
-                      color: accent,
-                      icon: const Icon(Icons.bolt_rounded, size: 24),
-                      tooltip: 'Самый быстрый',
-                    ),
+                    softStyle
+                        ? SoftPress(
+                            pressedScale: 0.93,
+                            onTap: () {
+                              unawaited(engine.chooseBest());
+                              Navigator.of(context).pop();
+                            },
+                            child: SoftRecessed(
+                              circle: true,
+                              width: 50,
+                              height: 50,
+                              color: SoftTokens.well(dark),
+                              padding: const EdgeInsets.all(7),
+                              child: SoftRaised(
+                                circle: true,
+                                width: 36,
+                                height: 36,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.bolt_rounded,
+                                    size: 21,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : IconButton(
+                            onPressed: () {
+                              unawaited(engine.chooseBest());
+                              Navigator.of(context).pop();
+                            },
+                            style: IconButton.styleFrom(
+                              backgroundColor: card,
+                              side: BorderSide(color: edge, width: 1.2),
+                              fixedSize: const Size(48, 48),
+                            ),
+                            color: accent,
+                            icon: const Icon(Icons.bolt_rounded, size: 24),
+                            tooltip: 'Самый быстрый',
+                          ),
                   ],
                 ),
               ),

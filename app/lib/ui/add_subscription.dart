@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/scan_qr.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -91,10 +92,57 @@ class AddSubscriptionBlock extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dark = isDark(context);
+    final softStyle = Palette.style == 4;
     final loading = ref.watch(
       engineProvider.select((e) => e.note == 'Загружаю подписку…'),
     );
     final ink = Palette.ink(dark);
+    if (softStyle) {
+      return SoftRaised(
+        height: 84,
+        radius: 26,
+        onTap: loading ? null : () => showAddSubscription(context, ref),
+        child: Center(
+          child: loading
+              ? SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: Palette.mark(dark),
+                  ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SoftRecessed(
+                      circle: true,
+                      width: 38,
+                      height: 38,
+                      color: SoftTokens.well(dark),
+                      child: Center(
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: 22,
+                          color: Palette.mark(dark),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Добавить подписку',
+                          style: mono(context, 16, weight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: loading ? null : () => showAddSubscription(context, ref),

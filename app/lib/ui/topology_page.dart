@@ -7,10 +7,10 @@ import 'package:avet/data/country_names.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/state/engine.dart';
-import 'package:avet/ui/shown.dart';
 import 'package:avet/ui/slow_clock.dart';
 import 'package:avet/ui/app_icon.dart';
 import 'package:avet/ui/pixel_flag.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -29,7 +29,14 @@ class _TopologyPageState extends ConsumerState<TopologyPage> {
 
   @override
   Widget build(BuildContext context) {
-    final s = watchShown(ref, context);
+    if (TickerMode.of(context)) {
+      ref.watch(
+        engineProvider.select(
+          (e) => (e.on, e.rev, e.homeCountry, e.rules.style),
+        ),
+      );
+    }
+    final s = ref.read(engineProvider);
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     return SafeArea(
@@ -94,9 +101,38 @@ abstract final class _AppColours {
     (-38.0, .40),
   ];
 
+  static const _softShades = [
+    (0.0, .56),
+    (-14.0, .68),
+    (14.0, .48),
+    (-22.0, .62),
+    (22.0, .54),
+    (-8.0, .72),
+    (9.0, .44),
+    (0.0, .64),
+  ];
+
   static final _given = <String, int>{};
 
-  static Color of(String app) {
+  static Color of(String app, {bool dark = true}) {
+    if (Palette.style == 4) {
+      final accent = HSLColor.fromColor(Palette.mark(dark));
+      final idx = _given.putIfAbsent(app, () => _given.length);
+      final (turn, light) = _softShades[idx % _softShades.length];
+      final grey = accent.saturation < .14;
+      final sat = grey
+          ? 0.03
+          : (accent.saturation * 0.88).clamp(0.24, 0.56).toDouble();
+      final lum = dark
+          ? (.48 + (light - .44) * .72).clamp(.48, .73).toDouble()
+          : (.34 + (light - .44) * .62).clamp(.32, .53).toDouble();
+      return HSLColor.fromAHSL(
+        1,
+        (accent.hue + (grey ? 0 : turn) + 360) % 360,
+        sat,
+        lum,
+      ).toColor();
+    }
     final accent = HSLColor.fromColor(Palette.red);
     final (turn, light) =
         _shades[_given.putIfAbsent(app, () => _given.length) % _shades.length];
@@ -171,20 +207,71 @@ class _Layout {
     return i >= 0 && i < count ? i : -1;
   }
 
-  Path first(FlowLine f) => _step(
-    xs[0] + bar,
-    yOf(apps.indexOf(f.key.app), apps.length),
-    xs[1],
-    yOf(sites.indexOf(f.key.host), sites.length),
-  );
+  Path first(FlowLine f) => Palette.style == 4
+      ? _smooth(
+          xs[0] + bar,
+          yOf(apps.indexOf(f.key.app), apps.length),
+          xs[1],
+          yOf(sites.indexOf(f.key.host), sites.length),
+        )
+      : _step(
+          xs[0] + bar,
+          yOf(apps.indexOf(f.key.app), apps.length),
+          xs[1],
+          yOf(sites.indexOf(f.key.host), sites.length),
+        );
 
-  Path second(FlowLine f) => _step(
-    xs[1] + bar,
-    yOf(sites.indexOf(f.key.host), sites.length),
-    xs[2],
-    yOf(servers.indexOf(f.key.server), servers.length),
-    bend: siteRoom,
-  );
+  Path second(FlowLine f) => Palette.style == 4
+      ? _smooth(
+          xs[1] + bar,
+          yOf(sites.indexOf(f.key.host), sites.length),
+          xs[2],
+          yOf(servers.indexOf(f.key.server), servers.length),
+          bend: siteRoom,
+        )
+      : _step(
+          xs[1] + bar,
+          yOf(sites.indexOf(f.key.host), sites.length),
+          xs[2],
+          yOf(servers.indexOf(f.key.server), servers.length),
+          bend: siteRoom,
+        );
+
+  /// Organic satin S-curve for «Фарфор» (keeps a horizontal silk lead through the site domain column before curving).
+  static Path _smooth(
+    double x0,
+    double y0,
+    double x1,
+    double y1, {
+    double bend = .5,
+  }) {
+    if (bend > 0.65) {
+      final lead = x0 + (x1 - x0) * 0.71;
+      final span = x1 - lead;
+      return Path()
+        ..moveTo(x0, y0)
+        ..lineTo(lead, y0)
+        ..cubicTo(
+          lead + span * 0.54,
+          y0,
+          x1 - span * 0.46,
+          y1,
+          x1,
+          y1,
+        );
+    }
+    final span = x1 - x0;
+    return Path()
+      ..moveTo(x0, y0)
+      ..cubicTo(
+        x0 + span * 0.50,
+        y0,
+        x1 - span * 0.50,
+        y1,
+        x1,
+        y1,
+      );
+  }
 
   /// A line along, across and along again: the way of the Matrix look.
   static Path _step(
@@ -312,14 +399,21 @@ class _FlowPictureState extends State<_FlowPicture> {
               ),
             ),
             const Spacer(),
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: Palette.red,
-                shape: BoxShape.circle,
+            if (Palette.style == 4)
+              SoftLiveLed(
+                active: true,
+                color: Palette.mark(dark),
+                size: 7,
+              )
+            else
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: Palette.red,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
             const SizedBox(width: 6),
             Text(
               'открыты',
@@ -400,6 +494,7 @@ class _FlowPictureState extends State<_FlowPicture> {
                           painter: _FlowDots(
                             lay: lay,
                             sel: sel,
+                            dark: dark,
                             soft: Palette.soft(dark),
                             clock: _run,
                           ),
@@ -455,14 +550,24 @@ class _FlowPictureState extends State<_FlowPicture> {
                                             ),
                                           ),
                                         )
+                                      : (Palette.style == 4
+                                            ? SoftFlagMedallion(
+                                                flag: isoFlag(widget.home),
+                                                size: 38,
+                                              )
+                                            : flagMark(
+                                                isoFlag(widget.home),
+                                                width: 40,
+                                              )))
+                                : (Palette.style == 4
+                                      ? SoftFlagMedallion(
+                                          flag: ServerName.of(server).flag,
+                                          size: 38,
+                                        )
                                       : flagMark(
-                                          isoFlag(widget.home),
+                                          ServerName.of(server).flag,
                                           width: 40,
-                                        ))
-                                : flagMark(
-                                    ServerName.of(server).flag,
-                                    width: 40,
-                                  ),
+                                        )),
                           ),
                         ),
                       ),
@@ -516,94 +621,105 @@ class _RoutePanel extends StatelessWidget {
     final routes =
         flows.flows.values.where((f) => _matches(sel, f.key)).toList()
           ..sort((a, b) => b.bytes.compareTo(a.bytes));
+    final panelBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _Details(
+                flows: flows,
+                sel: sel,
+                home: home,
+                framed: false,
+              ),
+            ),
+            IconButton(
+              onPressed: onClose,
+              icon: Icon(Icons.close_rounded, color: soft, size: 20),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+        ),
+        if (routes.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            'МАРШРУТЫ',
+            style: mono(context, 11, colour: soft, spacing: 2),
+          ),
+          const SizedBox(height: 4),
+          for (final f in routes.take(3))
+            Padding(
+              padding: const EdgeInsets.only(top: 5, right: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: AppIcon(f.key.app, size: 20),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          f.key.host,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: mono(context, 11),
+                        ),
+                        Text(
+                          '→ ${serverName(f.key.server)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: mono(context, 11, colour: soft),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    bytesText(f.bytes),
+                    style: mono(context, 11, colour: soft),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {},
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 4, 10),
-            decoration: BoxDecoration(
-              color: (dark ? const Color(0xFF16161A) : const Color(0xFFF7F9FA))
-                  .withValues(alpha: dark ? .62 : .7),
+      child: Palette.style == 4
+          ? SoftRaised(
+              radius: 26,
+              strong: true,
+              color: SoftTokens.slab(dark),
+              padding: const EdgeInsets.fromLTRB(16, 8, 4, 10),
+              child: panelBody,
+            )
+          : ClipRRect(
               borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: ink.withValues(alpha: .18)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _Details(
-                        flows: flows,
-                        sel: sel,
-                        home: home,
-                        framed: false,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: onClose,
-                      icon: Icon(Icons.close_rounded, color: soft, size: 20),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ],
-                ),
-                if (routes.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'МАРШРУТЫ',
-                    style: mono(context, 11, colour: soft, spacing: 2),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 4, 10),
+                  decoration: BoxDecoration(
+                    color:
+                        (dark
+                                ? const Color(0xFF16161A)
+                                : const Color(0xFFF7F9FA))
+                            .withValues(alpha: dark ? .62 : .7),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: ink.withValues(alpha: .18)),
                   ),
-                  const SizedBox(height: 4),
-                  for (final f in routes.take(3))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5, right: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 1),
-                            child: AppIcon(f.key.app, size: 20),
-                          ),
-                          const SizedBox(width: 8),
-                          // two lines: the site, and under it where it goes (neither is cut short for the other)
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  f.key.host,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: mono(context, 11),
-                                ),
-                                Text(
-                                  '→ ${serverName(f.key.server)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: mono(context, 11, colour: soft),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            bytesText(f.bytes),
-                            style: mono(context, 11, colour: soft),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ],
+                  child: panelBody,
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -680,7 +796,7 @@ class _Details extends StatelessWidget {
                 context,
                 14,
                 weight: FontWeight.w800,
-                colour: Palette.red,
+                colour: Palette.style == 4 ? Palette.mark(dark) : Palette.red,
               ),
             ),
           ],
@@ -733,6 +849,7 @@ class _FlowPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
+    final softLook = Palette.style == 4;
     final xs = lay.xs;
     const bar = _Layout.bar;
     final rowH = lay.rowH;
@@ -747,19 +864,88 @@ class _FlowPainter extends CustomPainter {
         sel == null ||
         lay.lines.any((f) => f.key.server == server && _matches(sel, f.key));
     Color fadeIf(bool on, Color c) => on ? c : c.withValues(alpha: .22);
+
+    // In «Фарфор» (softLook), draw recessed porcelain channels & silk threads FIRST so the capsule bars & sockets sit cleanly over their ends!
+    void drawLines() {
+      for (final f in lay.lines) {
+        final on = _matches(sel, f.key);
+        final live = f.open > 0;
+        final direct = f.key.server == 'direct';
+        final colour = direct ? soft : _AppColours.of(f.key.app, dark: dark);
+        final path1 = lay.first(f);
+        final path2 = lay.second(f);
+
+        if (softLook) {
+          // 1) Subtle molded groove recessed into the porcelain card
+          final groovePaint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = live || (sel != null && on) ? 4.4 : 3.0
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..color = (dark ? Colors.black : SoftTokens.well(false)).withValues(
+              alpha: on ? (dark ? .32 : .52) : .10,
+            );
+          canvas.drawPath(path1, groovePaint);
+          canvas.drawPath(path2, groovePaint);
+
+          // 2) Soft ambient glow along active / picked threads
+          if (on && (live || sel != null)) {
+            final haloPaint = Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4.6
+              ..strokeCap = StrokeCap.round
+              ..strokeJoin = StrokeJoin.round
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2)
+              ..color = colour.withValues(alpha: dark ? .24 : .20);
+            canvas.drawPath(path1, haloPaint);
+            canvas.drawPath(path2, haloPaint);
+          }
+
+          // 3) Smooth round-capped satin silk thread
+          final silkPaint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = live || (sel != null && on) ? 2.15 : 1.4
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..color = colour.withValues(
+              alpha: on ? (live ? .92 : .50) : .13,
+            );
+          canvas.drawPath(path1, silkPaint);
+          canvas.drawPath(path2, silkPaint);
+        } else {
+          final stroke = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = live || (sel != null && on) ? 2.4 : 1.4
+            ..strokeJoin = StrokeJoin.round
+            ..color = colour.withValues(alpha: on ? (live ? .95 : .55) : .1);
+          canvas.drawPath(path1, stroke);
+          canvas.drawPath(path2, stroke);
+        }
+      }
+    }
+
+    if (softLook) drawLines();
+
     // an app's bar is its colour; with both VPN and direct lines it is half that colour and half grey
     for (final (i, app) in lay.apps.indexed) {
       final y = lay.yOf(i, lay.apps.length);
-      final rect = Rect.fromLTWH(xs[0], y - rowH / 2 + 6, bar, rowH - 12);
+      final padV = softLook ? 8.0 : 6.0;
+      final rect = Rect.fromLTWH(xs[0], y - rowH / 2 + padV, bar, rowH - padV * 2);
       final vpn = lay.lines.any(
         (f) => f.key.app == app && f.key.server != 'direct',
       );
       final direct = lay.lines.any(
         (f) => f.key.app == app && f.key.server == 'direct',
       );
-      final colour = fadeIf(onApp(app), _AppColours.of(app));
+      final colour = fadeIf(onApp(app), _AppColours.of(app, dark: dark));
       final greyBar = fadeIf(onApp(app), soft);
       final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+      if (softLook) {
+        canvas.drawRRect(
+          rrect.inflate(1.2),
+          Paint()..color = SoftTokens.well(dark).withValues(alpha: dark ? .85 : .75),
+        );
+      }
       if (vpn && direct) {
         canvas.save();
         canvas.clipRRect(rrect);
@@ -779,6 +965,12 @@ class _FlowPainter extends CustomPainter {
     // a bar in one or several colours, one above the other in equal parts
     void bar3(Rect rect, List<Color> colours) {
       final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+      if (softLook) {
+        canvas.drawRRect(
+          rrect.inflate(1.2),
+          Paint()..color = SoftTokens.well(dark).withValues(alpha: dark ? .85 : .75),
+        );
+      }
       if (colours.length == 1) {
         canvas.drawRRect(rrect, Paint()..color = colours.first);
         return;
@@ -799,15 +991,18 @@ class _FlowPainter extends CustomPainter {
     // goes direct), the biggest first
     for (final (i, site) in lay.sites.indexed) {
       final y = lay.yOf(i, lay.sites.length);
+      final padV = softLook ? 8.0 : 6.0;
       final mine = lay.lines.where((f) => f.key.host == site).toList()
         ..sort((a, b) => b.bytes.compareTo(a.bytes));
       final colours = <Color>[];
       for (final f in mine) {
-        final c = f.key.server == 'direct' ? soft : _AppColours.of(f.key.app);
+        final c = f.key.server == 'direct'
+            ? soft
+            : _AppColours.of(f.key.app, dark: dark);
         if (!colours.contains(c)) colours.add(c);
         if (colours.length == 4) break;
       }
-      bar3(Rect.fromLTWH(xs[1], y - rowH / 2 + 6, bar, rowH - 12), [
+      bar3(Rect.fromLTWH(xs[1], y - rowH / 2 + padV, bar, rowH - padV * 2), [
         for (final c
             in colours.isEmpty ? [ink.withValues(alpha: .55)] : colours)
           fadeIf(onSite(site), c),
@@ -816,27 +1011,14 @@ class _FlowPainter extends CustomPainter {
     // the servers: the accent, grey for what goes direct
     for (final (i, server) in lay.servers.indexed) {
       final y = lay.yOf(i, lay.servers.length);
-      bar3(Rect.fromLTWH(xs[2], y - rowH / 2 + 6, bar, rowH - 12), [
-        fadeIf(onServer(server), server == 'direct' ? soft : Palette.red),
+      final padV = softLook ? 8.0 : 6.0;
+      final srvCol = softLook ? Palette.mark(dark) : Palette.red;
+      bar3(Rect.fromLTWH(xs[2], y - rowH / 2 + padV, bar, rowH - padV * 2), [
+        fadeIf(onServer(server), server == 'direct' ? soft : srvCol),
       ]);
     }
 
-    // the lines: the picked ones bright, the rest faint
-    for (final f in lay.lines) {
-      final on = _matches(sel, f.key);
-      final live = f.open > 0;
-      final direct = f.key.server == 'direct';
-      final colour = direct ? soft : _AppColours.of(f.key.app);
-      final stroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = live || (sel != null && on) ? 2.4 : 1.4
-        ..strokeJoin = StrokeJoin.round
-        ..color = colour.withValues(alpha: on ? (live ? .95 : .55) : .1);
-      final path1 = lay.first(f);
-      final path2 = lay.second(f);
-      canvas.drawPath(path1, stroke);
-      canvas.drawPath(path2, stroke);
-    }
+    if (!softLook) drawLines();
 
     // the labels
     TextPainter label(
@@ -849,16 +1031,26 @@ class _FlowPainter extends CustomPainter {
         text: TextSpan(
           text: s,
           style: TextStyle(
-            fontFamily: Palette.textFonts[Palette.textFont].$1,
-            fontSize: size * Palette.textFonts[Palette.textFont].$3,
+            fontFamily: softLook
+                ? 'Manrope'
+                : Palette.textFonts[Palette.textFont].$1,
+            fontSize: softLook
+                ? size
+                : size * Palette.textFonts[Palette.textFont].$3,
             color: colour ?? ink,
-            fontWeight: weighedText(FontWeight.w500),
+            fontWeight: softLook
+                ? FontWeight.w600
+                : weighedText(FontWeight.w500),
+            letterSpacing: softLook ? -0.1 : null,
           ),
         ),
         textDirection: TextDirection.ltr,
         maxLines: lines,
         ellipsis: '…',
-      )..layout(maxWidth: (xs[2] - xs[1] - bar) * _Layout.siteRoom - 14);
+      )..layout(
+        maxWidth:
+            (xs[2] - xs[1] - bar) * (softLook ? 0.69 : _Layout.siteRoom) - 12,
+      );
     }
 
     for (final (i, site) in lay.sites.indexed) {
@@ -888,7 +1080,27 @@ class _FlowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FlowPainter old) => true;
+  bool shouldRepaint(_FlowPainter old) {
+    if (old.dark != dark ||
+        old.byTraffic != byTraffic ||
+        old.sel != sel ||
+        old.lay.size != lay.size ||
+        old.lay.lines.length != lay.lines.length) {
+      return true;
+    }
+    for (var i = 0; i < lay.lines.length; i++) {
+      final a = old.lay.lines[i];
+      final b = lay.lines[i];
+      if (a.key != b.key ||
+          (a.open > 0) != (b.open > 0) ||
+          (byTraffic
+              ? bytesText(a.bytes) != bytesText(b.bytes)
+              : a.open != b.open)) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// The dots that run along the open lines (the picked ones): the paths are measured once, when the picture is made, and a
@@ -897,35 +1109,59 @@ class _FlowDots extends CustomPainter {
   _FlowDots({
     required this.lay,
     required this.sel,
+    required this.dark,
     required Color soft,
     required this.clock,
-  }) : super(repaint: clock) {
+  }) : softLook = Palette.style == 4,
+       super(repaint: clock) {
     for (final f in lay.lines) {
       if (f.open <= 0 || !_matches(sel, f.key)) continue;
       final colour = f.key.server == 'direct'
           ? soft
-          : _AppColours.of(f.key.app);
+          : _AppColours.of(f.key.app, dark: dark);
       final paint = Paint()..color = colour;
+      final halo = softLook
+          ? (Paint()
+              ..color = colour.withValues(alpha: dark ? .30 : .24)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6))
+          : null;
       for (final path in [lay.first(f), lay.second(f)]) {
         final metrics = path.computeMetrics().iterator;
-        if (metrics.moveNext()) _tracks.add((metrics.current, paint));
+        if (metrics.moveNext()) _tracks.add((metrics.current, paint, halo));
       }
     }
   }
 
   final _Layout lay;
   final _Pick? sel;
+  final bool dark;
+  final bool softLook;
   final ValueListenable<double> clock;
-  final _tracks = <(PathMetric, Paint)>[];
+  final _tracks = <(PathMetric, Paint, Paint?)>[];
+  late final Paint? _coreSpec = softLook
+      ? (Paint()
+          ..color = const Color(0xFFF6F4F0).withValues(
+            alpha: dark ? .76 : .90,
+          ))
+      : null;
 
   @override
   void paint(Canvas canvas, Size size) {
     final phase = clock.value;
-    for (final (m, paint) in _tracks) {
+    final coreSpec = _coreSpec;
+    for (final (m, paint, halo) in _tracks) {
       for (var d = 0; d < 3; d++) {
         final at = ((phase + d / 3) % 1.0) * m.length;
         final tangent = m.getTangentForOffset(at);
-        if (tangent != null) canvas.drawCircle(tangent.position, 3, paint);
+        if (tangent != null) {
+          if (halo != null) {
+            canvas.drawCircle(tangent.position, 5.2, halo);
+            canvas.drawCircle(tangent.position, 2.75, paint);
+            canvas.drawCircle(tangent.position, 1.05, coreSpec!);
+          } else {
+            canvas.drawCircle(tangent.position, 3, paint);
+          }
+        }
       }
     }
   }

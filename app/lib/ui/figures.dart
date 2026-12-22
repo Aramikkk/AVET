@@ -71,6 +71,21 @@ class Figure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Palette.style == 4 && this.style == null) {
+      return Text(
+        text,
+        maxLines: 1,
+        style: TextStyle(
+          fontFamily: 'Manrope',
+          fontWeight: FontWeight.w700,
+          fontSize: size,
+          letterSpacing: -size * 0.03,
+          height: 1.05,
+          color: colour,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    }
     final style = this.style ?? digitStyleNow;
     final glyphs = text.split('').where(_glyphs.containsKey).toList();
     if (style == DigitStyle.wide ||

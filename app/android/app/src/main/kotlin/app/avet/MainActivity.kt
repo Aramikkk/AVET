@@ -342,6 +342,7 @@ class MainActivity : FlutterActivity() {
                 "speedDirect" -> {
                     // (asked by hand: the four seconds whole, not cut by volume)
                     val full = call.argument<Boolean>("full") == true
+                    val minMbit = call.argument<Number>("minMbit")?.toDouble() ?: 0.0
                     Thread {
                         var mbit: Double? = null
                         try {
@@ -360,82 +361,101 @@ class MainActivity : FlutterActivity() {
                                     ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
                             } ?: all.firstOrNull()
                             if (net != null) {
-                                // the line's own speed: to Yandex's mirror (by its CDN) only; Cloudflare is slowed down in
-                                // Russia and measured that, not the line
-                                fun open(u: String): java.net.HttpURLConnection? {
+                                // the line's own speed: dedicated Russian speedtest CDN (Selectel 100MB, unthrottled & direct 200 OK)
+                                // with Yandex mirror fallbacks; Cloudflare is slowed down in Russia and measured that, not the line
+                                fun resolveUrl(u: String): java.net.URL? {
                                     var target = java.net.URL(u)
-                                    var c = net.openConnection(target) as java.net.HttpURLConnection
-                                    c.instanceFollowRedirects = false
+                                    var hops = 0
+                                    while (hops < 4) {
+                                        val c = (net.openConnection(target) as java.net.HttpURLConnection).apply {
+                                            requestMethod = "HEAD"
+                                            instanceFollowRedirects = false
+                                            connectTimeout = 6000
+                                            readTimeout = 4000
+                                        }
+                                        val code = try { c.responseCode } finally { c.disconnect() }
+                                        if (code == 200) return target
+                                        if (code in 300..399) {
+                                            val next = c.getHeaderField("Location") ?: return null
+                                            target = java.net.URL(target, next)
+                                            hops++
+                                        } else {
+                                            return null
+                                        }
+                                    }
+                                    return target
+                                }
+                                fun openDirect(target: java.net.URL): java.net.HttpURLConnection? {
+                                    val c = net.openConnection(target) as java.net.HttpURLConnection
+                                    c.instanceFollowRedirects = true
                                     c.connectTimeout = 8000
                                     c.readTimeout = 4000
-                                    var hops = 0
-                                    while (c.responseCode in 300..399 && hops < 4) {
-                                        val next = c.getHeaderField("Location") ?: break
-                                        c.disconnect()
-                                        target = java.net.URL(target, next)
-                                        c = net.openConnection(target) as java.net.HttpURLConnection
-                                        c.instanceFollowRedirects = false
-                                        c.connectTimeout = 8000
-                                        c.readTimeout = 4000
-                                        hops++
-                                    }
                                     if (c.responseCode == 200) return c
                                     c.disconnect()
                                     return null
                                 }
-                                // four seconds; the first half second (the connection speeding up) is not counted
-                                fun measure(conn: java.net.HttpURLConnection): Pair<Long, Double>? {
-                                    val start = System.nanoTime()
-                                    var bytes = 0L
-                                    var from = 0L
-                                    var fromBytes = 0L
-                                    try {
-                                        conn.inputStream.use { input ->
-                                            val buf = ByteArray(64 * 1024)
-                                            // (by volume too: 15 MB over the four connections)
-                                            while (System.nanoTime() - start < 4_000_000_000L && (full || bytes < 3_750_000L)) {
-                                                val n = input.read(buf)
-                                                if (n < 0) break
-                                                bytes += n
-                                                if (from == 0L && (System.nanoTime() - start > 500_000_000L || (!full && bytes > 500_000L))) {
-                                                    from = System.nanoTime()
-                                                    fromBytes = bytes
-                                                }
-                                            }
-                                        }
-                                    } finally {
-                                        conn.disconnect()
-                                    }
-                                    val s = (System.nanoTime() - (if (from > 0) from else start)) / 1e9
-                                    val got = bytes - fromBytes
-                                    return if (got > 100_000 && s > 0) Pair(got, s) else null
-                                }
-                                val sources = listOf(
-                                    listOf(
-                                        "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.3-live-server-amd64.iso",
-                                        "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-desktop-amd64.iso",
-                                    ),
+                                val urls = listOf(
+                                    "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso",
+                                    "https://speedtest.selectel.ru/100MB",
+                                    "https://mirror.yandex.ru/ubuntu-releases/24.04/ubuntu-24.04.4-desktop-amd64.iso",
                                 )
-                                // four connections at once, the sum of what they carried: one stream does not fill an LTE line
-                                // (the tunnel's test is made the same way, and the line cannot read slower than what went through it)
-                                for (urls in sources) {
-                                    for (u in urls) {
-                                        val parts = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, Double>>()
-                                        val workers = (0 until 4).map {
-                                            Thread {
-                                                try {
-                                                    val c = open(u)
-                                                    if (c != null) measure(c)?.let { r -> parts.add(r) }
-                                                } catch (_: Exception) {}
-                                            }.also { w -> w.start() }
-                                        }
-                                        workers.forEach { w -> w.join(12000) }
-                                        if (parts.isEmpty()) continue
-                                        val got = parts.sumOf { p -> p.first }
-                                        val s = parts.maxOf { p -> p.second }
-                                        val m = got * 8 / s / 1e6
-                                        if (mbit == null || m > mbit!!) mbit = m
-                                        break
+                                // Four connections at once measured over ONE shared synchronized wall-clock window
+                                // (500ms warmup skipped, 4.0s total duration) so all 4 TCP streams saturate the physical radio together!
+                                for (u in urls) {
+                                    val resolved = try { resolveUrl(u) } catch (_: Exception) { null } ?: try { java.net.URL(u) } catch (_: Exception) { continue }
+                                    val startNano = java.util.concurrent.atomic.AtomicLong(0L)
+                                    val windowStartNano = java.util.concurrent.atomic.AtomicLong(0L)
+                                    val windowBaseBytes = java.util.concurrent.atomic.AtomicLong(0L)
+                                    val windowEndNano = java.util.concurrent.atomic.AtomicLong(0L)
+                                    val totalBytes = java.util.concurrent.atomic.AtomicLong(0L)
+                                    val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
+                                    val limitBytes = 15_000_000L
+
+                                    val workers = (0 until 4).map {
+                                        Thread {
+                                            var conn: java.net.HttpURLConnection? = null
+                                            try {
+                                                conn = openDirect(resolved) ?: return@Thread
+                                                startNano.compareAndSet(0L, System.nanoTime())
+                                                conn.inputStream.use { input ->
+                                                    val buf = ByteArray(64 * 1024)
+                                                    while (!stopped.get()) {
+                                                        val n = input.read(buf)
+                                                        if (n < 0) break
+                                                        val now = System.nanoTime()
+                                                        val s0 = startNano.get()
+                                                        val elapsed = if (s0 > 0L) now - s0 else 0L
+                                                        val tot = totalBytes.addAndGet(n.toLong())
+                                                        if (windowStartNano.get() == 0L && (elapsed > 500_000_000L || (!full && tot > 2_000_000L))) {
+                                                            if (windowStartNano.compareAndSet(0L, now)) {
+                                                                windowBaseBytes.set(tot)
+                                                            }
+                                                        }
+                                                        if (elapsed >= 4_000_000_000L || (!full && tot >= limitBytes)) {
+                                                            if (stopped.compareAndSet(false, true)) {
+                                                                windowEndNano.set(now)
+                                                            }
+                                                            break
+                                                        }
+                                                    }
+                                                }
+                                            } catch (_: Exception) {
+                                            } finally {
+                                                try { conn?.disconnect() } catch (_: Exception) {}
+                                            }
+                                        }.also { w -> w.start() }
+                                    }
+                                    workers.forEach { w -> w.join(10000) }
+                                    val s0 = startNano.get()
+                                    if (s0 == 0L) continue
+                                    val endN = windowEndNano.get().let { if (it > 0L) it else System.nanoTime() }
+                                    val wStart = windowStartNano.get()
+                                    val got = if (wStart > 0L) totalBytes.get() - windowBaseBytes.get() else totalBytes.get()
+                                    val durSec = (endN - (if (wStart > 0L) wStart else s0)) / 1e9
+                                    if (got > 100_000L && durSec > 0.05) {
+                                        val candidate = got * 8.0 / durSec / 1e6
+                                        mbit = if (mbit == null) candidate else maxOf(mbit!!, candidate)
+                                        if (minMbit <= 0.0 || candidate >= minMbit) break
                                     }
                                 }
                             }

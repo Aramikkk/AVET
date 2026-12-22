@@ -36,18 +36,27 @@ class _DnsPageState extends ConsumerState<_DnsPage> {
 
     Widget plate(List<Widget> kids) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
-          color: Palette.plate(dark),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: ink.withValues(alpha: .28)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: kids,
-        ),
-      ),
+      child: Palette.style == 4
+          ? SoftRaised(
+              radius: 24,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: kids,
+              ),
+            )
+          : Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              decoration: BoxDecoration(
+                color: Palette.plate(dark),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: ink.withValues(alpha: .28)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: kids,
+              ),
+            ),
     );
 
     Widget radio(bool on) => Icon(

@@ -463,6 +463,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private var collector: io.flutter.embedding.engine.FlutterEngine? = null
     private var collectorChannel: io.flutter.plugin.common.MethodChannel? = null
+    private var pendingCollector: Runnable? = null
     internal val collecting get() = collector != null
 
     private val screenWatch = object : android.content.BroadcastReceiver() {
@@ -514,6 +515,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     /** Asks the collector to save what it has, then stops it; [done] is called when it is gone (at most after 3 s). */
     fun stopCollector(done: (() -> Unit)? = null) {
+        pendingCollector?.let { main.removeCallbacks(it) }
+        pendingCollector = null
         main.post {
             val engine = collector
             if (engine == null) {
@@ -548,10 +551,17 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     /** The screen came in front (the collector hands over) or went out of sight (the collector takes over). */
     fun setUi(foreground: Boolean, done: (() -> Unit)? = null) {
         uiForeground = foreground
+        pendingCollector?.let { main.removeCallbacks(it) }
+        pendingCollector = null
         if (foreground) {
             stopCollector(done)
         } else {
-            startCollector()
+            val task = Runnable {
+                pendingCollector = null
+                if (!uiForeground && running) startCollector()
+            }
+            pendingCollector = task
+            main.postDelayed(task, 2500L)
             done?.invoke()
         }
     }

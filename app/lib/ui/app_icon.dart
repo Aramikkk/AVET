@@ -81,7 +81,7 @@ class AppIcon extends StatelessWidget {
       child: Text(
         name.isEmpty ? '?' : name.characters.first.toUpperCase(),
         style: TextStyle(
-          fontFamily: 'Unbounded',
+          fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
           fontWeight: FontWeight.w800,
           fontSize: size * .42,
           color: Palette.ink(dark),

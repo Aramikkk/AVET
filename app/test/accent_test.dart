@@ -118,6 +118,34 @@ void main() {
     expect(Palette.accentNames[RuleSettings.presets[0]![1]], 'Красный');
     expect(Palette.accentNames[RuleSettings.presets[1]![1]], 'Ледяной');
     expect(Palette.accentNames[RuleSettings.presets[2]![1]], 'Лайм');
+    expect(Palette.accentNames[RuleSettings.presets[4]![1]], 'Терракота');
+  });
+
+  test('Фарфор Warm Pebble day & Warm Basalt night palettes have zero blue cast or milky yellow glare', () {
+    final oldStyle = Palette.style;
+    addTearDown(() => Palette.style = oldStyle);
+    Palette.style = 4;
+    final paper = Palette.paper(false);
+    final plate = Palette.plate(false);
+    expect(paper, const Color(0xFFDBD8D3));
+    expect(plate, const Color(0xFFEAE7E2));
+    expect(paper.b, lessThanOrEqualTo(paper.r));
+    expect(plate.b, lessThanOrEqualTo(plate.r));
+    expect(Palette.paper(true), const Color(0xFF171615));
+    expect(Palette.plate(true), const Color(0xFF242322));
+
+    // Steel ('Сталь', index 45) keeps its smoky slate-steel saturation character by day while gaining deeper contrast on light porcelain
+    final steelIndex = Palette.accentNames.indexOf('Сталь');
+    expect(steelIndex, 45);
+    final steelNight = HSLColor.fromColor(
+      Palette.accentFor(steelIndex, 4, true),
+    );
+    final steelDay = HSLColor.fromColor(
+      Palette.accentFor(steelIndex, 4, false),
+    );
+    expect((steelDay.hue - steelNight.hue).abs(), lessThan(1.5));
+    expect(steelDay.saturation, closeTo(steelNight.saturation * 1.2, 0.08));
+    expect(steelDay.lightness, lessThan(0.43));
   });
 
   test('every look keeps its own volume, accent and sheet', () {

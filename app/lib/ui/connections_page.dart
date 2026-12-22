@@ -1,9 +1,9 @@
 import 'package:avet/data/app_names.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/state/engine.dart';
-import 'package:avet/ui/shown.dart';
 import 'package:avet/ui/app_icon.dart';
 import 'package:avet/ui/route_badge.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +26,21 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final s = watchShown(ref, context);
+    if (TickerMode.of(context)) {
+      ref.watch(
+        engineProvider.select(
+          (e) => (
+            e.on,
+            e.rev,
+            e.open,
+            e.vpnConnections,
+            e.directConnections,
+            e.rules.style,
+          ),
+        ),
+      );
+    }
+    final s = ref.read(engineProvider);
     final flows = ref.read(engineProvider.notifier).flows;
     final dark = isDark(context);
     final soft = Palette.soft(dark);
@@ -137,46 +151,59 @@ class _ConnectionsPageState extends ConsumerState<ConnectionsPage> {
                         ),
                       )
                     : EdgeFade(
-                        child: ListView(
-                          padding: const EdgeInsets.only(bottom: 36),
-                          children: [
-                            for (final g in shown)
-                              _Card(group: g, byApp: _byApp),
-                            if (shown.isEmpty && hidden == 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 40),
-                                child: Center(
-                                  child: Text(
-                                    'Пока нет соединений',
-                                    style: mono(context, 12, colour: soft),
-                                  ),
-                                ),
-                              ),
-                            if (hidden > 0 || _small)
-                              Center(
-                                child: TextButton.icon(
-                                  onPressed: () =>
-                                      setState(() => _small = !_small),
-                                  icon: Icon(
-                                    _small
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                    color: Palette.ink(dark),
-                                  ),
-                                  label: Text(
-                                    _small
-                                        ? 'Скрыть меньше 1 МБ'
-                                        : 'Показать меньше 1 МБ: $hidden',
-                                    style: mono(
-                                      context,
-                                      14,
-                                      weight: FontWeight.w700,
+                        child: shown.isEmpty && hidden == 0
+                            ? ListView(
+                                padding: const EdgeInsets.only(bottom: 36),
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 40),
+                                    child: Center(
+                                      child: Text(
+                                        'Пока нет соединений',
+                                        style: mono(context, 12, colour: soft),
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 36),
+                                itemCount:
+                                    shown.length +
+                                    ((hidden > 0 || _small) ? 1 : 0),
+                                itemBuilder: (context, index) {
+                                  if (index < shown.length) {
+                                    return RepaintBoundary(
+                                      child: _Card(
+                                        group: shown[index],
+                                        byApp: _byApp,
+                                      ),
+                                    );
+                                  }
+                                  return Center(
+                                    child: TextButton.icon(
+                                      onPressed: () =>
+                                          setState(() => _small = !_small),
+                                      icon: Icon(
+                                        _small
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                        color: Palette.ink(dark),
+                                      ),
+                                      label: Text(
+                                        _small
+                                            ? 'Скрыть меньше 1 МБ'
+                                            : 'Показать меньше 1 МБ: $hidden',
+                                        style: mono(
+                                          context,
+                                          14,
+                                          weight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
-                          ],
-                        ),
                       ),
               ),
             ),
@@ -202,14 +229,7 @@ class _Card extends StatelessWidget {
         ? AppNames.label(group.key)
         : (group.key.isEmpty ? '—' : group.key);
     final sites = group.others.length;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 5.4),
-      padding: const EdgeInsets.fromLTRB(11, 8, 12.6, 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Palette.ink(dark).withValues(alpha: .35)),
-      ),
-      child: Row(
+    final rowBody = Row(
         children: [
           if (byApp)
             AppIcon(group.key, size: 45)
@@ -273,7 +293,26 @@ class _Card extends StatelessWidget {
             ],
           ),
         ],
+      );
+    if (Palette.style == 4) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: SoftRecessed(
+          radius: 18,
+          color: SoftTokens.well(dark),
+          padding: const EdgeInsets.fromLTRB(12, 9, 13, 9),
+          child: rowBody,
+        ),
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 5.4),
+      padding: const EdgeInsets.fromLTRB(11, 8, 12.6, 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Palette.ink(dark).withValues(alpha: .35)),
       ),
+      child: rowBody,
     );
   }
 }

@@ -18,6 +18,7 @@ class BranchSwiper extends StatefulWidget {
     required this.onGoto,
     required this.children,
     this.swipes = true,
+    this.position,
   });
 
   final int index;
@@ -26,6 +27,9 @@ class BranchSwiper extends StatefulWidget {
 
   /// sideways swipes between the tabs (off in super light)
   final bool swipes;
+
+  /// continuous page index (0 .. children.length - 1), updated on every drag & settle frame so a dock can follow 1:1
+  final ValueNotifier<double>? position;
 
   @override
   State<BranchSwiper> createState() => _BranchSwiperState();
@@ -74,19 +78,44 @@ class _BranchSwiperState extends State<BranchSwiper>
   double _raw = 0;
   double _swipeVelocity = 0;
 
+  void _syncPosition() {
+    final p = widget.position;
+    if (p == null) return;
+    final maxIdx = (widget.children.length - 1).toDouble();
+    final rawPos = _previous != null
+        ? _previous! + (_current - _previous!) * _slide.value
+        : _current - _drag;
+    final next = rawPos.clamp(0.0, maxIdx);
+    if ((p.value - next).abs() <= 0.0004) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) p.value = next;
+      });
+    } else {
+      p.value = next;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     // worked out now, not on first use: a `late` initialiser read first by the first change of tab saw the NEW tab
     // as the old one, and the first swipe on a cold start went the wrong way
     _current = widget.index;
-    _return.addListener(() => setState(() => _drag = _return.value));
+    _slide.addListener(_syncPosition);
+    _return.addListener(() {
+      setState(() => _drag = _return.value);
+      _syncPosition();
+    });
+    _syncPosition();
     _watchTimer = Timer.periodic(const Duration(seconds: 1), (_) => _watch());
     _return.addStatusListener((s) {
       if (s != AnimationStatus.completed) return;
       // the spring stops within a hair of its end, not on it: the tab is put exactly in place, or a drag of 0.0005
       // left it a still picture of itself (the home screen stood frozen, its ping half way through a roll)
       if (mounted) setState(() => _drag = 0);
+      _syncPosition();
       _disarm();
     });
   }
@@ -107,6 +136,7 @@ class _BranchSwiperState extends State<BranchSwiper>
       _current = index;
       _drag = 0;
       _slide.value = 0;
+      _syncPosition();
       // one frame in place with the layer made and the new tab drawn, then the motion (see [_armed])
       _armed = true;
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -126,6 +156,7 @@ class _BranchSwiperState extends State<BranchSwiper>
     _from = null;
     _drag = 0;
     _slide.value = from;
+    _syncPosition();
     _drive(
       reduceMotionNow
           ? null
@@ -142,6 +173,7 @@ class _BranchSwiperState extends State<BranchSwiper>
       _previous = null;
       _swiping = false;
     });
+    _syncPosition();
     _disarm();
   }
 
@@ -215,6 +247,7 @@ class _BranchSwiperState extends State<BranchSwiper>
         'tabs: tab $_current left ${_drag.toStringAsFixed(4)} off its place, put back',
       );
       setState(() => _drag = 0);
+      _syncPosition();
       _disarm();
     }
     // (and the tab in front is the one the bar shows)
@@ -223,6 +256,7 @@ class _BranchSwiperState extends State<BranchSwiper>
         'tabs: tab $_current in front, the bar shows ${widget.index}: set right',
       );
       setState(() => _current = widget.index);
+      _syncPosition();
     }
   }
 
@@ -301,6 +335,7 @@ class _BranchSwiperState extends State<BranchSwiper>
         ? rubberBand(_raw, 1, constant: .35)
         : _raw;
     setState(() => _drag = shown.clamp(-1.0, 1.0));
+    _syncPosition();
   }
 
   /// let go: where the flick would come to rest decides (the nearer of this tab and the next), and what follows
@@ -333,6 +368,7 @@ class _BranchSwiperState extends State<BranchSwiper>
       widget.onGoto(next);
     } else if (reduceMotionNow) {
       setState(() => _drag = 0);
+      _syncPosition();
     } else {
       _return.animateWith(
         SpringSimulation(fluidSpring(damping: .9), _drag, 0, velocity / width),

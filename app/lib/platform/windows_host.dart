@@ -66,9 +66,11 @@ class WindowsHost {
         autostarted = false;
         return want;
       case 'speedDirect':
+        final m = args is Map ? args : null;
         return directSpeed(
           proxy: _running ? _direct : null,
-          full: (args as Map?)?['full'] == true,
+          full: m?['full'] == true,
+          minMbit: (m?['minMbit'] as num?)?.toDouble() ?? 0,
         );
       case 'installedApps':
         return programs();

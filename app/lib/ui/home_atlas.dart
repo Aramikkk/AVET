@@ -1095,6 +1095,7 @@ class _AtlasWatch {
   }
 
   static void _check() {
+    if (Palette.style != 3) return;
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }

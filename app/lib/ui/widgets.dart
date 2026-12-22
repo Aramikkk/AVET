@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:avet/ui/backdrops.dart';
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/slow_clock.dart';
+import 'package:avet/ui/soft_ui.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -65,7 +66,11 @@ abstract final class Palette {
     Color(0xFF6C8EAD),
     Color(0xFF9B59B6),
     Color(0xFFE75480),
+    // terracotta (default accent for the «Фарфор» look)
+    Color(0xFFE25B3C),
   ];
+
+  static const terracottaAccent = 48;
 
   /// the place of the black-and-white accent: by day the accent's blocks are white, by night dark; the plates that stand
   /// against the page (the tabs' pill, the topology's) keep their own colours
@@ -90,8 +95,38 @@ abstract final class Palette {
   /// and the lavender
   static const hiddenAccents = {3, 5, 6, 9, 17, 19, 22, 23};
 
-  /// the bright ones begin here
+  /// the bright ones begin here (indices 24..35, plus 37 'Терминал')
   static const brightAccents = 24;
+  static const _brightAccentsEnd = 36;
+  static const _terminalAccent = 37;
+
+  static bool _isNeonAccent(int i) =>
+      (i >= brightAccents && i < _brightAccentsEnd) || i == _terminalAccent;
+
+  /// Faithful daylight adaptation of a Night accent [c]:
+  /// preserves the accent's exact hue and its own saturation character (so smoky 'Сталь' stays smoky gunmetal steel
+  /// instead of turning into bright royal blue, and muted wines/olives keep their noble tone), while deepening
+  /// lightness just enough to read crisply and richly on light porcelain/paper.
+  static Color _faithfulDayColor(Color c, {bool softPorcelain = false}) {
+    final hsl = HSLColor.fromColor(c);
+    if (hsl.saturation < 0.04) return c;
+    final hue = hsl.hue;
+
+    // Gentle +15..20% relative saturation compensation for white-surface glare — never forcing high saturation on muted hues!
+    final sat = (hsl.saturation * (softPorcelain ? 1.20 : 1.12))
+        .clamp(0.0, 1.0)
+        .toDouble();
+
+    // Hue-aware target ceiling so light/pastel Night colors gain solid density on white without going muddy
+    final maxL = (hue >= 24 && hue <= 78)
+        ? 0.45 // warm oranges/ambers/yellows stay clean
+        : (hue > 78 && hue <= 188)
+        ? 0.38 // greens/teals/mints
+        : 0.40; // steels/blues/violets/reds: e.g. 'Сталь' #6C8EAD (l=0.55, s=0.29) -> #42698B (l=0.40, s=0.35)
+
+    final light = hsl.lightness > maxL ? maxL : hsl.lightness;
+    return hsl.withSaturation(sat).withLightness(light).toColor();
+  }
 
   /// An accent as it reads on the paper (by day a light one is darkened) or on the black; the last one is the ink itself.
   static Color accentOn(int index, bool dark) {
@@ -102,16 +137,32 @@ abstract final class Palette {
       return dark ? const Color(0xFFF2F2EE) : const Color(0xFF111111);
     }
     final c = accents[i];
-    // (the bright ones stay as they are by day too: that is what they are for)
-    if (dark || i >= brightAccents) return c;
-    final hsl = HSLColor.fromColor(c);
-    return hsl.lightness > .46 ? hsl.withLightness(.4).toColor() : c;
+    if (dark) return c;
+    if (_isNeonAccent(i)) {
+      final hsl = HSLColor.fromColor(c);
+      return hsl.lightness > 0.48
+          ? hsl.withLightness(0.43).toColor()
+          : c;
+    }
+    return _faithfulDayColor(c);
   }
 
   /// The accent the settings ask for: [index] of the palette, or (-1) the style's own (red; blue in the flat looks).
   static Color accentFor(int index, int style, bool dark, {bool mobile = false}) {
-    final i = index < 0 ? (style >= 1 ? 18 : 0) : index;
+    final i = index < 0
+        ? (style == 4 ? terracottaAccent : (style >= 1 ? 18 : 0))
+        : index;
     var c = accentOn(i, dark);
+    if (!dark &&
+        style == 4 &&
+        i != inkAccent &&
+        i != monoAccent &&
+        !_isNeonAccent(i)) {
+      c = _faithfulDayColor(
+        accents[i.clamp(0, accents.length - 1)],
+        softPorcelain: true,
+      );
+    }
     // (the softer shade is Atlas's; the ink and the black-and-white one stay as they are)
     if (softAccent && style == 3 && i != inkAccent && i != monoAccent) {
       c = soften(c);
@@ -120,8 +171,8 @@ abstract final class Palette {
     final hsl = HSLColor.fromColor(c);
     return hsl
         .withHue((hsl.hue - 8) % 360)
-        .withSaturation(1)
-        .withLightness((hsl.lightness + .06).clamp(0.0, .72))
+        .withSaturation(style == 4 && !dark ? (hsl.saturation * 1.15).clamp(0.0, 1.0) : 1)
+        .withLightness((hsl.lightness + (dark ? .06 : .02)).clamp(0.0, dark ? .72 : .45))
         .toColor();
   }
 
@@ -186,6 +237,7 @@ abstract final class Palette {
     'Сталь',
     'Аметист',
     'Роза',
+    'Терракота',
   ];
 
   /// the accent in use (the Themes setting changes it)
@@ -381,7 +433,9 @@ abstract final class Palette {
     );
   }
 
-  static Color paper(bool dark) => style == 3
+  static Color paper(bool dark) => style == 4
+      ? (dark ? const Color(0xFF171615) : const Color(0xFFDBD8D3))
+      : style == 3
       ? (dark ? const Color(0xFF0F1115) : const Color(0xFFF3F5FA))
       : style == 2
       ? (dark ? const Color(0xFF1D1D20) : const Color(0xFFEFEDE8))
@@ -419,19 +473,26 @@ abstract final class Palette {
     return Color.alphaBlend(red.withValues(alpha: a), base);
   }
 
-  static Color plate(bool dark) => switch (tone) {
+  static Color plate(bool dark) => style == 4
+      ? (dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2))
+      : switch (tone) {
     1 => dark ? const Color(0xFF1D1A17) : const Color(0xFFFAF7F1),
     2 => dark ? const Color(0xFF181B20) : const Color(0xFFF3F7FB),
     _ => dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
   };
   static Color ink(bool dark) => dark
-      ? nightInk
-      : (neutralMono ? monoBlack : const Color(0xFF111111));
+      ? (style == 4 && !neutralMono ? const Color(0xFFF4F3F0) : nightInk)
+      : (neutralMono
+            ? monoBlack
+            : (style == 4 ? const Color(0xFF191816) : const Color(0xFF111111)));
   static Color soft(bool dark) {
     if (neutralMono) {
       return depth >= 2
           ? (dark ? const Color(0xFFC6C6C6) : const Color(0xFF494949))
           : (dark ? const Color(0xFF9E9E9E) : const Color(0xFF686868));
+    }
+    if (style == 4) {
+      return dark ? const Color(0xFFA29F9A) : const Color(0xFF5E5B56);
     }
     return depth >= 2
       // over glass the secondary text is clearer (grey on a translucent plate gets lost in what shows through)
@@ -469,19 +530,23 @@ TextStyle mono(
   // (by the place of the text, not by a global: the page under a page of the settings keeps its own face while it slides away,
   // a text that changed its face in the middle of the slide was a flash)
   final page = context.getInheritedWidgetOfExactType<FlatScope>() != null;
-  final proportional = Palette.bento || page;
+  final proportional = Palette.bento || Palette.style == 4 || page;
   // (the face of the home screen and the tabs is the one chosen in Themes)
   final (face, even, grow) = Palette
       .textFonts[Palette.textFont.clamp(0, Palette.textFonts.length - 1)];
-  // (the pages of the settings are in the chosen face too; Mosaic and Studio keep Manrope)
-  final family = page ? face : (proportional ? 'Manrope' : face);
+  // (the pages of the settings are in the chosen face too; Mosaic, Studio and Фарфор keep Manrope)
+  final family = Palette.style == 4
+      ? 'Manrope'
+      : (page ? face : (proportional ? 'Manrope' : face));
   // (a computer's screen is read from farther off than a phone: the small lines are made larger there)
   if (defaultTargetPlatform == TargetPlatform.windows && size < 14) size += 1.5;
   return TextStyle(
     fontFamily: family,
-    fontSize: page
-        ? size * (even ? grow : 1.04)
-        : (proportional ? size * 1.04 : size * grow),
+    fontSize: Palette.style == 4
+        ? size * 1.04
+        : (page
+              ? size * (even ? grow : 1.04)
+              : (proportional ? size * 1.04 : size * grow)),
     fontWeight: page
         // the pages of the settings: a step heavier all through (Manrope goes up to 800)
         ? switch (weight) {
@@ -515,6 +580,16 @@ class DotBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
+    if (Palette.style == 4) {
+      Sheen.run(false);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: Palette.paper(dark)),
+          child,
+        ],
+      );
+    }
     // 2 is the theme's own sheet (below); the others are the Background setting's (ui/backdrops.dart)
     // (6, the sheen: the theme's own sheet stands still, the blocks shimmer, see [Sheen])
     Sheen.run(Palette.running && !reduceMotionNow);
@@ -641,6 +716,27 @@ class Paper extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = isDark(context);
     // with volume on: the block is raised (a notice keeps its own plate, a chosen one its frame)
+    // Фарфор: identical SoftRaised card across every page of the app
+    if (Palette.style == 4 && fill == null) {
+      final r = math.max(radius, 24.0);
+      return SoftRaised(
+        radius: r,
+        padding: padding,
+        color: highlight
+            ? Color.alphaBlend(
+                Palette.red.withValues(alpha: .08),
+                Palette.plate(dark),
+              )
+            : Palette.plate(dark),
+        borderColor: highlight ? Palette.red : null,
+        borderWidth: 1.5,
+        onTap: onTap,
+        child: LayoutBuilder(
+          builder: (context, c) =>
+              c.hasTightHeight ? Center(child: child) : child,
+        ),
+      );
+    }
     // Atlas: the blocks as its own cards (white by day, a graphite by night), round, a soft shadow, no edge
     if (Palette.style == 3 && fill == null) {
       final card = Container(
@@ -927,7 +1023,18 @@ class PageTitle extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.only(left: 3),
-        child: Palette.bento
+        child: Palette.style == 4
+            ? Text(
+                text,
+                style: TextStyle(
+                  fontFamily: 'Manrope',
+                  fontWeight: FontWeight.w800,
+                  fontSize: 24,
+                  letterSpacing: -.6,
+                  color: Palette.ink(isDark(context)),
+                ),
+              )
+            : Palette.bento
             ? Text(
                 text,
                 style: TextStyle(
@@ -986,6 +1093,94 @@ class SegmentedChoice extends StatelessWidget {
     const inset = 3.0;
     // the place to press is 48 high at least (the track keeps its own height, in the middle of it)
     final total = math.max(height, 48.0);
+    if (Palette.style == 4) {
+      final trackH = math.max(height, 44.0);
+      final muted = SoftTokens.muted(dark);
+      return SizedBox(
+        height: math.max(total, trackH),
+        child: Stack(
+          children: [
+            Center(
+              child: SoftRecessed(
+                height: trackH,
+                radius: trackH / 2,
+                color: SoftTokens.well(dark),
+                padding: const EdgeInsets.all(4),
+                child: AnimatedAlign(
+                  duration: reduceMotionNow
+                      ? Duration.zero
+                      : const Duration(milliseconds: 250),
+                  curve: const Cubic(0.32, 0.72, 0, 1),
+                  alignment: Alignment(
+                    count < 2
+                        ? 0
+                        : -1 + 2 * selected.clamp(0, count - 1) / (count - 1),
+                    0,
+                  ),
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / count,
+                    heightFactor: 1,
+                    child: SoftPill(radius: (trackH - 8) / 2, child: const SizedBox.expand()),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      Expanded(
+                        child: SoftPress(
+                          pressedScale: 0.96,
+                          onTap: () => onChanged(i),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (!compact) ...[
+                                    Icon(
+                                      icons[i],
+                                      size: 18,
+                                      color: selected == i
+                                          ? Palette.mark(dark)
+                                          : muted,
+                                    ),
+                                    const SizedBox(width: 7),
+                                  ],
+                                  Flexible(
+                                    child: Text(
+                                      labels[i],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'Manrope',
+                                        fontSize: compact ? 12.5 : 13.5,
+                                        fontWeight: selected == i
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        letterSpacing: -0.15,
+                                        color: selected == i ? ink : muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     // the track is a pill with a faint fill; the chosen segment is a pill of the accent that slides to it
     return SizedBox(
       height: total,

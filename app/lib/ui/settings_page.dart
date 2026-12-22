@@ -26,6 +26,7 @@ import 'package:avet/ui/home_page.dart' show serversWord;
 import 'package:avet/ui/toast.dart';
 import 'package:avet/ui/update_block.dart';
 import 'package:avet/ui/backdrops.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/wordmark.dart';
 import 'package:flutter/foundation.dart';
@@ -46,27 +47,48 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = Palette.ink(isDark(context));
+    final dark = isDark(context);
+    final ink = Palette.ink(dark);
+    final softStyle = Palette.style == 4;
     return SizedBox(
       height: 60,
       child: Row(
         children: [
-          IconButton(
-            iconSize: 28,
-            icon: Icon(Icons.arrow_back_rounded, color: ink),
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          const SizedBox(width: 18),
+          if (softStyle)
+            Padding(
+              padding: const EdgeInsets.only(left: 14),
+              child: Semantics(
+                button: true,
+                label: 'Назад',
+                child: SoftRaised(
+                  circle: true,
+                  width: 42,
+                  height: 42,
+                  onTap: () => Navigator.of(context).maybePop(),
+                  child: Center(
+                    child: Icon(Icons.arrow_back_rounded, size: 21, color: ink),
+                  ),
+                ),
+              ),
+            )
+          else
+            IconButton(
+              iconSize: 28,
+              icon: Icon(Icons.arrow_back_rounded, color: ink),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+          SizedBox(width: softStyle ? 14 : 18),
           Expanded(
             child: Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontFamily: 'Unbounded',
-                fontWeight: FontWeight.w600,
-                fontSize: 19,
-                color: Palette.ink(isDark(context)),
+                fontFamily: softStyle ? 'Manrope' : 'Unbounded',
+                fontWeight: softStyle ? FontWeight.w700 : FontWeight.w600,
+                fontSize: softStyle ? 20 : 19,
+                letterSpacing: softStyle ? -0.4 : 0,
+                color: ink,
               ),
             ),
           ),
@@ -134,6 +156,85 @@ class _MenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
+    final softStyle = Palette.style == 4;
+    final rowInner = Row(
+      children: [
+        if (softStyle)
+          SoftRecessed(
+            width: 46,
+            height: 46,
+            radius: 14,
+            color: SoftTokens.well(dark),
+            child: Center(
+              child: Icon(icon, size: 23, color: Palette.mark(dark)),
+            ),
+          )
+        else
+          Container(
+            width: 47,
+            height: 47,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.black.withValues(alpha: dark ? 0 : .07),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? .3 : .08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 25, color: const Color(0xFF2F333B)),
+          ),
+        const SizedBox(width: 15),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: mono(context, 14, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: mono(
+                  context,
+                  12.5,
+                  colour: Palette.soft(dark),
+                  spacing: .6,
+                ).copyWith(height: 1.4),
+              ),
+            ],
+          ),
+        ),
+        Icon(
+          Icons.chevron_right_rounded,
+          size: 26,
+          color: Palette.soft(dark),
+        ),
+      ],
+    );
+    if (softStyle) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: SoftRaised(
+          height: 76,
+          radius: 26,
+          padding: const EdgeInsets.fromLTRB(13, 0, 14, 0),
+          onTap: onTap,
+          child: rowInner,
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: GestureDetector(
@@ -148,62 +249,7 @@ class _MenuRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: ink.withValues(alpha: .35)),
           ),
-          child: Row(
-            children: [
-              // the icon: white, its mark in a dark graphite (the same in every theme and accent)
-              Container(
-                width: 47,
-                height: 47,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: Colors.black.withValues(alpha: dark ? 0 : .07),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: dark ? .3 : .08),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Icon(icon, size: 25, color: const Color(0xFF2F333B)),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono(context, 14, weight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono(
-                        context,
-                        12.5,
-                        colour: Palette.soft(dark),
-                        spacing: .6,
-                      ).copyWith(height: 1.4),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 26,
-                color: Palette.soft(dark),
-              ),
-            ],
-          ),
+          child: rowInner,
         ),
       ),
     );
@@ -213,12 +259,15 @@ class _MenuRow extends StatelessWidget {
 /// The small explanatory text of a settings page (a description, a hint): in a proportional face (long Russian
 /// paragraphs read better in it than in the mono one), lighter in colour by night and darker by day than the soft grey.
 TextStyle desc(BuildContext context, double size) => TextStyle(
-  // (in the face chosen in Themes, as the rest of the app)
-  fontFamily: Palette.textFonts[Palette.textFont].$1,
-  fontWeight: FontWeight.w600,
+  fontFamily: Palette.style == 4
+      ? 'Manrope'
+      : Palette.textFonts[Palette.textFont].$1,
+  fontWeight: Palette.style == 4 ? FontWeight.w500 : FontWeight.w600,
   fontSize: size + 2.0,
   height: 1.45,
-  color: isDark(context) ? const Color(0xFFC4C4BF) : const Color(0xFF4B4B46),
+  color: Palette.style == 4
+      ? Palette.soft(isDark(context))
+      : (isDark(context) ? const Color(0xFFC4C4BF) : const Color(0xFF4B4B46)),
 );
 
 void _open(BuildContext context, Widget page) =>
@@ -248,13 +297,24 @@ class _BigButton extends StatelessWidget {
           height: 52,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: Palette.ink(dark),
-            borderRadius: BorderRadius.circular(Palette.bento ? 22 : 16),
+            color: Palette.style == 4 ? Palette.mark(dark) : Palette.ink(dark),
+            borderRadius: BorderRadius.circular(
+              Palette.style == 4 ? 24 : (Palette.bento ? 22 : 16),
+            ),
+            boxShadow: Palette.style == 4
+                ? SoftTokens.raisedShadows(dark)
+                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: Palette.paper(dark), size: 22),
+              Icon(
+                icon,
+                color: Palette.style == 4
+                    ? Palette.onAccent
+                    : Palette.paper(dark),
+                size: 22,
+              ),
               const SizedBox(width: 10),
               Text(
                 label,
@@ -262,7 +322,9 @@ class _BigButton extends StatelessWidget {
                   context,
                   14.5,
                   weight: FontWeight.w800,
-                  colour: Palette.paper(dark),
+                  colour: Palette.style == 4
+                      ? Palette.onAccent
+                      : Palette.paper(dark),
                 ),
               ),
             ],
@@ -470,16 +532,23 @@ List<Widget> _grouped(BuildContext context, List<Widget> children) {
     }
     out.add(
       Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Palette.plate(dark),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: rows),
-        ),
+        padding: EdgeInsets.only(bottom: Palette.style == 4 ? 10 : 8),
+        child: Palette.style == 4
+            ? SoftRaised(
+                radius: 24,
+                child: Column(children: rows),
+              )
+            : Container(
+                decoration: BoxDecoration(
+                  color: Palette.plate(dark),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: Palette.ink(dark).withValues(alpha: .28),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: rows),
+              ),
       ),
     );
     run = [];
@@ -699,13 +768,15 @@ class _Economy extends ConsumerWidget {
         ),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(
-            color: Palette.plate(isDark(context)),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: Palette.ink(isDark(context)).withValues(alpha: .28),
-            ),
-          ),
+          decoration: Palette.style == 4
+              ? SoftTokens.raisedDeco(isDark(context), radius: 24)
+              : BoxDecoration(
+                  color: Palette.plate(isDark(context)),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: Palette.ink(isDark(context)).withValues(alpha: .28),
+                  ),
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1810,11 +1881,13 @@ class _UserSitesState extends ConsumerState<_UserSites> {
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
-          color: Palette.plate(dark),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-        ),
+        decoration: Palette.style == 4
+            ? SoftTokens.raisedDeco(dark, radius: 24)
+            : BoxDecoration(
+                color: Palette.plate(dark),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: kids,
@@ -2114,11 +2187,13 @@ class _AiServer extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 10),
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          decoration: BoxDecoration(
-            color: Palette.plate(dark),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: ink.withValues(alpha: .28)),
-          ),
+          decoration: Palette.style == 4
+              ? SoftTokens.raisedDeco(dark, radius: 24)
+              : BoxDecoration(
+                  color: Palette.plate(dark),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: ink.withValues(alpha: .28)),
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2480,14 +2555,18 @@ class _LogsState extends ConsumerState<_Logs> {
       onTap: tap,
       child: Container(
         margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: on
-              ? Palette.ink(dark).withValues(alpha: .14)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Palette.ink(dark).withValues(alpha: .35)),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: Palette.style == 4
+            ? (on
+                  ? SoftTokens.pillDeco(dark, radius: 14)
+                  : SoftTokens.recessedDeco(dark, radius: 14))
+            : BoxDecoration(
+                color: on
+                    ? Palette.ink(dark).withValues(alpha: .14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Palette.ink(dark).withValues(alpha: .35)),
+              ),
         child: Text(label, style: mono(context, 11.5, weight: FontWeight.w700)),
       ),
     );
@@ -2506,12 +2585,14 @@ class _LogsState extends ConsumerState<_Logs> {
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Palette.ink(dark).withValues(alpha: .3),
-                    ),
-                  ),
+                  decoration: Palette.style == 4
+                      ? SoftTokens.recessedDeco(dark, radius: 12)
+                      : BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Palette.ink(dark).withValues(alpha: .3),
+                          ),
+                        ),
                   child: Text('Буфер 600', style: desc(context, 10.5)),
                 ),
                 IconButton(
@@ -2709,13 +2790,15 @@ class _About extends StatelessWidget {
               width: 120,
               height: 120,
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Palette.plate(dark),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: Palette.ink(dark).withValues(alpha: .2),
-                ),
-              ),
+              decoration: Palette.style == 4
+                  ? SoftTokens.raisedDeco(dark, radius: 28)
+                  : BoxDecoration(
+                      color: Palette.plate(dark),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: Palette.ink(dark).withValues(alpha: .2),
+                      ),
+                    ),
               child: const AppWordmark(height: 36),
             ),
             const SizedBox(width: 20),
@@ -2755,10 +2838,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.77',
+          '21.12',
+          'Новый стиль «Sand» (Темы → Стиль): симметричный дуэт двух матовых скульптурных блоков на сплошном фоне (тёплый песочный камень днём и матовый базальт ночью), мягкая типографика Manrope, шкала доставки и потерь пакетов, плавная анимация пинга, двойной ступенчатый обод диска питания с переключателем режимов внизу и единое оформление всех разделов.',
+          true,
+        ),
+        entry(
           '2.3.76',
           '21.12',
           'Ускоренное переключение «Авто» при высоком пинге и чередующихся таймаутах — в открытом приложении, в фоне и в группах мульти-серверов (включая свои приложения). Настройка «Лимит памяти ядра» на Android теперь честно применяет выбранный предел (300 / 450 / 500 МБ). Тема «Без акцента» стала чисто чёрной днём и белой ночью без синевы на LTE. В ручных правилах «Сайты» поддерживаются IP-адреса и подсети (CIDR), а на LTE фоновые обращения к домашней сети 192.168.x.x сразу отклоняются без 5-секундных зависаний.',
-          true,
+          false,
         ),
         entry(
           '2.3.69',
@@ -3066,11 +3155,13 @@ class _HomeServerState extends ConsumerState<_HomeServer> {
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
-          color: Palette.plate(dark),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-        ),
+        decoration: Palette.style == 4
+            ? SoftTokens.raisedDeco(dark, radius: 24)
+            : BoxDecoration(
+                color: Palette.plate(dark),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: kids,
@@ -3207,11 +3298,13 @@ class _AutoChoice extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 10),
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(
-            color: Palette.plate(dark),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-          ),
+          decoration: Palette.style == 4
+              ? SoftTokens.raisedDeco(dark, radius: 24)
+              : BoxDecoration(
+                  color: Palette.plate(dark),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3453,13 +3546,15 @@ class _ServersSettings extends ConsumerWidget {
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(
-            color: Palette.plate(isDark(context)),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: Palette.ink(isDark(context)).withValues(alpha: .28),
-            ),
-          ),
+          decoration: Palette.style == 4
+              ? SoftTokens.raisedDeco(isDark(context), radius: 24)
+              : BoxDecoration(
+                  color: Palette.plate(isDark(context)),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: Palette.ink(isDark(context)).withValues(alpha: .28),
+                  ),
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3509,12 +3604,14 @@ class _ServersSettings extends ConsumerWidget {
                     horizontal: 14,
                     vertical: 12,
                   ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: Palette.ink(isDark(context)).withValues(alpha: .3),
-                    ),
-                  ),
+                  decoration: Palette.style == 4
+                      ? SoftTokens.recessedDeco(isDark(context), radius: 18)
+                      : BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: Palette.ink(isDark(context)).withValues(alpha: .3),
+                          ),
+                        ),
                   child: Row(
                     children: [
                       if (r.chain.isNotEmpty) ...[
@@ -3597,11 +3694,13 @@ class _PingSettings extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
-          color: Palette.plate(dark),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-        ),
+        decoration: Palette.style == 4
+            ? SoftTokens.raisedDeco(dark, radius: 24)
+            : BoxDecoration(
+                color: Palette.plate(dark),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: rows,
@@ -3801,13 +3900,118 @@ class _Themes extends ConsumerWidget {
     final soft = Palette.soft(dark);
     final ink = Palette.ink(dark);
     final chosenAccent = r.accent;
+    final volumeBlock = [
+      _caption(context, 'ОБЪЁМ'),
+      Paper(
+        radius: 18,
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // (Atlas and Фарфор draw their own blocks: the volume changes nothing there, shown grey)
+            IgnorePointer(
+              ignoring: r.style == 3 || r.style == 4,
+              child: Opacity(
+                opacity: r.style == 3 || r.style == 4 ? .45 : 1,
+                child: SegmentedChoice(
+                  height: 40,
+                  compact: true,
+                  labels: const ['Плоско', 'Рельеф', 'Liquid'],
+                  icons: const [Icons.circle, Icons.circle, Icons.circle],
+                  // (the volumes are 0 flat, 1 relief and 3 Liquid: 2, the glass, is gone)
+                  selected: r.depth >= 2 ? 2 : r.depth.clamp(0, 1),
+                  onChanged: (i) => ref
+                      .read(engineProvider.notifier)
+                      .setRules(r.copyWith(depth: i == 2 ? 3 : i)),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
+              child: Text(
+                r.style == 4
+                    ? 'В стиле Sand объём не меняется: у него свой мягкий рельеф.'
+                    : r.style == 3
+                    ? 'В стиле Атлас объём не меняется: у него свои блоки.'
+                    : switch (r.depth) {
+                        1 =>
+                          'Рельеф: глубокая тень, блик и подсветка акцентом по нижнему краю.',
+                        3 =>
+                          'Liquid: прозрачное стекло без заливки: ночью тёмное, днём светлое, цвет блоку даёт фон за ним.',
+                        _ => 'Плоско: блоки без объёма.',
+                      },
+                style: desc(context, 11.5),
+              ),
+            ),
+            if (r.style != 3 && r.style != 4)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+                child: Text(
+                  'Объём применяется на главной и во вкладках. Страницы настроек остаются плоскими.',
+                  style: desc(context, 11),
+                ),
+              ),
+            if ((r.lightLook || r.superLight) && r.style != 3 && r.style != 4)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+                child: Text(
+                  r.lightLook
+                      ? 'Сейчас включён лёгкий вид: блоки плоские, пока он не выключен (простой режим ниже).'
+                      : 'Сейчас включён Суперлайт: блоки плоские, пока он не выключен.',
+                  style: desc(context, 11).copyWith(color: Palette.red),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+
+    final accentBlock = [
+      _caption(context, 'ЦВЕТ АКЦЕНТА'),
+      Paper(
+        radius: 18,
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _AccentStrip(
+              chosen: chosenAccent < 0
+                  ? (r.style == 4
+                        ? Palette.terracottaAccent
+                        : (r.style >= 1 ? 18 : 0))
+                  : chosenAccent,
+              onPick: (i) => engine.setRules(r.copyWith(accent: i)),
+            ),
+            if (r.style == 3) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Мягкий оттенок',
+                      style: mono(context, 12, colour: soft, spacing: 0),
+                    ),
+                  ),
+                  Switch(
+                    value: r.softAccent,
+                    onChanged: (v) =>
+                        engine.setRules(r.copyWith(softAccent: v)),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
+
     return _Sub(
       title: 'Темы',
       children: [
-        // the style
+        // 1. Стиль (all 5 themes visible at once in a balanced 3 + 2 grid — zero horizontal clipping)
         Paper(
           radius: 18,
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3815,27 +4019,47 @@ class _Themes extends ConsumerWidget {
                 padding: const EdgeInsets.only(left: 4, bottom: 12),
                 child: Text(
                   'Стиль',
-                  style: mono(context, 13, weight: FontWeight.w800),
+                  style: mono(context, 13.5, weight: FontWeight.w800),
                 ),
               ),
-              // the three styles in a row: a sample and the name each; what the chosen one is, under them
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (i, e) in const [
-                    (0, 'Glass'),
-                    (1, 'Mosaic'),
-                    (3, 'Studio'),
-                    (4, 'Atlas'),
-                  ].indexed) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    Expanded(child: _stylePick(context, ref, r, e)),
-                  ],
+                  Expanded(child: _stylePick(context, ref, r, const (0, 'Glass'))),
+                  const SizedBox(width: 10),
+                  Expanded(child: _stylePick(context, ref, r, const (1, 'Mosaic'))),
+                  const SizedBox(width: 10),
+                  Expanded(child: _stylePick(context, ref, r, const (3, 'Studio'))),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _stylePick(
+                      context,
+                      ref,
+                      r,
+                      const (4, 'Atlas'),
+                      widePreview: true,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _stylePick(
+                      context,
+                      ref,
+                      r,
+                      const (5, 'Sand'),
+                      widePreview: true,
+                    ),
+                  ),
                 ],
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                padding: const EdgeInsets.fromLTRB(4, 12, 4, 2),
                 child: Text(switch (r.style) {
+                  4 =>
+                    'Sand: два симметричных матовых блока — сверху страна, шкала связи и статистика, снизу скульптурный диск питания и режимы.',
                   3 =>
                     'Atlas: шапка цвета акцента с пингом, карточка сервера поверх неё, мульти серверы плитками, плавающая панель внизу.',
                   2 =>
@@ -3848,131 +4072,41 @@ class _Themes extends ConsumerWidget {
             ],
           ),
         ),
-        _caption(context, 'ОБЪЁМ'),
-        Paper(
-          radius: 18,
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // (Atlas draws its own blocks: the volume changes nothing there, shown grey)
-              IgnorePointer(
-                ignoring: r.style == 3,
-                child: Opacity(
-                  opacity: r.style == 3 ? .4 : 1,
-                  child: SegmentedChoice(
-                    height: 40,
-                    compact: true,
-                    labels: const ['Плоско', 'Рельеф', 'Liquid'],
-                    icons: const [Icons.circle, Icons.circle, Icons.circle],
-                    // (the volumes are 0 flat, 1 relief and 3 Liquid: 2, the glass, is gone)
-                    selected: r.depth >= 2 ? 2 : r.depth.clamp(0, 1),
-                    onChanged: (i) => ref
-                        .read(engineProvider.notifier)
-                        .setRules(r.copyWith(depth: i == 2 ? 3 : i)),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
-                child: Text(
-                  r.style == 3
-                      ? 'В стиле Атлас объём не меняется: у него свои блоки.'
-                      : switch (r.depth) {
-                          1 =>
-                            'Рельеф: глубокая тень, блик и подсветка акцентом по нижнему краю.',
-                          3 =>
-                            'Liquid: прозрачное стекло без заливки: ночью тёмное, днём светлое, цвет блоку даёт фон за ним.',
-                          _ => 'Плоско: блоки без объёма.',
-                        },
-                  style: desc(context, 11.5),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
-                child: Text(
-                  'Объём применяется на главной и во вкладках. Страницы настроек остаются плоскими.',
-                  style: desc(context, 11),
-                ),
-              ),
-              if (r.lightLook || r.superLight)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
-                  child: Text(
-                    r.lightLook
-                        ? 'Сейчас включён лёгкий вид: блоки плоские, пока он не выключен (простой режим ниже).'
-                        : 'Сейчас включён Суперлайт: блоки плоские, пока он не выключен.',
-                    style: desc(context, 11).copyWith(color: Palette.red),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        // 2. Цвет акцента — directly under Стиль!
+        ...accentBlock,
+        // 3. Оформление — 1-tap direct System / Light / Dark switch
         _caption(context, 'ОФОРМЛЕНИЕ'),
         Paper(
           radius: 18,
-          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
-          onTap: () async {
-            final v = await showSheet<int>(
-              context: context,
-              backgroundColor: Colors.transparent,
-              builder: (ctx) => Container(
-                padding: const EdgeInsets.fromLTRB(8, 14, 8, 26),
-                decoration: BoxDecoration(
-                  color: Palette.plate(dark),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: soft.withValues(alpha: .6),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    for (final (i, m) in _modes.indexed)
-                      ListTile(
-                        title: Text(
-                          m,
-                          style: mono(context, 15, weight: FontWeight.w700),
-                        ),
-                        trailing: r.theme == i
-                            ? Icon(Icons.check_rounded, color: Palette.red)
-                            : null,
-                        onTap: () => Navigator.pop(ctx, i),
-                      ),
-                  ],
-                ),
-              ),
-            );
-            if (v != null) engine.setRules(r.copyWith(theme: v));
-          },
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.auto_awesome_rounded, color: ink),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 10),
+                child: Row(
                   children: [
+                    Icon(Icons.brightness_6_rounded, size: 19, color: soft),
+                    const SizedBox(width: 10),
                     Text(
                       'Тема оформления',
-                      style: mono(context, 14.5, weight: FontWeight.w700),
-                    ),
-                    Text(
-                      _modes[r.theme.clamp(0, 2)],
-                      style: desc(context, 11.5),
+                      style: mono(context, 14, weight: FontWeight.w700),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: soft),
+              SegmentedChoice(
+                height: 42,
+                compact: true,
+                labels: _modes,
+                icons: const [
+                  Icons.brightness_auto_rounded,
+                  Icons.light_mode_rounded,
+                  Icons.dark_mode_rounded,
+                ],
+                selected: r.theme.clamp(0, 2),
+                onChanged: (i) => engine.setRules(r.copyWith(theme: i)),
+              ),
             ],
           ),
         ),
@@ -4103,26 +4237,34 @@ class _Themes extends ConsumerWidget {
                         onTap: () => engine.setRules(r.copyWith(fontScale: p)),
                         child: Container(
                           margin: const EdgeInsets.symmetric(horizontal: 3),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: (r.fontScale - p).abs() < .01
-                                ? ink
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: ink.withValues(alpha: .35),
-                            ),
-                          ),
+                          decoration: Palette.style == 4
+                              ? ((r.fontScale - p).abs() < .01
+                                    ? SoftTokens.pillDeco(dark, radius: 12)
+                                    : SoftTokens.recessedDeco(dark, radius: 12))
+                              : BoxDecoration(
+                                  color: (r.fontScale - p).abs() < .01
+                                      ? ink
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: ink.withValues(alpha: .35),
+                                  ),
+                                ),
                           child: Text(
                             '${(p * 100).round()}%',
                             style: mono(
                               context,
                               11.5,
                               weight: FontWeight.w700,
-                              colour: (r.fontScale - p).abs() < .01
-                                  ? Palette.paper(dark)
-                                  : null,
+                              colour: Palette.style == 4
+                                  ? ((r.fontScale - p).abs() < .01
+                                        ? ink
+                                        : Palette.soft(dark))
+                                  : ((r.fontScale - p).abs() < .01
+                                        ? Palette.paper(dark)
+                                        : null),
                             ),
                           ),
                         ),
@@ -4150,15 +4292,19 @@ class _Themes extends ConsumerWidget {
                       child: Container(
                         alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: r.textFont == i ? ink : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: ink.withValues(
-                              alpha: r.textFont == i ? 1 : .25,
-                            ),
-                          ),
-                        ),
+                        decoration: Palette.style == 4
+                            ? (r.textFont == i
+                                  ? SoftTokens.pillDeco(dark, radius: 14)
+                                  : SoftTokens.recessedDeco(dark, radius: 14))
+                            : BoxDecoration(
+                                color: r.textFont == i ? ink : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: ink.withValues(
+                                    alpha: r.textFont == i ? 1 : .25,
+                                  ),
+                                ),
+                              ),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
@@ -4168,9 +4314,11 @@ class _Themes extends ConsumerWidget {
                               fontFamily: face,
                               fontSize: 14 * grow,
                               fontWeight: FontWeight.w700,
-                              color: r.textFont == i
-                                  ? Palette.paper(dark)
-                                  : ink,
+                              color: Palette.style == 4
+                                  ? (r.textFont == i ? ink : Palette.soft(dark))
+                                  : (r.textFont == i
+                                        ? Palette.paper(dark)
+                                        : ink),
                             ),
                           ),
                         ),
@@ -4198,10 +4346,12 @@ class _Themes extends ConsumerWidget {
                   horizontal: 14,
                   vertical: 12,
                 ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: ink.withValues(alpha: .2)),
-                ),
+                decoration: Palette.style == 4
+                    ? SoftTokens.recessedDeco(dark, radius: 14)
+                    : BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: ink.withValues(alpha: .2)),
+                      ),
                 child: Row(
                   children: [
                     Text(
@@ -4243,40 +4393,8 @@ class _Themes extends ConsumerWidget {
             ],
           ),
         ),
-        _caption(context, 'ЦВЕТ АКЦЕНТА'),
-        Paper(
-          radius: 18,
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _AccentStrip(
-                chosen: chosenAccent < 0
-                    ? (r.style >= 1 ? 18 : 0)
-                    : chosenAccent,
-                onPick: (i) => engine.setRules(r.copyWith(accent: i)),
-              ),
-              if (r.style == 3) ...[
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Мягкий оттенок',
-                        style: mono(context, 12, colour: soft, spacing: 0),
-                      ),
-                    ),
-                    Switch(
-                      value: r.softAccent,
-                      onChanged: (v) =>
-                          engine.setRules(r.copyWith(softAccent: v)),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
+        // Объём moved lower down per user request
+        ...volumeBlock,
         // the figures, the pattern of dots and the tone of the sheet belong to the Dot Matrix look only: the others have no use for them
         if (r.style == 0) ...[
           _caption(context, 'ЦИФРЫ'),
@@ -4430,57 +4548,101 @@ class _Themes extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     RuleSettings r,
-    (int, String) e,
-  ) {
+    (int, String) e, {
+    bool widePreview = false,
+  }) {
     final dark = isDark(context);
+    final softStyle = Palette.style == 4;
     final engine = ref.read(engineProvider.notifier);
     final styleOf = switch (e.$1) {
+      5 => 4,
       4 => 3,
       3 => 2,
       1 => 1,
       _ => 0,
     };
     final on = r.style == styleOf;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      // every look keeps its own volume, accent and sheet (and begins with its preset)
-      onTap: () => engine.setRules(r.switchedTo(styleOf)),
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Palette.ink(dark).withValues(alpha: .04),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: on ? Palette.red : Palette.ink(dark).withValues(alpha: .2),
-            width: on ? 2.4 : 1,
+    final inner = Container(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
+      decoration: softStyle
+          ? (on
+                ? SoftTokens.raisedDeco(
+                    dark,
+                    radius: 20,
+                    color: SoftTokens.pillOn(dark),
+                    borderColor: Palette.red,
+                    borderWidth: 1.8,
+                  )
+                : SoftTokens.recessedDeco(dark, radius: 20))
+          : BoxDecoration(
+              color: Palette.ink(dark).withValues(alpha: .04),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color:
+                    on ? Palette.red : Palette.ink(dark).withValues(alpha: .2),
+                width: on ? 2.4 : 1,
+              ),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: widePreview ? 78 : 74,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(13),
+              child: CustomPaint(
+                painter: _StylePreview(e.$1, dark: dark),
+                size: Size.infinite,
+              ),
+            ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: CustomPaint(
-                  painter: _StylePreview(e.$1),
-                  size: Size.infinite,
+          const SizedBox(height: 8),
+          Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    e.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: mono(
+                      context,
+                      12.5,
+                      weight: on ? FontWeight.w800 : FontWeight.w700,
+                      colour: softStyle && !on ? Palette.soft(dark) : null,
+                    ),
+                  ),
                 ),
-              ),
+                if (softStyle && on) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: Palette.red,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 8),
-            Center(
-              child: Text(
-                e.$2,
-                maxLines: 1,
-                style: mono(context, 12, weight: FontWeight.w800),
-              ),
-            ),
-            const SizedBox(height: 2),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+    return softStyle
+        ? SoftPress(
+            pressedScale: 0.96,
+            onTap: () => engine.setRules(r.switchedTo(styleOf)),
+            child: inner,
+          )
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // every look keeps its own volume, accent and sheet (and begins with its preset)
+            onTap: () => engine.setRules(r.switchedTo(styleOf)),
+            child: inner,
+          );
   }
 }
 
@@ -4818,9 +4980,10 @@ class _CountriesState extends ConsumerState<_Countries> {
 
 /// A square preview of a look: only the top part of the screen (the header, the modes and the first blocks), no panel.
 class _StylePreview extends CustomPainter {
-  _StylePreview(this.kind);
+  _StylePreview(this.kind, {this.dark = true});
 
   final int kind;
+  final bool dark;
 
   /// Atlas: a header in the blue with the big figure, a white card over its edge, tiles below (one of them blue)
   static void _atlas(Canvas canvas, double w, double h) {
@@ -4903,10 +5066,85 @@ class _StylePreview extends CustomPainter {
     }
   }
 
+  /// Фарфор: 2 symmetrical 50/50 soft matte blocks — top country+graphite/accent scale+trough, bottom concentric dial+modes
+  static void _soft(Canvas canvas, double w, double h, bool dark) {
+    final s = w < h ? w : h;
+    const accent = Color(0xFFE25B3C);
+    final bg = dark ? const Color(0xFF171615) : const Color(0xFFDBD8D3);
+    final card = dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2);
+    final well = dark ? const Color(0xFF151413) : const Color(0xFFC8C4BE);
+    final pill = dark ? const Color(0xFF31302E) : const Color(0xFFF6F4F0);
+    final graphite = dark ? const Color(0xFF787570) : const Color(0xFF6E6B65);
+
+    canvas.drawRect(Offset.zero & Size(w, h), Paint()..color = bg);
+    // Top 50% block
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .08, h * .07, w * .92, h * .48, Radius.circular(s * .14)),
+      Paint()..color = card,
+    );
+    // Packet-loss & ping scale (above ping)
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .14, h * .14, w * .86, h * .23, Radius.circular(s * .045)),
+      Paint()..color = well,
+    );
+    for (var i = 0; i < 10; i++) {
+      final lx = w * (.168 + i * .067);
+      canvas.drawRRect(
+        RRect.fromLTRBR(lx, h * .158, lx + w * .043, h * .212, Radius.circular(s * .016)),
+        Paint()..color = i == 7 ? accent : graphite,
+      );
+    }
+    // Auto | Pick pill
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .14, h * .27, w * .56, h * .35, Radius.circular(s * .04)),
+      Paint()..color = well,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .15, h * .28, w * .35, h * .34, Radius.circular(s * .035)),
+      Paint()..color = pill,
+    );
+    // Bottom trough
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .14, h * .38, w * .86, h * .44, Radius.circular(s * .04)),
+      Paint()..color = well,
+    );
+    // Bottom 50% block
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .08, h * .53, w * .92, h * .94, Radius.circular(s * .14)),
+      Paint()..color = card,
+    );
+    canvas.drawCircle(
+      Offset(w * .5, h * .70),
+      s * .17,
+      Paint()..color = well,
+    );
+    canvas.drawCircle(
+      Offset(w * .5, h * .70),
+      s * .136,
+      Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s * .032,
+    );
+    canvas.drawCircle(
+      Offset(w * .5, h * .70),
+      s * .088,
+      Paint()..color = card,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .14, h * .85, w * .86, h * .91, Radius.circular(s * .04)),
+      Paint()..color = well,
+    );
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
+    if (kind == 5) {
+      _soft(canvas, w, h, dark);
+      return;
+    }
     if (kind == 4) {
       _atlas(canvas, w, h);
       return;
@@ -5008,7 +5246,8 @@ class _StylePreview extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_StylePreview old) => old.kind != kind;
+  bool shouldRepaint(_StylePreview old) =>
+      old.kind != kind || old.dark != dark;
 }
 
 /// A block closed by default: the title with how much is inside and an arrow; a tap opens it.

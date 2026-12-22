@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/motion.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -135,7 +136,20 @@ class _PullPingState extends ConsumerState<PullPing>
                 angle: _refreshing
                     ? _spin.value * 2 * math.pi
                     : progress * math.pi * 1.6,
-                child: widget.still
+                child: Palette.style == 4
+                    ? SoftRaised(
+                        circle: true,
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: Icon(
+                            Icons.refresh_rounded,
+                            size: 22,
+                            color: lit ? Palette.mark(dark) : SoftTokens.muted(dark),
+                          ),
+                        ),
+                      )
+                    : widget.still
                     // (over Atlas's map: on a white round of its own, seen on any part of the map)
                     ? Container(
                         width: 40,

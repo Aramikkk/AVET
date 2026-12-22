@@ -4,7 +4,6 @@ import 'package:avet/data/app_names.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/data/treemap.dart';
 import 'package:avet/state/engine.dart';
-import 'package:avet/ui/shown.dart';
 import 'package:avet/ui/app_icon.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +21,21 @@ class TrafficPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = watchShown(ref, context);
+    if (TickerMode.of(context)) {
+      ref.watch(
+        engineProvider.select(
+          (e) => (
+            e.on,
+            bytesText(e.vpnBytes),
+            bytesText(e.directBytes),
+            e.vpnBytes ~/ 262144,
+            e.directBytes ~/ 262144,
+            e.rules.style,
+          ),
+        ),
+      );
+    }
+    final s = ref.read(engineProvider);
     final flows = ref.read(engineProvider.notifier).flows;
     final dark = isDark(context);
     final soft = Palette.soft(dark);
@@ -172,9 +185,12 @@ class _Total extends StatelessWidget {
                 TextSpan(
                   text: parts.first,
                   style: TextStyle(
-                    fontFamily: 'Unbounded',
-                    fontWeight: FontWeight.w800,
+                    fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
+                    fontWeight: Palette.style == 4
+                        ? FontWeight.w700
+                        : FontWeight.w800,
                     fontSize: 22,
+                    letterSpacing: Palette.style == 4 ? -0.5 : 0,
                     color: Palette.ink(isDark(context)),
                   ),
                 ),
@@ -216,7 +232,9 @@ class _TileView extends StatelessWidget {
           ],
         ),
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: colour.withValues(alpha: .7)),
+        border: Palette.style == 4
+            ? null
+            : Border.all(color: colour.withValues(alpha: .7)),
       ),
       child: LayoutBuilder(
         builder: (context, box) {
@@ -232,9 +250,10 @@ class _TileView extends StatelessWidget {
           );
           final amountSize = big ? 40.0 : (box.maxHeight > 130 ? 28.0 : 20.0);
           final amountStyle = TextStyle(
-            fontFamily: 'Unbounded',
-            fontWeight: FontWeight.w800,
+            fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
+            fontWeight: Palette.style == 4 ? FontWeight.w700 : FontWeight.w800,
             fontSize: amountSize,
+            letterSpacing: Palette.style == 4 ? -amountSize * 0.03 : 0,
             height: 1.15,
             color: Palette.ink(dark),
           );

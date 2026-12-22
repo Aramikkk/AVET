@@ -130,6 +130,8 @@ class AvetApp extends ConsumerWidget {
 
   ThemeData _theme(Brightness brightness, int accent) {
     final dark = brightness == Brightness.dark;
+    final softStyle = Palette.style == 4;
+    final face = softStyle ? 'Manrope' : Palette.textFonts[Palette.textFont].$1;
     Palette.red = Palette.accentFor(accent, Palette.style, dark);
     Palette.mono = false;
     return ThemeData(
@@ -141,25 +143,28 @@ class AvetApp extends ConsumerWidget {
           for (final p in TargetPlatform.values) p: const _PlainTransition(),
         },
       ),
-      fontFamily: Palette.textFonts[Palette.textFont].$1,
+      fontFamily: face,
       scaffoldBackgroundColor: Palette.paper(dark),
       dialogTheme: DialogThemeData(
         backgroundColor: Palette.plate(dark),
         surfaceTintColor: Colors.transparent,
-        elevation: 0,
+        elevation: softStyle ? 8 : 0,
+        shadowColor: Colors.black.withValues(alpha: dark ? .5 : .18),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: Palette.ink(dark).withValues(alpha: .28)),
+          borderRadius: BorderRadius.circular(softStyle ? 28 : 24),
+          side: softStyle
+              ? BorderSide.none
+              : BorderSide(color: Palette.ink(dark).withValues(alpha: .28)),
         ),
         titleTextStyle: TextStyle(
-          fontFamily: Palette.textFonts[Palette.textFont].$1,
+          fontFamily: face,
           fontWeight: FontWeight.w800,
           fontSize: 18,
           color: Palette.ink(dark),
         ),
         contentTextStyle: TextStyle(
-          fontFamily: Palette.textFonts[Palette.textFont].$1,
-          fontSize: 13,
+          fontFamily: face,
+          fontSize: 13.5,
           color: Palette.ink(dark),
         ),
       ),
@@ -167,41 +172,65 @@ class AvetApp extends ConsumerWidget {
         color: Palette.plate(dark),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Palette.ink(dark).withValues(alpha: .28)),
+          borderRadius: BorderRadius.circular(softStyle ? 20 : 16),
+          side: softStyle
+              ? BorderSide.none
+              : BorderSide(color: Palette.ink(dark).withValues(alpha: .28)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: Palette.ink(dark),
         contentTextStyle: TextStyle(
-          fontFamily: Palette.textFonts[Palette.textFont].$1,
+          fontFamily: face,
           fontSize: 12.5,
           color: Palette.paper(dark),
         ),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(softStyle ? 18 : 14),
+        ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: Palette.ink(dark),
           textStyle: TextStyle(
-            fontFamily: Palette.textFonts[Palette.textFont].$1,
-            fontWeight: FontWeight.w800,
+            fontFamily: face,
+            fontWeight: FontWeight.w700,
             fontSize: 13,
           ),
         ),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        enabledBorder: UnderlineInputBorder(
-          borderSide: BorderSide(
-            color: Palette.ink(dark).withValues(alpha: .4),
-          ),
-        ),
-        focusedBorder: UnderlineInputBorder(
-          borderSide: BorderSide(color: Palette.ink(dark), width: 1.6),
-        ),
-        hintStyle: TextStyle(color: Palette.soft(dark)),
-      ),
+      inputDecorationTheme: softStyle
+          ? InputDecorationTheme(
+              filled: true,
+              fillColor: dark
+                  ? const Color(0xFF16181D)
+                  : const Color(0xFFE2E4E9),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 13,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: Palette.red, width: 1.4),
+              ),
+              hintStyle: TextStyle(color: Palette.soft(dark)),
+            )
+          : InputDecorationTheme(
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(
+                  color: Palette.ink(dark).withValues(alpha: .4),
+                ),
+              ),
+              focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Palette.ink(dark), width: 1.6),
+              ),
+              hintStyle: TextStyle(color: Palette.soft(dark)),
+            ),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: Palette.ink(dark),
         selectionHandleColor: Palette.ink(dark),
@@ -209,18 +238,26 @@ class AvetApp extends ConsumerWidget {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? Colors.white
-              : Palette.soft(dark),
+              ? (softStyle && !dark ? const Color(0xFFF8F6F2) : Colors.white)
+              : (softStyle
+                    ? (dark ? const Color(0xFF504E4A) : const Color(0xFFF6F4F0))
+                    : Palette.soft(dark)),
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
               ? Palette.red
-              : Colors.transparent,
+              : (softStyle
+                    ? (dark ? const Color(0xFF151413) : const Color(0xFFC2BEB7))
+                    : Colors.transparent),
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
               ? Palette.red
-              : Palette.soft(dark),
+              : (softStyle
+                    ? (dark
+                          ? Colors.white.withValues(alpha: .08)
+                          : Colors.black.withValues(alpha: .06))
+                    : Palette.soft(dark)),
         ),
         thumbIcon: WidgetStateProperty.resolveWith(
           (states) => Icon(
@@ -229,7 +266,11 @@ class AvetApp extends ConsumerWidget {
                 : Icons.remove_rounded,
             color: states.contains(WidgetState.selected)
                 ? Palette.red
-                : Palette.paper(dark),
+                : (softStyle
+                      ? (dark
+                            ? const Color(0xFFBEB9B2)
+                            : const Color(0xFF6E6A63))
+                      : Palette.paper(dark)),
           ),
         ),
       ),
@@ -300,8 +341,9 @@ class AvetApp extends ConsumerWidget {
     Palette.bg = look.$8;
     Palette.textWeight = look.$10;
     Palette.textFont = look.$11;
-    digitStyleNow =
-        DigitStyle.values[look.$4.clamp(0, DigitStyle.values.length - 1)];
+    digitStyleNow = look.$6 == 4
+        ? DigitStyle.wide
+        : DigitStyle.values[look.$4.clamp(0, DigitStyle.values.length - 1)];
     return MaterialApp(
       navigatorKey: _rootNavigator,
       navigatorObservers: [_rootLog],

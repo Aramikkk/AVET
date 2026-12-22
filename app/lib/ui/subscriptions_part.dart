@@ -310,16 +310,25 @@ class _Subscription extends ConsumerWidget {
             onTap: () => _open(context, _SubDetails(url: x.url)),
             child: Container(
               padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-              decoration: BoxDecoration(
-                color: Palette.plate(dark),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: Palette.ink(
-                    dark,
-                  ).withValues(alpha: index == 0 ? .5 : .28),
-                  width: index == 0 ? 1.6 : 1,
-                ),
-              ),
+              decoration: Palette.style == 4
+                  ? SoftTokens.raisedDeco(
+                      dark,
+                      radius: 24,
+                      borderColor: index == 0 && !s.rules.noMain
+                          ? Palette.mark(dark).withValues(alpha: .45)
+                          : null,
+                      borderWidth: 1.4,
+                    )
+                  : BoxDecoration(
+                      color: Palette.plate(dark),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Palette.ink(
+                          dark,
+                        ).withValues(alpha: index == 0 ? .5 : .28),
+                        width: index == 0 ? 1.6 : 1,
+                      ),
+                    ),
               child: Row(
                 children: [
                   leading(x),
@@ -451,13 +460,15 @@ class _Subscription extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: 10),
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            decoration: BoxDecoration(
-              color: Palette.plate(dark),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: Palette.ink(dark).withValues(alpha: .28),
-              ),
-            ),
+            decoration: Palette.style == 4
+                ? SoftTokens.raisedDeco(dark, radius: 24)
+                : BoxDecoration(
+                    color: Palette.plate(dark),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: Palette.ink(dark).withValues(alpha: .28),
+                    ),
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -698,11 +709,13 @@ class _SubDetailsState extends ConsumerState<_SubDetails> {
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
-          color: Palette.plate(dark),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-        ),
+        decoration: Palette.style == 4
+            ? SoftTokens.raisedDeco(dark, radius: 24)
+            : BoxDecoration(
+                color: Palette.plate(dark),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: kids,
@@ -718,19 +731,23 @@ class _SubDetailsState extends ConsumerState<_SubDetails> {
     Widget chip(String label, bool on, VoidCallback tap) => GestureDetector(
       onTap: tap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: on
-              ? Palette.ink(dark).withValues(alpha: .14)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: on
-                ? Palette.ink(dark)
-                : Palette.ink(dark).withValues(alpha: .32),
-            width: on ? 1.6 : 1,
-          ),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: Palette.style == 4
+            ? (on
+                  ? SoftTokens.pillDeco(dark, radius: 14)
+                  : SoftTokens.recessedDeco(dark, radius: 14))
+            : BoxDecoration(
+                color: on
+                    ? Palette.ink(dark).withValues(alpha: .14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: on
+                      ? Palette.ink(dark)
+                      : Palette.ink(dark).withValues(alpha: .32),
+                  width: on ? 1.6 : 1,
+                ),
+              ),
         child: Text(label, style: mono(context, 12.5, weight: FontWeight.w700)),
       ),
     );
@@ -1127,11 +1144,13 @@ class _DeviceIdState extends ConsumerState<_DeviceId> {
     final dark = isDark(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Palette.plate(dark),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-      ),
+      decoration: Palette.style == 4
+          ? SoftTokens.raisedDeco(dark, radius: 24)
+          : BoxDecoration(
+              color: Palette.plate(dark),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1212,11 +1231,13 @@ class _Priority extends ConsumerWidget {
     );
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Palette.plate(dark),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
-      ),
+      decoration: Palette.style == 4
+          ? SoftTokens.raisedDeco(dark, radius: 24)
+          : BoxDecoration(
+              color: Palette.plate(dark),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Palette.ink(dark).withValues(alpha: .28)),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

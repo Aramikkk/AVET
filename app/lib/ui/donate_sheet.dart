@@ -1,4 +1,5 @@
 import 'package:avet/data/donation.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/toast.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
@@ -61,10 +62,12 @@ class _DonateSheet extends StatelessWidget {
               for (final card in donationCards) ...[
                 Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: ink.withValues(alpha: .28)),
-                  ),
+                  decoration: Palette.style == 4
+                      ? SoftTokens.recessedDeco(dark, radius: 22)
+                      : BoxDecoration(
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: ink.withValues(alpha: .28)),
+                        ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

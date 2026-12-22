@@ -58,6 +58,14 @@
   <img src="docs/showcase/atlas_1_home_lte.jpg?v=2349" width="85%" alt="Atlas Home on LTE">
 </p>
 
+### Sand Style
+
+A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card holds the power dial, speed tests, and mode switches.
+
+<p align="center">
+  <img src="docs/showcase/sand_home.jpg?v=2377" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+</p>
+
 ### Wide screens: foldables and car displays
 
 On an unfolded foldable the server card sits in the middle with the best servers of other countries at its sides over a full-screen map. On a car display or a phone held sideways the countries and the card are on the left, the map on the right.
@@ -89,7 +97,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>
 
-### Settings & Additional Styles (Glass, Mosaic, Studio)
+### Settings & Additional Styles (Sand, Glass, Mosaic, Studio)
 <p align="center">
   <img src="docs/showcase/settings_subscriptions.jpg?v=2349" width="90%" alt="Subscriptions & Servers"><br><br>
   <img src="docs/showcase/settings_auto_routing.jpg?v=2349" width="90%" alt="Auto-select, Routing & Ping"><br><br>
