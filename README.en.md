@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=1003" alt="AVET: an Android VPN client that knows which network you are on" width="100%">
+<img src="docs/showcase/hero.jpg?v=2378" alt="AVET: Android (all 5 styles), Windows and AVET Mini" width="100%">
 
 # AVET
 
@@ -20,9 +20,6 @@
 
 **[Download](https://github.com/Aramikkk/AVET/releases/latest)** · **[Features](#key-features)** · **[Screenshots](#interface)** · **[Architecture](#architecture)** · **[Build](#building-from-source)** · **[Discussions](https://github.com/Aramikkk/AVET/discussions)** · **[Русский](README.md)**
 
-<br>
-<img src="docs/home_anim.gif?v=2350" width="300" alt="AVET Home Screen (Atlas style)">
-
 </div>
 
 ---
@@ -36,7 +33,7 @@
 | **Smart Auto-Selection** | Four modes: Optimal, Fast, Stable, and Smart. Scores servers by speed, stability, and usage habits and avoids polling sleeping nodes to save battery. |
 | **Per-App / Per-Site Multi-Servers** | Assigns the best dedicated server for YouTube, Telegram, Instagram, AI services, and custom apps/domains—with isolated latency history and separate Wi-Fi/LTE pools. |
 | **Living or travelling abroad** | Pick your country: everything goes direct, while Russian apps, banks, marketplaces and .ru sites go through a VPN server in Russia. For countries where little opens directly (China, Iran, Turkmenistan, Myanmar) it is the other way round: everything through the VPN, local sites direct. |
-| **Protocols & Subscriptions** | VLESS, VMess, Trojan, Shadowsocks, Hysteria/Hysteria2 (with port hopping), WireGuard, REALITY, XHTTP, ECH, SHA-256 cert pinning, mux, IPv6. Supports multiple subscriptions (`clash://`, `sing-box://`, `v2rayng://`, `hiddify://`, `sub://`), fast TCP pre-checks, and in-tunnel subscription refresh. |
+| **Protocols & Subscriptions** | VLESS, VMess, Trojan, Shadowsocks, Hysteria/Hysteria2 (with port hopping), WireGuard, REALITY, XHTTP, ECH, SHA-256 cert pinning, mux, IPv6. Supports multiple subscriptions (`clash://`, `sing-box://`, `v2rayng://`, `hiddify://`, `sub://`), manual IP/CIDR rules in Sites, fast TCP pre-checks, and in-tunnel subscription refresh. |
 | **Telemetry & Power Saving** | Background speed/ping/loss history, traffic treemap, live flow topology, ad/phishing/miner blocking, LAN proxy sharing, Superlite & Night modes, core memory cap, and clipboard settings backup. |
 
 ---
@@ -63,8 +60,16 @@
 A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card holds the power dial, speed tests, and mode switches.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2377" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+  <img src="docs/showcase/sand_home.jpg?v=2378" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
 </p>
+
+<details>
+<summary>Home screen animation (GIF, 4.3 MB)</summary>
+<br>
+<p align="center">
+  <img src="docs/home_anim.gif?v=2350" width="300" alt="AVET Home Screen (Atlas style)">
+</p>
+</details>
 
 ### Wide screens: foldables and car displays
 
@@ -86,24 +91,41 @@ Power saving: the home screen keeps the map, the server card and the key figures
 
 Choose the country you are in at the top of *Settings → Routing*. Everything goes direct, while Russian apps, banks, marketplaces and .ru / .su / .рф sites go through a VPN server in Russia (your subscription needs a working one; whitelist-bypass servers are not used abroad). In heavily filtered countries (China, Iran, Turkmenistan, Myanmar) everything goes through the VPN and local sites go direct. One switch turns this off, the app offers to change routes when the phone's network is in another country, and you can pick or search any city for the map.
 
+<details>
+<summary>Show screenshots for routes abroad</summary>
+<br>
 <p align="center">
   <img src="docs/showcase/abroad_routing.jpg?v=2349" width="85%" alt="Choosing a country, routes for Armenia, choosing a city"><br><br>
   <img src="docs/showcase/abroad_home.jpg?v=2349" width="85%" alt="Home with routes for Armenia: Yerevan on the map">
 </p>
+</details>
 
 ### Statistics, Connections, Topology & Traffic Map
+<details>
+<summary>Show statistics and traffic map screenshots</summary>
+<br>
 <p align="center">
   <img src="docs/showcase/atlas_2_stats.jpg?v=2349" width="85%" alt="Statistics"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>
+</details>
 
-### Settings & Additional Styles (Sand, Glass, Mosaic, Studio)
+### Settings & All 5 Styles (Glass, Mosaic, Studio, Atlas, Sand)
+5 styles, 3 depth modes, 7 backgrounds, 50 accent colours (scroll strip picker; soft tint in Atlas), 8 fonts, text scaling, light mode, and accent-matched launcher icon.
+
+<details>
+<summary>Show settings screenshots</summary>
+<br>
 <p align="center">
   <img src="docs/showcase/settings_subscriptions.jpg?v=2349" width="90%" alt="Subscriptions & Servers"><br><br>
   <img src="docs/showcase/settings_auto_routing.jpg?v=2349" width="90%" alt="Auto-select, Routing & Ping"><br><br>
   <img src="docs/showcase/settings_general.jpg?v=2349" width="90%" alt="DNS, Power Saving & General"><br><br>
-  <img src="docs/showcase/settings_themes.jpg?v=2349" width="90%" alt="Themes"><br><br>
-  <img src="docs/showcase/styles.jpg?v=2349" width="90%" alt="Glass, Mosaic & Studio">
+  <img src="docs/showcase/settings_themes.jpg?v=2349" width="90%" alt="Themes">
+</p>
+</details>
+
+<p align="center">
+  <img src="docs/showcase/styles.jpg?v=2378" width="95%" alt="All 5 AVET styles: Glass, Mosaic, Studio, Atlas and Sand">
 </p>
 
 ---
@@ -123,6 +145,9 @@ The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit
 <p align="center">
   <img src="docs/showcase/pc_home.jpg?v=2369" width="92%" alt="AVET for Windows: home">
 </p>
+<details>
+<summary>Show Windows statistics, connections, topology and traffic screenshots</summary>
+<br>
 <p align="center">
   <img src="docs/showcase/pc_stats.jpg?v=2368" width="46%" alt="Statistics">
   <img src="docs/showcase/pc_connections.jpg?v=2368" width="46%" alt="Connections by program">
@@ -131,6 +156,7 @@ The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit
   <img src="docs/showcase/pc_topology.jpg?v=2368" width="46%" alt="Topology">
   <img src="docs/showcase/pc_traffic.jpg?v=2368" width="46%" alt="Traffic map">
 </p>
+</details>
 
 **Install:** download `AVET-Setup-<version>.exe` from [Releases](https://github.com/Aramikkk/AVET/releases/latest). The installer is not code-signed yet, so Windows may show “Windows protected your PC”: choose **More info → Run anyway** (the checksum is in the `.sha256` file). Administrator rights are required to create the system-wide tunnel. The interface is in Russian.
 
@@ -170,7 +196,7 @@ A light version with just the essentials: one big button and a list of countries
   - `xhttp/` — XHTTP transport (including HTTP/3);
   - `pin/` & `timeout/` — SHA-256 TLS pinning and granular probe timeouts.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PRIVACY.md](docs/PRIVACY.md) for details.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PRIVACY.md](docs/PRIVACY.md) for details. In the **Sand** style, approximate geolocation is not requested (it is only used optionally for the Atlas map).
 
 ---
 
@@ -195,6 +221,14 @@ Full build and signing instructions are in [docs/BUILDING.md](docs/BUILDING.md).
 ## Where it was tested
 
 AVET was made by its developer for himself and every build was tried on his own Samsung Galaxy Z Fold7. All the tests ran on a [Sigma](https://sigmagate.link/) subscription. This is not an ad: AVET is tied to no service and works with any provider's subscription.
+
+---
+
+## Changelog & Contributing
+
+- Full version history: [CHANGELOG.md](CHANGELOG.md).
+- Bug reports and feature ideas: [Issues](https://github.com/Aramikkk/AVET/issues) / [Discussions](https://github.com/Aramikkk/AVET/discussions).
+- Security policy: [SECURITY.md](SECURITY.md) · Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
