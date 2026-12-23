@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:avet/config/config_builder.dart';
 import 'package:avet/platform/windows_config.dart';
@@ -132,5 +133,48 @@ proxies:
     expect(Engine.isInsecureServer({'tls': {'enabled': true, 'insecure': true}}), isTrue);
     expect(Engine.isInsecureServer({'tls': {'enabled': true, 'insecure': false}}), isFalse);
     expect(Engine.isInsecureServer({'type': 'shadowsocks'}), isFalse);
+  });
+
+  test('SubscriptionFetch.fetch sends raw deviceId first and falls back to scoped hwid on split device-limit decoy', () async {
+    final seenHwids = <String?>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    const deviceId = 'origdeviceid0123456789abcdef0123';
+    final url = 'http://127.0.0.1:${server.port}/sub';
+    final scoped = SubscriptionFetch.hwidFor(deviceId, url);
+    expect(scoped, isNot(deviceId));
+
+    final decoyBody = base64Encode(
+      utf8.encode(
+        'vless://11111111-1111-1111-1111-111111111111@0.0.0.0:1#${Uri.encodeComponent('Достигнут предел')}\n'
+        'vless://11111111-1111-1111-1111-111111111111@0.0.0.0:1#${Uri.encodeComponent('количества устройств')}\n',
+      ),
+    );
+    final realBody = base64Encode(
+      utf8.encode(
+        'vless://11111111-1111-1111-1111-111111111111@198.51.100.10:443?security=tls#${Uri.encodeComponent('🇩🇪 Германия')}\n',
+      ),
+    );
+
+    server.listen((req) {
+      final h = req.headers.value('x-hwid');
+      seenHwids.add(h);
+      req.response.statusCode = 200;
+      if (h == deviceId) {
+        req.response.write(decoyBody);
+      } else if (h == scoped) {
+        req.response.write(realBody);
+      } else {
+        req.response.write(decoyBody);
+      }
+      req.response.close();
+    });
+
+    final got = await SubscriptionFetch.fetch(url, deviceId: deviceId);
+    expect(seenHwids.first, deviceId);
+    expect(seenHwids, contains(scoped));
+    expect(SubscriptionFetch.isDecoy(got.servers), isFalse);
+    expect(got.servers.length, 1);
   });
 }

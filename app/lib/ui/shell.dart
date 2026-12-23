@@ -144,6 +144,9 @@ class _ShellState extends ConsumerState<Shell>
             state == AppLifecycleState.hidden)) {
       engine.setForeground(false);
     }
+    if (state == AppLifecycleState.paused) {
+      Frozen.invalidate();
+    }
     if (state == AppLifecycleState.resumed) {
       engine.setForeground(true);
       unawaited(ref.read(engineProvider.notifier).checkConnect());
@@ -352,7 +355,7 @@ class _ShellState extends ConsumerState<Shell>
             scale: 1 - .06 * t,
             // (its own motions wait meanwhile: a moving screen would be pictured anew at every frame)
             child: Frozen(
-              frozen: t > 0,
+              frozen: t > 0 && t < 1,
               child: TickerMode(enabled: t == 0, child: scaffold!),
             ),
           );

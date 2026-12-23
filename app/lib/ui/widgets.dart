@@ -975,7 +975,10 @@ Future<void> openPage(
                         opacity: shown,
                         child: Transform.scale(
                           scale: scale,
-                          child: Frozen(frozen: v < 1 || s > 0, child: page!),
+                          child: Frozen(
+                            frozen: (v > 0 && v < 1) || (s > 0 && s < 1),
+                            child: page!,
+                          ),
                         ),
                       );
                     },

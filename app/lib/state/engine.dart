@@ -2351,6 +2351,7 @@ class Engine extends Notifier<EngineState> {
       setRules(state.rules.copyWith(landAsked: netCountry.value));
 
   DateTime _openTestAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _networkChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// The app came to the front: the servers are measured if the setting says so.
   Future<void> opened() async {
@@ -2362,9 +2363,13 @@ class Engine extends Notifier<EngineState> {
         (lte ? r.strategyLte : r.strategy) == 3 &&
         (lte ? r.sleepLte : r.sleepWifi);
     if (!state.on || !(r.pingOnOpen || sleeps)) return;
+    final now = DateTime.now();
+    // Skip redundant full probe right after a network switch (the service already debounces testGroup for it).
+    if (now.difference(_networkChangedAt) < const Duration(seconds: 20)) {
+      return;
+    }
     // (with the sleeping on, all of them at most once in a quarter of an hour: a forced test wakes every server for the
     // warm time, the app is opened dozens of times a day, and the sleeping hardly ever came)
-    final now = DateTime.now();
     if (sleeps && now.difference(_openTestAt) < const Duration(minutes: 15)) {
       return;
     }
@@ -3265,45 +3270,61 @@ class Engine extends Notifier<EngineState> {
       final at = subs.indexWhere((x) => x.url == url);
       // what the user chose for it stays: its name, the countries switched off, the ones marked as whitelist
       final old = at < 0 ? null : subs[at];
-      final info = SubInfo(
-        url,
-        custom: old?.custom,
-        enabled: old?.enabled ?? true,
-        bs: old?.bs,
-        spares: old?.spares,
-        off: old?.off,
-        offLte: old?.offLte,
-        offSpare: old?.offSpare,
-        agent: got.agent,
-        used: SubscriptionFetch.lastUsed,
-        total: SubscriptionFetch.lastTotal,
-        title: got.title,
-        expire: got.expire,
-        body: got.body,
-        at: DateTime.now().millisecondsSinceEpoch,
-        hours: old?.hours ?? 0,
-        web: SubscriptionFetch.lastWeb,
-        support: SubscriptionFetch.lastSupport,
-      );
-      if (at < 0) {
-        subs.add(info);
-      } else {
-        subs[at] = info;
-      }
-      _apply(subs);
-      _saveSubs();
       final decoy = SubscriptionFetch.isDecoy(got.servers);
-      ok = !decoy;
+      final hadGoodBody =
+          old != null &&
+          old.body.isNotEmpty &&
+          !SubscriptionFetch.isDecoy(Links.parseSubscription(old.body));
       final said = SubscriptionFetch.messages(got.body).join(' · ');
-      state = state.copyWith(
-        note: decoy ? 'Провайдер: $said' : 'Серверов: ${state.servers.length}',
-      );
-      if (notify) {
-        toast(
-          decoy
-              ? 'Провайдер не отдал серверы: $said'
-              : 'Подписка обновлена · серверов: ${state.servers.length}',
+      if (decoy && hadGoodBody) {
+        ok = false;
+        final subLabel = shortSub(old.name);
+        final msg =
+            '${subLabel.isEmpty ? 'Подписка' : subLabel}: провайдер не отдал серверы ($said)';
+        state = state.copyWith(note: msg);
+        if (notify) toast(msg);
+      } else {
+        final info = SubInfo(
+          url,
+          custom: old?.custom,
+          enabled: old?.enabled ?? true,
+          bs: old?.bs,
+          spares: old?.spares,
+          off: old?.off,
+          offLte: old?.offLte,
+          offSpare: old?.offSpare,
+          agent: got.agent,
+          used: SubscriptionFetch.lastUsed,
+          total: SubscriptionFetch.lastTotal,
+          title: got.title,
+          expire: got.expire,
+          body: got.body,
+          at: DateTime.now().millisecondsSinceEpoch,
+          hours: old?.hours ?? 0,
+          web: SubscriptionFetch.lastWeb,
+          support: SubscriptionFetch.lastSupport,
         );
+        if (at < 0) {
+          subs.add(info);
+        } else {
+          subs[at] = info;
+        }
+        _apply(subs);
+        _saveSubs();
+        ok = !decoy;
+        final subLabel = shortSub(info.name);
+        state = state.copyWith(
+          note: decoy
+              ? '${subLabel.isEmpty ? 'Провайдер' : subLabel}: $said'
+              : 'Серверов: ${state.servers.length}',
+        );
+        if (notify) {
+          toast(
+            decoy
+                ? '${subLabel.isEmpty ? 'Провайдер не отдал серверы' : '$subLabel: провайдер не отдал серверы'}: $said'
+                : 'Подписка обновлена · серверов: ${state.servers.length}',
+          );
+        }
       }
     } catch (e) {
       // without the VPN the address may be blocked: the app's own requests go through the tunnel once it is up
@@ -4388,6 +4409,8 @@ class Engine extends Notifier<EngineState> {
         unawaited(_relocate());
       }
       if (network != state.network) {
+        _networkChangedAt = DateTime.now();
+        _speedBase = null;
         unawaited(_loadHomeCountry());
         if (!state.rules.superLight) unawaited(_relocate());
         // another kind of network: its speed (once the servers have moved to it)
@@ -5363,7 +5386,10 @@ class Engine extends Notifier<EngineState> {
         !_foreground ||
         state.network == 'mobile' ||
         state.rules.superLight ||
-        speed.value.running) {
+        speed.value.running ||
+        _lineUnsteady ||
+        DateTime.now().difference(_networkChangedAt) <
+            const Duration(seconds: 30)) {
       return;
     }
     final last = state.pings.length > 10
@@ -5376,6 +5402,7 @@ class Engine extends Notifier<EngineState> {
     final avg = answered.reduce((a, b) => a + b) / answered.length;
     final base = _speedBase;
     if (base == null) {
+      if (lost > 0 || avg > 600) return;
       _speedBase = avg;
       return;
     }
@@ -5389,7 +5416,7 @@ class Engine extends Notifier<EngineState> {
       return;
     }
     diag(
-      'speed: the line got worse (${avg.round()} ms, usual ${base.round()}), measured again',
+      'speed: the line got worse (avg=${avg.round()} ms, usual=${base.round()} ms, lost=$lost/${last.length}), measured again',
     );
     unawaited(_measureWhenSteady());
   }
@@ -5774,13 +5801,18 @@ class Engine extends Notifier<EngineState> {
       } catch (e) {
         diag('speed: download failed ${e.runtimeType}');
       }
-      // upload: the time until the server has the whole body and answers. (The phone takes megabytes into its send
-      // buffer at once, so a fixed 5 MB did not reach the server in time on a slow LTE upload and failed every time.)
-      // A quarter megabyte first tells the line's rough speed, then a body of about three seconds of it is timed.
+      // Upload: use a fresh dedicated HttpClient (never reusing the download client whose streams were just cancelled
+      // mid-flight, which triggered SocketException on LTE). Retry the 256 KB probe once, and fall back to the probe
+      // result if the larger second pass drops.
+      HttpClient newUpClient() => HttpClient()
+        ..connectionTimeout = const Duration(seconds: 6)
+        ..idleTimeout = const Duration(seconds: 6)
+        ..findProxy = ((_) => 'DIRECT');
+      HttpClient? upClient;
       try {
-        Future<double> post(int size) async {
+        Future<double> post(HttpClient hc, int size) async {
           final watch = Stopwatch()..start();
-          final req = await client.postUrl(
+          final req = await hc.postUrl(
             Uri.parse('https://speed.cloudflare.com/__up'),
           );
           req.headers.contentType = ContentType('application', 'octet-stream');
@@ -5792,24 +5824,52 @@ class Engine extends Notifier<EngineState> {
         }
 
         const probe = 256 * 1024;
-        final first = await post(probe);
+        upClient = newUpClient();
+        _speedClient = upClient;
+        double first;
+        try {
+          first = await post(upClient, probe);
+        } on SocketException {
+          if (_speedCancelled) rethrow;
+          upClient.close(force: true);
+          upClient = newUpClient();
+          _speedClient = upClient;
+          first = await post(upClient, probe);
+        }
         final rough = probe / first; // bytes a second
+        final probeMbit = probe * 8 / first / 1e6;
         // (the first one also opens the connection, so it reads slow: the second, on the same connection, is what counts,
         // unless the line is so slow that the first one already took four seconds)
         if (first > 4) {
-          up = probe * 8 / first / 1e6;
+          up = probeMbit;
         } else {
-          final size = (rough * 8)
-              .clamp(probe * 1.0, (manual ? 12.0 : 4.0) * 1024 * 1024)
+          final mobile = state.network == 'mobile';
+          final size = (rough * (mobile ? 4 : 8))
+              .clamp(
+                probe * 1.0,
+                (mobile ? 2.0 : (manual ? 12.0 : 4.0)) * 1024 * 1024,
+              )
               .round();
-          final s = await post(size);
-          if (s > 0) up = size * 8 / s / 1e6;
-          diag(
-            'speed: upload ${(first * 1000).round()} ms for 256 KB, then ${(s * 1000).round()} ms for ${(size / 1024).round()} KB',
-          );
+          try {
+            final s = await post(upClient, size);
+            up = s > 0 ? (size * 8 / s / 1e6) : probeMbit;
+            diag(
+              'speed: upload ${(first * 1000).round()} ms for 256 KB, then ${(s * 1000).round()} ms for ${(size / 1024).round()} KB',
+            );
+          } catch (e) {
+            if (!_speedCancelled) {
+              up = probeMbit;
+              diag(
+                'speed: upload second pass failed (${e.runtimeType}), using 256 KB probe',
+              );
+            }
+          }
         }
       } catch (e) {
         if (!_speedCancelled) diag('speed: upload failed ${e.runtimeType}');
+      } finally {
+        upClient?.close(force: true);
+        if (identical(_speedClient, upClient)) _speedClient = null;
       }
     } finally {
       client.close(force: true);

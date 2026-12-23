@@ -262,4 +262,48 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(Frozen.holding, 0);
   });
+
+  testWidgets('Frozen releases holding state cleanly when unfreezing and when route settles occluded', (
+    tester,
+  ) async {
+    final oldStyle = Palette.style;
+    Palette.style = 4;
+    addTearDown(() => Palette.style = oldStyle);
+
+    Widget wrap(bool frozen) => MaterialApp(
+      home: Frozen(
+        frozen: frozen,
+        child: const ColoredBox(
+          color: Colors.blue,
+          child: SizedBox(width: 40, height: 40),
+        ),
+      ),
+    );
+    await tester.pumpWidget(wrap(true));
+    await tester.pump();
+    expect(Frozen.holding, 1);
+
+    await tester.pumpWidget(wrap(false));
+    await tester.pump();
+    expect(Frozen.holding, 0);
+
+    // Push two routes via openPage and let transitions finish: covered routes must NOT keep holding snapshots.
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        home: const Scaffold(body: SizedBox(width: 100, height: 100)),
+      ),
+    );
+    openPage(navKey.currentContext!, const Scaffold(body: Text('P1')));
+    await tester.pumpAndSettle();
+    expect(Frozen.holding, 0);
+
+    openPage(navKey.currentContext!, const Scaffold(body: Text('P2')));
+    await tester.pumpAndSettle();
+    expect(Frozen.holding, 0);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

@@ -79,14 +79,15 @@ abstract final class SubscriptionFetch {
   static final _marks = RegExp(
     r'не\s+поддерживается|скачайте|установите\s+приложение|переустановите|not\s+supported|unsupported|'
     r'download\s+(the\s+)?(happ|app)|use\s+happ|please\s+use|обновите\s+приложение|missing[-\s]?hwid|'
-    r'идентификатор\s+устройства|лимит\s+устройств|device\s+limit|подписка\s+не\s+ваша|освободить\s+место|'
+    r'идентификатор\s+устройства|достигнут\s+предел|предел.{0,24}устройств|лимит.{0,24}устройств|'
+    r'device\s+limit|подписка\s+не\s+ваша|освободить\s+место|'
     r'требуется\s+заголовок|устройство\s+не\s+поддерживается|hwid',
     caseSensitive: false,
     unicode: true,
   );
 
   static final _limit = RegExp(
-    r'лимит\s+устройств|предел\s+(количества\s+)?устройств|device\s+limit|hwid\s+limit',
+    r'достигнут\s+предел|лимит.{0,24}устройств|предел.{0,24}устройств|device\s+limit|hwid\s+limit',
     caseSensitive: false,
     unicode: true,
   );
@@ -259,7 +260,9 @@ abstract final class SubscriptionFetch {
     String prefer = '',
   }) async {
     final scopedId = hwidFor(deviceId, url);
-    final ids = scopedId == deviceId ? [deviceId] : [scopedId, deviceId];
+    // Always try the install's original deviceId first so existing users keep their slot
+    // and manual setDeviceId works; fall back to host-scoped id only if the provider reports a limit.
+    final ids = scopedId == deviceId ? [deviceId] : [deviceId, scopedId];
     ({
       String body,
       String agent,
@@ -346,9 +349,9 @@ abstract final class SubscriptionFetch {
               return got;
             }
             first ??= got;
-            // the device limit is the provider's answer to this hwid: fall back to legacy shared id if available
+            // the device limit is the provider's answer to this hwid: fall back to the alternate id if available
             if (decoy && _limit.hasMatch(messages(body).join(' '))) {
-              if (hwid != deviceId) {
+              if (hwid != ids.last) {
                 hitLimit = true;
                 break;
               }

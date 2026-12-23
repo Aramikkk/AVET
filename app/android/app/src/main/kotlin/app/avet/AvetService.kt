@@ -42,6 +42,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -99,6 +101,9 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val reloads = Executors.newSingleThreadExecutor()
     private var pendingSwitch: Runnable? = null
+    private var pendingTestGroup: Runnable? = null
+    @Volatile private var lastTestGroupKind = ""
+    @Volatile private var lastTestGroupAt = 0L
 
     /** The last start, kept while the VPN is wanted: the system starts the service again from it if it killed the process. */
     private val resumeFile by lazy { File(filesDir, "resume.json") }
@@ -252,6 +257,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun onNetwork(kind: String) {
         pendingSwitch?.let { main.removeCallbacks(it) }
         pendingSwitch = null
+        pendingTestGroup?.let { main.removeCallbacks(it) }
+        pendingTestGroup = null
         if (!running || kind == network) return
         val task = Runnable {
             pendingSwitch = null
@@ -265,8 +272,28 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                     note("I", "servers switched to $kind")
                     // (the text of before names the other network and its server)
                     main.post { noticeExtra = null; showNotice(kind) }
-                    // the new network's servers measured at once, so Auto takes the best of them
-                    testGroup("auto-$kind")
+                    // Debounce full group probes so rapid Wi-Fi <-> LTE flapping doesn't trigger thread bursts.
+                    main.post {
+                        pendingTestGroup?.let { main.removeCallbacks(it) }
+                        val probe = Runnable {
+                            pendingTestGroup = null
+                            if (!running || network != kind || kindOf(currentUnderlying()) != kind) return@Runnable
+                            val now = System.currentTimeMillis()
+                            if (lastTestGroupKind == kind && now - lastTestGroupAt < 12_000L) return@Runnable
+                            lastTestGroupKind = kind
+                            lastTestGroupAt = now
+                            reloads.execute {
+                                if (!running || network != kind) return@execute
+                                try {
+                                    testGroup("auto-$kind")
+                                } catch (e: Exception) {
+                                    note("E", "testGroup $kind failed", e)
+                                }
+                            }
+                        }
+                        pendingTestGroup = probe
+                        main.postDelayed(probe, 2_500L)
+                    }
                     main.postDelayed({ refreshNotice() }, 6000)
                 } catch (e: Exception) {
                     note("E", "switch to $kind failed", e)
@@ -573,6 +600,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         main.removeCallbacks(watch)
         pendingSwitch?.let { main.removeCallbacks(it) }
         pendingSwitch = null
+        pendingTestGroup?.let { main.removeCallbacks(it) }
+        pendingTestGroup = null
         try { server?.closeService() } catch (_: Exception) {}
         try { server?.close() } catch (_: Exception) {}
         server = null
@@ -810,7 +839,13 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
      * The device's own DNS, asked on the network the traffic goes out by (not through the VPN): the core finds the
      * servers' addresses with it.
      */
-    private val dnsExecutor = Executors.newCachedThreadPool()
+    private val dnsExecutor = ThreadPoolExecutor(
+        0,
+        8,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue<Runnable>(),
+    )
     private val systemDns = object : LocalDNSTransport {
         override fun raw() = Build.VERSION.SDK_INT >= 29
 
@@ -831,7 +866,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                     }
                 },
             )
-            if (!done.await(10, TimeUnit.SECONDS)) {
+            if (!done.await(4, TimeUnit.SECONDS)) {
                 cancel.cancel()
                 throw Exception("DNS timeout")
             }
