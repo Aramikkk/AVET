@@ -60,7 +60,7 @@
 A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card holds the power dial, speed tests, and mode switches.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2380" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+  <img src="docs/showcase/sand_home.jpg?v=2381" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
 </p>
 
 ### Home Screen Widgets (Android)
@@ -68,7 +68,7 @@ A new tactile look built around two symmetrical matte sculpted blocks — warm s
 Four fixed-size formats (`1×1`, `2×1`, `4×1`, `4×2`) automatically styled to match all 5 app themes, manual Day/Night mode and accent color — with oversized touch targets, vector flags, and a 24-slot signal bar on the `4×2` card.
 
 <p align="center">
-  <img src="docs/showcase/widgets.jpg?v=2380" width="76%" alt="4 fixed Android home screen widgets">
+  <img src="docs/showcase/widgets.jpg?v=2381" width="76%" alt="4 fixed Android home screen widgets">
 </p>
 
 <details>
@@ -113,7 +113,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 <summary>Show statistics, topology and traffic map screenshots</summary>
 <br>
 <p align="center">
-  <img src="docs/showcase/sand_topology.jpg?v=2380" width="85%" alt="Redesigned calm-flow Topology: dark and light themes"><br><br>
+  <img src="docs/showcase/sand_topology.jpg?v=2381" width="85%" alt="Redesigned calm-flow Topology: dark and light themes"><br><br>
   <img src="docs/showcase/atlas_2_stats.jpg?v=2349" width="85%" alt="Statistics"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>
