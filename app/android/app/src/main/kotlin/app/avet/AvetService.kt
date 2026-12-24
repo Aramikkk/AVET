@@ -54,6 +54,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     companion object {
         const val ACTION_START = "app.avet.START"
         const val ACTION_STOP = "app.avet.STOP"
+        const val ACTION_NEXT = "app.avet.NEXT"
+        const val ACTION_RESUME_HOME = "app.avet.RESUME_HOME"
         const val EXTRA_CONFIG = "config"
 
         /** the name of a file in the app's own folder that holds the config, the secret and the memory (see onStartCommand) */
@@ -64,7 +66,50 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         private const val NOTICE_ID = 1
 
         @Volatile var running = false
+        @Volatile var connecting = false
+        @Volatile var pausedHome = false
+        @Volatile var currentLabel = ""
+        @Volatile var currentFlag = ""
+        @Volatile var currentPing: Int? = null
+        @Volatile var currentLoss: Int = 0
+        @Volatile var currentSub = ""
+        @Volatile var recentPings: IntArray = IntArray(0)
         @Volatile var startedAt = 0L
+
+        fun appendPingSample(delayMs: Int) {
+            val prev = recentPings
+            val next = if (prev.size >= 24) {
+                IntArray(24) { i -> if (i == 23) delayMs else prev[prev.size - 23 + i] }
+            } else {
+                prev + delayMs
+            }
+            recentPings = next
+        }
+
+        /** Extracts a leading flag emoji (2 regional indicator codepoints) and clean label text. */
+        fun splitFlagAndTitle(raw: String): Pair<String, String> {
+            val s = raw.trim()
+            val codes = ArrayList<Int>(2)
+            var i = 0
+            while (i < s.length) {
+                val cp = s.codePointAt(i)
+                val step = Character.charCount(cp)
+                if (cp in 0x1F1E6..0x1F1FF) {
+                    codes.add(cp)
+                    if (codes.size == 2) {
+                        val flag = String(intArrayOf(codes[0], codes[1]), 0, 2)
+                        val title = s.removeRange(i + step - (Character.charCount(codes[0]) + step), i + step)
+                            .replace(Regex("^\\s+|\\s+$"), "")
+                            .replace(Regex("\\s+"), " ")
+                        return Pair(flag, if (title.isNotEmpty()) title else s)
+                    }
+                } else {
+                    codes.clear()
+                }
+                i += step
+            }
+            return Pair("", s)
+        }
 
         /** whether the app's screen is in front: then it keeps the statistics itself, else the collector does */
         @Volatile var uiForeground = false
@@ -102,8 +147,30 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     private val reloads = Executors.newSingleThreadExecutor()
     private var pendingSwitch: Runnable? = null
     private var pendingTestGroup: Runnable? = null
+    private var pendingHomeCheck: Runnable? = null
+    @Volatile private var homeManualOverrideGw = ""
+    @Volatile private var homeWatchCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var lastTestGroupKind = ""
     @Volatile private var lastTestGroupAt = 0L
+    @Volatile private var lastBgServer = ""
+    @Volatile private var lastBgNet = ""
+    @Volatile private var lastBgPing: Int? = null
+    private var screenOnRegistered = false
+
+    private fun isScreenOn(): Boolean =
+        getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+
+    private val screenOnWatch = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_ON) return
+            if (running) {
+                AvetWidget.updateAll(this@AvetService, force = true)
+                refreshNotice()
+            } else if (pausedHome) {
+                AvetWidget.updateAll(this@AvetService, force = true)
+            }
+        }
+    }
 
     /** The last start, kept while the VPN is wanted: the system starts the service again from it if it killed the process. */
     private val resumeFile by lazy { File(filesDir, "resume.json") }
@@ -180,12 +247,37 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         Diag.log("I service: onStartCommand action=${intent?.action} restart=${intent == null}")
         if (intent?.action == ACTION_STOP) {
             userStop = true
+            connecting = false
+            pausedHome = false
+            homeManualOverrideGw = ""
+            unregisterHomeWatch()
             clearResume()
             stopCore()
+            AvetWidget.updateAll(this, force = true)
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_NEXT) {
+            if (running && !pausedHome) {
+                reloads.execute { switchNextServer() }
+            }
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_RESUME_HOME) {
+            homeManualOverrideGw = wifiGateway()
+            reloads.execute { resumeFromHome() }
+            return START_STICKY
+        }
         userStop = false
+        pausedHome = false
+        unregisterHomeWatch()
+        val (homeOn, homes) = homeSettings()
+        val currentGw = wifiGateway()
+        if (homeOn && currentGw.isNotEmpty() && homes.contains(currentGw)) {
+            homeManualOverrideGw = currentGw
+        } else {
+            homeManualOverrideGw = ""
+        }
         var cfg = intent?.getStringExtra(EXTRA_CONFIG)
         var key = intent?.getStringExtra(EXTRA_SECRET) ?: ""
         var memory = intent?.getIntExtra("memoryMb", 450) ?: 450
@@ -219,6 +311,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         config = withMemoryLimit(cfg!!)
         secret = key
         switches = 0
+        connecting = true
         val kind = kindOf(currentUnderlying())
         noticeExtra = null
         showNotice(kind)
@@ -229,14 +322,19 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun onRevoke() {
         Diag.log("W service: the VPN permission was revoked")
         userStop = true
+        pausedHome = false
+        homeManualOverrideGw = ""
+        unregisterHomeWatch()
         clearResume()
         stopCore()
+        AvetWidget.updateAll(this, force = true)
         stopSelf()
     }
 
     override fun onDestroy() {
         Diag.log("I service: onDestroy (userStop=$userStop)")
         instance = null
+        unregisterHomeWatch()
         stopCore()
         super.onDestroy()
     }
@@ -259,6 +357,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         pendingSwitch = null
         pendingTestGroup?.let { main.removeCallbacks(it) }
         pendingTestGroup = null
+        scheduleHomeCheck(800L)
         if (!running || kind == network) return
         val task = Runnable {
             pendingSwitch = null
@@ -307,18 +406,243 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private var ticks = 0
 
-    /** Every 10 s while running: the servers follow the network even if a change was not reported. */
+    /** Every 10 s while running (or paused at home): keep servers aligned with network and manage home Wi-Fi pause. */
     private val watch = object : Runnable {
         override fun run() {
-            if (!running) return
-            val kind = kindOf(currentUnderlying())
-            if (currentUnderlying() != null && kind != network && pendingSwitch == null) {
-                note("I", "check: network is $kind, servers are for $network")
-                onNetwork(kind)
+            if (!running && !pausedHome) return
+            checkHomePause()
+            if (running) {
+                val kind = kindOf(currentUnderlying())
+                if (currentUnderlying() != null && kind != network && pendingSwitch == null) {
+                    note("I", "check: network is $kind, servers are for $network")
+                    onNetwork(kind)
+                }
+                if (++ticks % 3 == 0) refreshNotice()
+                if (ticks % 2 == 0) rescue.tick(currentUnderlying() != null)
             }
-            if (++ticks % 3 == 0) refreshNotice()
-            if (ticks % 2 == 0) rescue.tick(currentUnderlying() != null)
             main.postDelayed(this, 10_000)
+        }
+    }
+
+    private fun wifiGateway(): String {
+        return try {
+            @Suppress("DEPRECATION")
+            for (n in connectivity.allNetworks) {
+                val caps = connectivity.getNetworkCapabilities(n) ?: continue
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                val lp = connectivity.getLinkProperties(n) ?: continue
+                for (r in lp.routes) {
+                    if (r.isDefaultRoute && r.gateway != null) {
+                        val addr = r.gateway!!.hostAddress ?: ""
+                        if (addr.isNotEmpty()) return addr
+                    }
+                }
+            }
+            ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun homeSettings(): Pair<Boolean, Set<String>> {
+        return try {
+            val file = File(filesDir, "rules.json")
+            if (!file.exists()) return Pair(false, emptySet())
+            val j = org.json.JSONObject(file.readText())
+            val enabled = j.optBoolean("homePause", false)
+            val arr = j.optJSONArray("homes") ?: return Pair(enabled, emptySet())
+            val set = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val v = arr.optString(i, "").trim()
+                if (v.isNotEmpty()) set.add(v)
+            }
+            Pair(enabled, set)
+        } catch (_: Exception) {
+            Pair(false, emptySet())
+        }
+    }
+
+    private fun scheduleHomeCheck(delayMs: Long = 1000L) {
+        pendingHomeCheck?.let { main.removeCallbacks(it) }
+        val task = Runnable {
+            pendingHomeCheck = null
+            checkHomePause()
+        }
+        pendingHomeCheck = task
+        main.postDelayed(task, delayMs)
+    }
+
+    private fun registerHomeWatch() {
+        if (homeWatchCallback != null) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = scheduleHomeCheck(800L)
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) = scheduleHomeCheck(800L)
+            override fun onLost(network: Network) = scheduleHomeCheck(800L)
+        }
+        homeWatchCallback = cb
+        try {
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            if (Build.VERSION.SDK_INT >= 31) {
+                connectivity.registerBestMatchingNetworkCallback(req, cb, main)
+            } else {
+                connectivity.requestNetwork(req, cb)
+            }
+        } catch (e: Exception) {
+            homeWatchCallback = null
+            note("W", "home watch register failed", e)
+        }
+    }
+
+    private fun unregisterHomeWatch() {
+        pendingHomeCheck?.let { main.removeCallbacks(it) }
+        pendingHomeCheck = null
+        homeWatchCallback?.let { try { connectivity.unregisterNetworkCallback(it) } catch (_: Exception) {} }
+        homeWatchCallback = null
+    }
+
+    private fun checkHomePause() {
+        if (userStop) return
+        val (enabled, homes) = homeSettings()
+        if (!enabled || homes.isEmpty()) {
+            if (pausedHome) reloads.execute { resumeFromHome() }
+            return
+        }
+        val gw = wifiGateway()
+        if (gw != homeManualOverrideGw) homeManualOverrideGw = ""
+        val atHome = gw.isNotEmpty() && homes.contains(gw) && gw != homeManualOverrideGw
+        if (atHome && running && !pausedHome) {
+            reloads.execute { pauseForHome() }
+        } else if (!atHome && pausedHome) {
+            reloads.execute { resumeFromHome() }
+        }
+    }
+
+    private fun pauseForHome() {
+        if (!running || pausedHome || userStop) return
+        note("I", "home Wi-Fi detected: pausing VPN")
+        stopCollector()
+        pendingSwitch?.let { main.removeCallbacks(it) }
+        pendingSwitch = null
+        pendingTestGroup?.let { main.removeCallbacks(it) }
+        pendingTestGroup = null
+        try { server?.closeService() } catch (_: Exception) {}
+        try { server?.close() } catch (_: Exception) {}
+        server = null
+        try { tun?.close() } catch (_: Exception) {}
+        tun = null
+        networkCallback?.let { try { connectivity.unregisterNetworkCallback(it) } catch (_: Exception) {} }
+        networkCallback = null
+        running = false
+        connecting = false
+        pausedHome = true
+        recentPings = IntArray(0)
+        lastBgServer = ""
+        lastBgNet = ""
+        lastBgPing = null
+        noticeExtra = "Домашний Wi-Fi · на паузе"
+        main.post {
+            registerHomeWatch()
+            showNotice(noticeKind)
+            main.removeCallbacks(watch)
+            main.postDelayed(watch, 10_000)
+            AvetWidget.updateAll(this, force = true)
+        }
+    }
+
+    private fun resumeFromHome() {
+        if (!pausedHome || userStop || config.isEmpty()) return
+        note("I", "left home Wi-Fi: resuming VPN")
+        main.post { unregisterHomeWatch() }
+        pausedHome = false
+        connecting = true
+        noticeExtra = null
+        val kind = kindOf(currentUnderlying())
+        main.post { showNotice(kind) }
+        startCore(kind)
+    }
+
+    private fun countryKeyOf(tag: String): String {
+        val codes = ArrayList<Int>(2)
+        var i = 0
+        while (i < tag.length) {
+            val cp = tag.codePointAt(i)
+            i += Character.charCount(cp)
+            if (cp in 0x1F1E6..0x1F1FF) {
+                codes.add(cp)
+                if (codes.size == 2) return String(intArrayOf(codes[0], codes[1]), 0, 2)
+            } else if (codes.isNotEmpty()) {
+                codes.clear()
+            }
+        }
+        return tag.trim().split(Regex("\\s+")).firstOrNull()?.lowercase() ?: tag.lowercase()
+    }
+
+    private fun prettyLabel(tag: String): String {
+        return try {
+            val labels = File(filesDir, "labels.json")
+            if (labels.exists()) org.json.JSONObject(labels.readText()).optString(tag, "").ifEmpty { tag } else tag
+        } catch (_: Exception) {
+            tag
+        }
+    }
+
+    private fun switchNextServer() {
+        if (!running || pausedHome) return
+        try {
+            val c = java.net.URL("http://127.0.0.1:9090/proxies").openConnection() as java.net.HttpURLConnection
+            val body = try {
+                c.connectTimeout = 3000
+                c.readTimeout = 3000
+                c.setRequestProperty("Authorization", "Bearer $secret")
+                c.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                c.disconnect()
+            }
+            val proxies = org.json.JSONObject(body).optJSONObject("proxies") ?: return
+            val groupName = "auto-" + network.ifEmpty { "wifi" }
+            val allArr = proxies.optJSONObject(groupName)?.optJSONArray("all") ?: return
+            val tags = ArrayList<String>(allArr.length())
+            for (i in 0 until allArr.length()) {
+                val t = allArr.optString(i, "")
+                if (t.isNotEmpty()) tags.add(t)
+            }
+            if (tags.isEmpty()) return
+            val now = serverNow()
+            val nowKey = now?.let { countryKeyOf(it) }
+            data class Cand(val tag: String, val delay: Int, val country: String)
+            val answering = ArrayList<Cand>()
+            for (t in tags) {
+                if (t == now) continue
+                val hist = proxies.optJSONObject(t)?.optJSONArray("history") ?: continue
+                if (hist.length() == 0) continue
+                val d = hist.optJSONObject(hist.length() - 1)?.optInt("delay", 0) ?: 0
+                if (d in 1..64999) answering.add(Cand(t, d, countryKeyOf(t)))
+            }
+            answering.sortBy { it.delay }
+            val pickCand = answering.firstOrNull { nowKey == null || it.country != nowKey }
+                ?: answering.firstOrNull()
+            val pick = pickCand?.tag
+                ?: tags.firstOrNull { it != now }
+                ?: return
+            choose(pick)
+            val label = prettyLabel(pick)
+            val (flag, title) = splitFlagAndTitle(label)
+            val tagFlag = if (flag.isNotEmpty()) flag else splitFlagAndTitle(pick).first
+            currentLabel = title.ifEmpty { label }
+            currentFlag = tagFlag
+            currentPing = pickCand?.delay
+            if (pickCand != null && pickCand.delay in 1..64999) appendPingSample(pickCand.delay)
+            currentLoss = 0
+            val text = "$label · " + if (network == "mobile") "LTE" else "Wi-Fi"
+            setNoticeText(text)
+            note("I", "switched to next server: $label")
+            AvetWidget.updateAll(this, force = true)
+        } catch (e: Exception) {
+            note("W", "switchNextServer failed", e)
         }
     }
 
@@ -367,19 +691,68 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
      * was last seen, and named a server of the network before.
      */
     internal fun refreshNotice() {
-        if (!running || uiForeground) return
+        if (!running || uiForeground || !isScreenOn()) return
         Thread {
             try {
-                val rules = File(filesDir, "rules.json")
-                if (rules.exists() && !org.json.JSONObject(rules.readText()).optBoolean("notifyInfo", true)) return@Thread
+                if (!running || uiForeground || !isScreenOn()) return@Thread
                 val tag = serverNow() ?: return@Thread
-                val labels = File(filesDir, "labels.json")
-                val label = (if (labels.exists()) org.json.JSONObject(labels.readText()).optString(tag, "") else "")
-                    .ifEmpty { tag }
-                val text = "$label · " + if (network == "mobile") "LTE" else "Wi-Fi"
-                if (!uiForeground && text != noticeExtra) {
+                val label = prettyLabel(tag)
+                val (flag, title) = splitFlagAndTitle(label)
+                val tagFlag = if (flag.isNotEmpty()) flag else splitFlagAndTitle(tag).first
+                val nextTitle = title.ifEmpty { label }
+                var nextPing: Int? = null
+                try {
+                    val path = "/proxies/" + java.net.URLEncoder.encode(tag, "UTF-8").replace("+", "%20")
+                    val c = java.net.URL("http://127.0.0.1:9090$path").openConnection() as java.net.HttpURLConnection
+                    try {
+                        c.connectTimeout = 2000
+                        c.readTimeout = 2000
+                        c.setRequestProperty("Authorization", "Bearer $secret")
+                        val hist = org.json.JSONObject(c.inputStream.bufferedReader().use { r -> r.readText() })
+                            .optJSONArray("history")
+                        if (hist != null && hist.length() > 0) {
+                            val d = hist.optJSONObject(hist.length() - 1)?.optInt("delay", 0) ?: 0
+                            if (d in 1..64999) nextPing = d
+                        }
+                    } finally {
+                        c.disconnect()
+                    }
+                } catch (_: Exception) {}
+
+                if (nextPing != null) appendPingSample(nextPing)
+                val prevPing = lastBgPing
+                val displayPing = if (nextPing != null && prevPing != null &&
+                    kotlin.math.abs(nextPing - prevPing) < 15
+                ) prevPing else nextPing
+
+                val netNow = network
+                val flagChanged = tagFlag.isNotEmpty() && tagFlag != currentFlag
+                val changed = nextTitle != lastBgServer || netNow != lastBgNet ||
+                    displayPing != prevPing || flagChanged
+
+                currentLabel = nextTitle
+                if (tagFlag.isNotEmpty()) currentFlag = tagFlag
+                if (displayPing != null) currentPing = displayPing
+
+                if (!changed) return@Thread
+
+                lastBgServer = nextTitle
+                lastBgNet = netNow
+                lastBgPing = displayPing
+
+                val rules = File(filesDir, "rules.json")
+                val notifyOn = !rules.exists() || org.json.JSONObject(rules.readText()).optBoolean("notifyInfo", true)
+                val netName = if (netNow == "mobile") "LTE" else "Wi-Fi"
+                val text = listOfNotNull(
+                    nextTitle,
+                    if (displayPing != null) "$displayPing мс" else null,
+                    netName,
+                ).joinToString(" · ")
+                if (notifyOn && !uiForeground && text != noticeExtra) {
                     Diag.log("I service: notification: $text")
                     setNoticeText(text)
+                } else {
+                    main.post { AvetWidget.updateAll(this) }
                 }
             } catch (_: Exception) {}
         }.start()
@@ -471,8 +844,26 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             testGroup("auto-$kind")
             network = kind
             startedAt = System.currentTimeMillis()
+            connecting = false
             running = true
             Diag.log("I service: core is up ($kind)")
+            main.post {
+                if (!screenOnRegistered) {
+                    try {
+                        val filter = android.content.IntentFilter(Intent.ACTION_SCREEN_ON)
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            registerReceiver(screenOnWatch, filter, RECEIVER_NOT_EXPORTED)
+                        } else {
+                            registerReceiver(screenOnWatch, filter)
+                        }
+                        screenOnRegistered = true
+                    } catch (_: Exception) {}
+                }
+                showNotice(kind)
+                AvetWidget.updateAll(this, force = true)
+            }
+            main.postDelayed({ refreshNotice() }, 400)
+            main.postDelayed({ refreshNotice() }, 3500)
             main.removeCallbacks(sampler)
             main.postDelayed(sampler, 60_000L)
             // started with no screen (the phone's boot, the tile, a restart by the system): the statistics run all the same
@@ -483,6 +874,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         } catch (e: Exception) {
             note("E", "start failed", e)
             lastError = e.message ?: e.toString()
+            connecting = false
             stopCore()
             stopSelf()
         }
@@ -610,19 +1002,53 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         networkCallback?.let { try { connectivity.unregisterNetworkCallback(it) } catch (_: Exception) {} }
         networkCallback = null
         running = false
+        connecting = false
         network = ""
+        currentPing = null
+        currentLoss = 0
+        recentPings = IntArray(0)
+        lastBgServer = ""
+        lastBgNet = ""
+        lastBgPing = null
+        if (screenOnRegistered) {
+            try { unregisterReceiver(screenOnWatch) } catch (_: Exception) {}
+            screenOnRegistered = false
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
+        AvetWidget.updateAll(this, force = true)
     }
 
     private var noticeKind = "wifi"
     private var noticeExtra: String? = null
 
+    fun setWidgetMeta(country: String, flag: String, ping: Int?, loss: Int, sub: String) {
+        if (country.isNotEmpty()) currentLabel = country
+        if (flag.isNotEmpty()) currentFlag = flag
+        currentPing = ping
+        currentLoss = loss.coerceIn(0, 100)
+        currentSub = sub
+    }
+
     /** What the notification says besides the network: the server, the ping, the losses (sent by the app while its
      * screen is in front, by [refreshNotice] out of it). */
     fun setNoticeText(text: String) {
-        if (noticeExtra == text) return
+        if (noticeExtra == text) {
+            main.post { AvetWidget.updateAll(this) }
+            return
+        }
         noticeExtra = text
-        main.post { if (running) showNotice(noticeKind) }
+        if (!pausedHome) {
+            val head = text.substringBefore(" · ").trim()
+            if (head.isNotEmpty() && currentLabel.isEmpty()) {
+                val (flag, title) = splitFlagAndTitle(head)
+                if (flag.isNotEmpty() && currentFlag.isEmpty()) currentFlag = flag
+                currentLabel = title.ifEmpty { head }
+            }
+        }
+        main.post {
+            if (running || pausedHome) showNotice(noticeKind)
+            AvetWidget.updateAll(this)
+        }
     }
 
     private fun showNotice(kind: String) {
@@ -637,27 +1063,65 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val notice = Notification.Builder(this, CHANNEL)
+        val builder = Notification.Builder(this, CHANNEL)
             .setContentTitle(applicationInfo.loadLabel(packageManager))
-            .setContentText(noticeExtra ?: (if (kind == "mobile") "VPN включён · LTE" else "VPN включён · Wi-Fi"))
-            .addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Выключить",
-                    PendingIntent.getService(
-                        this, 1, Intent(this, AvetService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
-                    ),
-                ).build(),
-            )
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setOngoing(true)
-            .build()
+        if (pausedHome) {
+            builder
+                .setContentText("Домашний Wi-Fi · на паузе")
+                .addAction(
+                    Notification.Action.Builder(
+                        null,
+                        "Включить",
+                        PendingIntent.getService(
+                            this, 3, Intent(this, AvetService::class.java).setAction(ACTION_RESUME_HOME),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ),
+                    ).build(),
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        null,
+                        "Отключить",
+                        PendingIntent.getService(
+                            this, 1, Intent(this, AvetService::class.java).setAction(ACTION_STOP),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ),
+                    ).build(),
+                )
+        } else {
+            builder
+                .setContentText(noticeExtra ?: (if (kind == "mobile") "VPN включён · LTE" else "VPN включён · Wi-Fi"))
+                .addAction(
+                    Notification.Action.Builder(
+                        null,
+                        "Другой сервер",
+                        PendingIntent.getService(
+                            this, 2, Intent(this, AvetService::class.java).setAction(ACTION_NEXT),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ),
+                    ).build(),
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        null,
+                        "Выключить",
+                        PendingIntent.getService(
+                            this, 1, Intent(this, AvetService::class.java).setAction(ACTION_STOP),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ),
+                    ).build(),
+                )
+        }
+        val notice = builder.build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTICE_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTICE_ID, notice)
         }
+        AvetWidget.updateAll(this)
     }
 
     // ------------------------------------------------------------------------------------------- the TUN and sockets
@@ -846,42 +1310,161 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         TimeUnit.SECONDS,
         LinkedBlockingQueue<Runnable>(),
     )
+    private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val dnsLookupCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var dnsCacheLoaded = false
+    @Volatile private var dnsCacheSaveScheduled = false
+    private val dnsCacheFile by lazy { File(filesDir, "dns_cache.json") }
+
+    private fun ensureDnsCacheLoaded() {
+        if (dnsCacheLoaded) return
+        synchronized(dnsCache) {
+            if (dnsCacheLoaded) return
+            dnsCacheLoaded = true
+            try {
+                if (dnsCacheFile.exists()) {
+                    val obj = org.json.JSONObject(dnsCacheFile.readText())
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val raw = obj.optString(k, "")
+                        if (raw.isNotEmpty() && dnsCache.size < 512) {
+                            val bytes = android.util.Base64.decode(raw, android.util.Base64.NO_WRAP)
+                            if (bytes.size >= 12) dnsCache[k] = bytes
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun scheduleDnsCacheSave() {
+        if (dnsCacheSaveScheduled) return
+        dnsCacheSaveScheduled = true
+        main.postDelayed({
+            dnsExecutor.execute {
+                dnsCacheSaveScheduled = false
+                try {
+                    val obj = org.json.JSONObject()
+                    for ((k, v) in dnsCache.entries) {
+                        obj.put(k, android.util.Base64.encodeToString(v, android.util.Base64.NO_WRAP))
+                    }
+                    dnsCacheFile.writeText(obj.toString())
+                } catch (_: Exception) {}
+            }
+        }, 30_000L)
+    }
+
+    private fun parseDnsQuestionKey(msg: ByteArray): String? {
+        if (msg.size < 17) return null
+        val sb = StringBuilder()
+        var i = 12
+        var total = 0
+        while (i < msg.size) {
+            val len = msg[i].toInt() and 0xFF
+            i++
+            if (len == 0) break
+            if ((len and 0xC0) != 0 || i + len > msg.size) return null
+            total += len + 1
+            if (total > 255) return null
+            if (sb.isNotEmpty()) sb.append('.')
+            for (j in 0 until len) sb.append((msg[i + j].toInt() and 0xFF).toChar())
+            i += len
+        }
+        if (sb.isEmpty() || i + 2 > msg.size) return null
+        val qtype = ((msg[i].toInt() and 0xFF) shl 8) or (msg[i + 1].toInt() and 0xFF)
+        return "${sb.toString().lowercase()}|$qtype"
+    }
+
+    private fun tryDnsFallback(
+        ctx: ExchangeContext,
+        message: ByteArray,
+        key: String?,
+        responded: java.util.concurrent.atomic.AtomicBoolean,
+    ): Boolean {
+        if (key == null || message.size < 2) return false
+        val cached = dnsCache[key] ?: return false
+        if (cached.size < 12) return false
+        val patched = cached.copyOf()
+        patched[0] = message[0]
+        patched[1] = message[1]
+        if (responded.compareAndSet(false, true)) {
+            ctx.rawSuccess(patched)
+            Diag.log("I dns-cache: fallback hit for $key")
+            return true
+        }
+        return false
+    }
+
     private val systemDns = object : LocalDNSTransport {
         override fun raw() = Build.VERSION.SDK_INT >= 29
 
         override fun exchange(ctx: ExchangeContext, message: ByteArray) {
+            ensureDnsCacheLoaded()
+            val key = parseDnsQuestionKey(message)
+            val responded = java.util.concurrent.atomic.AtomicBoolean(false)
             val done = CountDownLatch(1)
             val cancel = android.os.CancellationSignal()
             android.net.DnsResolver.getInstance().rawQuery(
                 currentUnderlying(), message, android.net.DnsResolver.FLAG_NO_RETRY, dnsExecutor, cancel,
                 object : android.net.DnsResolver.Callback<ByteArray> {
                     override fun onAnswer(answer: ByteArray, rcode: Int) {
-                        ctx.rawSuccess(answer)
+                        if (key != null && rcode == 0 && answer.size >= 12 &&
+                            (answer[3].toInt() and 0x0F) == 0 &&
+                            (((answer[6].toInt() and 0xFF) shl 8) or (answer[7].toInt() and 0xFF)) > 0
+                        ) {
+                            if (dnsCache.size >= 512 && !dnsCache.containsKey(key)) {
+                                dnsCache.keys().let { if (it.hasMoreElements()) dnsCache.remove(it.nextElement()) }
+                            }
+                            dnsCache[key] = answer.copyOf()
+                            scheduleDnsCacheSave()
+                        }
+                        if (responded.compareAndSet(false, true)) ctx.rawSuccess(answer)
                         done.countDown()
                     }
 
                     override fun onError(error: android.net.DnsResolver.DnsException) {
-                        ctx.errorCode(error.code)
+                        if (!tryDnsFallback(ctx, message, key, responded) && responded.compareAndSet(false, true)) {
+                            ctx.errorCode(error.code)
+                        }
                         done.countDown()
                     }
                 },
             )
             if (!done.await(4, TimeUnit.SECONDS)) {
                 cancel.cancel()
-                throw Exception("DNS timeout")
+                if (!tryDnsFallback(ctx, message, key, responded)) {
+                    throw Exception("DNS timeout")
+                }
             }
         }
 
         override fun lookup(ctx: ExchangeContext, network: String, domain: String) {
-            val found = (currentUnderlying()?.getAllByName(domain) ?: InetAddress.getAllByName(domain)).filter {
-                when (network) {
-                    "ip4" -> it is java.net.Inet4Address
-                    "ip6" -> it is java.net.Inet6Address
-                    else -> true
+            val cacheKey = "$network|${domain.lowercase()}"
+            try {
+                val found = (currentUnderlying()?.getAllByName(domain) ?: InetAddress.getAllByName(domain)).filter {
+                    when (network) {
+                        "ip4" -> it is java.net.Inet4Address
+                        "ip6" -> it is java.net.Inet6Address
+                        else -> true
+                    }
+                }
+                if (found.isEmpty()) throw Exception("no address for $domain")
+                val joined = found.joinToString("\n") { it.hostAddress ?: "" }
+                if (dnsLookupCache.size >= 256 && !dnsLookupCache.containsKey(cacheKey)) {
+                    dnsLookupCache.keys().let { if (it.hasMoreElements()) dnsLookupCache.remove(it.nextElement()) }
+                }
+                dnsLookupCache[cacheKey] = joined
+                ctx.success(joined)
+            } catch (e: Exception) {
+                val cached = dnsLookupCache[cacheKey]
+                if (cached != null && cached.isNotEmpty()) {
+                    Diag.log("I dns-cache: lookup fallback hit for $cacheKey")
+                    ctx.success(cached)
+                } else {
+                    throw e
                 }
             }
-            if (found.isEmpty()) throw Exception("no address for $domain")
-            ctx.success(found.joinToString("\n") { it.hostAddress ?: "" })
         }
     }
 

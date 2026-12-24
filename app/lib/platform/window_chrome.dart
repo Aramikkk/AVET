@@ -29,6 +29,63 @@ Future<String?> pickProgram() async {
   }
 }
 
+/// The window of Windows for picking an `.avet` or `.json` backup file; null when cancelled.
+Future<String?> pickBackupFilePath() async {
+  try {
+    final file = await _channel.invokeMethod<String>('pickBackupFile');
+    return file == null || file.isEmpty ? null : file;
+  } catch (_) {
+    return null;
+  }
+}
+
+String? _lastTrayKey;
+
+/// Updates the Windows tray tooltip and popup menu state (no-op off Windows or when unchanged).
+void updateTrayState({
+  required bool running,
+  required String server,
+  required String ping,
+  required String activeTag,
+  required List<({String tag, String label})> countries,
+}) {
+  if (defaultTargetPlatform != TargetPlatform.windows) return;
+  final key =
+      '$running|$server|$ping|$activeTag|${countries.map((c) => '${c.tag}=${c.label}').join(',')}';
+  if (key == _lastTrayKey) return;
+  _lastTrayKey = key;
+  _channel
+      .invokeMethod<void>('trayState', {
+        'running': running,
+        'server': server,
+        'ping': ping,
+        'activeTag': activeTag,
+        'countries': [
+          for (final c in countries) {'tag': c.tag, 'label': c.label},
+        ],
+      })
+      .catchError((_) {});
+}
+
+/// Registers a callback invoked when the user clicks an action in the Windows tray menu.
+void setTrayActionHandler(
+  Future<void> Function(String action, String tag)? handler,
+) {
+  if (defaultTargetPlatform != TargetPlatform.windows) return;
+  if (handler == null) {
+    _channel.setMethodCallHandler(null);
+    return;
+  }
+  _channel.setMethodCallHandler((call) async {
+    if (call.method == 'trayAction' && call.arguments is Map) {
+      final args = call.arguments as Map;
+      final action = '${args['action'] ?? ''}';
+      final tag = '${args['tag'] ?? ''}';
+      await handler(action, tag);
+    }
+  });
+}
+
 /// A program's icon as Windows has it (PNG), by the program's path; null when it has none.
 Future<Uint8List?> programIcon(String path) async {
   try {

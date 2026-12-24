@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_desc_mini">Кнопка включения VPN (1×1)</string>
+    <string name="widget_desc_compact">Страна и кнопка VPN (2×1)</string>
+    <string name="widget_desc_bar">Панель управления AVET (4×1) с флагом, пингом и сменой сервера</string>
+    <string name="widget_desc_card">Полная карточка AVET (4×2) с большим пингом, статусом и кнопкой питания</string>
+</resources>

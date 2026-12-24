@@ -227,10 +227,10 @@ class _HeaderPlate extends StatelessWidget {
                               ? Border.all(color: ink.withValues(alpha: .12))
                               : null,
                         )
-                      : BoxDecoration(
+                      : squircleDeco(
                           color: ink.withValues(alpha: .07),
-                          borderRadius: BorderRadius.circular(13),
-                          border: Border.all(color: ink.withValues(alpha: .28)),
+                          radius: 13,
+                          side: BorderSide(color: ink.withValues(alpha: .28)),
                         )),
               child: child,
             );
@@ -259,36 +259,45 @@ class HomeSubLine extends StatelessWidget {
     String days(DateTime? e) => e == null
         ? ''
         : '${e.difference(DateTime.now()).inDays.clamp(0, 9999)}Д';
-    final List<String> parts;
+    final List<({String text, bool err})> subParts;
     if (used.length > 2) {
       final names = [for (final x in used) shortSub(x.name)];
       final firsts = [
         for (final n in names)
           n.isEmpty ? '' : String.fromCharCode(n.runes.first),
       ];
-      parts = [
+      subParts = [
         for (final (i, x) in used.indexed)
-          [
-            if (names[i].isNotEmpty)
-              firsts.where((f) => f == firsts[i]).length > 1
-                  ? '${String.fromCharCodes(names[i].runes.take(2))}.'
-                  : '${firsts[i]}.',
-            days(x.expire),
-          ].join(' '),
-      ].where((e) => e.isNotEmpty).toList();
+          (
+            text: [
+              if (names[i].isNotEmpty)
+                firsts.where((f) => f == firsts[i]).length > 1
+                    ? '${String.fromCharCodes(names[i].runes.take(2))}.'
+                    : '${firsts[i]}.',
+              days(x.expire),
+            ].join(' '),
+            err: state.subErrors.contains(x.url),
+          ),
+      ].where((e) => e.text.isNotEmpty).toList();
     } else {
-      parts = [
+      subParts = [
         for (final x in used)
-          [
-            if (shortSub(x.name).isNotEmpty) shortSub(x.name),
-            days(x.expire),
-          ].where((e) => e.isNotEmpty).join(' '),
-      ].where((e) => e.isNotEmpty).toList();
+          (
+            text: [
+              if (shortSub(x.name).isNotEmpty) shortSub(x.name),
+              days(x.expire),
+            ].where((e) => e.isNotEmpty).join(' '),
+            err: state.subErrors.contains(x.url),
+          ),
+      ].where((e) => e.text.isNotEmpty).toList();
     }
+    final parts = [for (final p in subParts) p.text];
     // the exit: "IP SE · 1.2.3.4"; with one subscription in use the country's whole name when it fits ("IP Швеция · …")
     String? full;
+    String? ipPart;
     if (state.on && state.exitIp.isNotEmpty) {
-      parts.add('IP ${state.exitIp}');
+      ipPart = 'IP ${state.exitIp}';
+      parts.add(ipPart);
       final code = state.exitIp.split(' · ').first.toUpperCase();
       final name = Engine.englishCountries[code];
       if (used.length <= 1 && name != null) {
@@ -305,7 +314,7 @@ class HomeSubLine extends StatelessWidget {
       child: Center(
         child: LayoutBuilder(
           builder: (context, box) {
-            var text = parts.join(' · ');
+            var useFull = false;
             if (full != null) {
               final w = (TextPainter(
                 text: TextSpan(text: full, style: style),
@@ -313,12 +322,40 @@ class HomeSubLine extends StatelessWidget {
                 maxLines: 1,
                 textScaler: MediaQuery.textScalerOf(context),
               )..layout()).width;
-              if (w <= box.maxWidth) text = full;
+              if (w <= box.maxWidth) useFull = true;
             }
+            final displayIp = useFull && ipPart != null && used.length <= 1
+                ? full!.substring(
+                    full.lastIndexOf('IP '),
+                  )
+                : ipPart;
             // the whole line, as small as it takes to fit
             return FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(text, maxLines: 1, style: style),
+              child: Text.rich(
+                TextSpan(
+                  style: style,
+                  children: [
+                    for (final (i, p) in subParts.indexed) ...[
+                      if (i > 0) const TextSpan(text: ' · '),
+                      if (p.err)
+                        const TextSpan(
+                          text: '● ',
+                          style: TextStyle(
+                            color: Color(0xFFE6A23C),
+                            fontSize: 9,
+                          ),
+                        ),
+                      TextSpan(text: p.text),
+                    ],
+                    if (displayIp != null) ...[
+                      if (subParts.isNotEmpty) const TextSpan(text: ' · '),
+                      TextSpan(text: displayIp),
+                    ],
+                  ],
+                ),
+                maxLines: 1,
+              ),
             );
           },
         ),
@@ -461,10 +498,12 @@ class _ModeButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration:
             volume?.$1 ??
-            BoxDecoration(
+            squircleDeco(
               color: on ? fill : Studio.plate(dark),
-              borderRadius: BorderRadius.circular(23),
-              border: on ? null : Border.all(color: ink.withValues(alpha: .12)),
+              radius: 23,
+              side: on
+                  ? BorderSide.none
+                  : BorderSide(color: ink.withValues(alpha: .12)),
             ),
         child: Center(
           child: FittedBox(
@@ -516,9 +555,9 @@ class _ModeButton extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
         decoration:
             volume?.$1 ??
-            BoxDecoration(
+            squircleDeco(
               color: on ? Palette.red : Palette.tile(context),
-              borderRadius: BorderRadius.circular(22),
+              radius: 22,
             ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -564,14 +603,14 @@ class _ModeButton extends StatelessWidget {
             height: 52,
             decoration: Palette.depthAt(context) > 0 && !on
                 ? Palette.volume(dark, 14).$1
-                : BoxDecoration(
+                : squircleDeco(
                     color: on ? Palette.red : Palette.plate(dark),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
+                    radius: 14,
+                    side: BorderSide(
                       color: on ? Palette.red : ink.withValues(alpha: .35),
                       width: 1.2,
                     ),
-                    boxShadow: on
+                    shadows: on
                         ? [
                             BoxShadow(
                               color: Palette.red.withValues(alpha: .35),
@@ -927,10 +966,10 @@ class _ServerRow extends ConsumerWidget {
         width: 40,
         height: 40,
         alignment: Alignment.center,
-        decoration: BoxDecoration(
+        decoration: squircleDeco(
           color: ink.withValues(alpha: .07),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: ink.withValues(alpha: .28)),
+          radius: 11,
+          side: BorderSide(color: ink.withValues(alpha: .28)),
         ),
         child: child,
       ),
@@ -1041,12 +1080,12 @@ class _ServerRow extends ConsumerWidget {
                 width: 40,
                 height: 40,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
+                decoration: squircleDeco(
                   color: state.rules.fewHopsOf(state.network == 'mobile')
                       ? ink
                       : ink.withValues(alpha: .07),
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(
+                  radius: 11,
+                  side: BorderSide(
                     color: state.rules.fewHopsOf(state.network == 'mobile')
                         ? ink
                         : ink.withValues(alpha: .28),

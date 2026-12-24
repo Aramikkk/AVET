@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_slab_top">#EFEDE8</color>
+    <color name="widget_slab">#EAE7E2</color>
+    <color name="widget_slab_bottom">#E4E1DC</color>
+    <color name="widget_well">#C8C4BE</color>
+    <color name="widget_rim">#E6FFFFFF</color>
+    <color name="widget_stroke">#26706B63</color>
+    <color name="widget_ink">#191816</color>
+    <color name="widget_muted">#5E5B56</color>
+    <color name="widget_accent">#C4482B</color>
+    <color name="widget_bg">#EAE7E2</color>
+</resources>

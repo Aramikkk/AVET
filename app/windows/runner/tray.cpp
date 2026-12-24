@@ -37,6 +37,26 @@ void RemoveTrayIcon(HWND window) {
   Shell_NotifyIconW(NIM_DELETE, &data);
 }
 
+void UpdateTrayTooltip(HWND window, const TrayState& state) {
+  NOTIFYICONDATAW data = Data(window);
+  data.uFlags = NIF_TIP;
+  std::wstring tip = L"AVET";
+  if (state.running) {
+    if (!state.server.empty()) {
+      tip += L" · " + state.server;
+    } else {
+      tip += L" · Включён";
+    }
+    if (!state.ping.empty()) {
+      tip += L" · " + state.ping;
+    }
+  } else {
+    tip += L" · Выключен";
+  }
+  StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), tip.c_str());
+  Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 void SayWhereItWent(HWND window) {
   DWORD told = 0;
   DWORD size = sizeof(told);
@@ -63,17 +83,48 @@ void SayWhereItWent(HWND window) {
                   sizeof(told));
 }
 
-bool TrayMenuExits(HWND window, bool* open) {
+TrayResult ShowTrayMenu(HWND window, const TrayState& state) {
   HMENU menu = CreatePopupMenu();
-  // "Open AVET"
-  AppendMenuW(menu, MF_STRING, 1,
-              L"Открыть AVET");
+
+  std::wstring status;
+  if (state.running) {
+    status = L"● " + (state.server.empty() ? L"VPN включён" : state.server);
+    if (!state.ping.empty()) {
+      status += L" (" + state.ping + L")";
+    }
+  } else {
+    status = L"○ VPN выключен";
+  }
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+  AppendMenuW(menu, MF_STRING, 10,
+              state.running ? L"Выключить VPN" : L"Включить VPN");
+  if (state.running) {
+    AppendMenuW(menu, MF_STRING, 11, L"Быстрый сервер");
+    if (!state.countries.empty()) {
+      HMENU sub = CreatePopupMenu();
+      const size_t limit =
+          state.countries.size() > 10 ? 10 : state.countries.size();
+      for (size_t i = 0; i < limit; ++i) {
+        const auto& c = state.countries[i];
+        UINT flags = MF_STRING;
+        if (!state.active_tag.empty() && c.tag == state.active_tag) {
+          flags |= MF_CHECKED;
+        }
+        AppendMenuW(sub, flags, static_cast<UINT_PTR>(100 + i), c.label.c_str());
+      }
+      AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Страны");
+    }
+  }
+
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  // "Open AVET"
+  AppendMenuW(menu, MF_STRING, 1, L"Открыть AVET");
   // "Exit (the VPN goes off)"
-  AppendMenuW(menu, MF_STRING, 2,
-              L"Выход (VPN "
-              L"выключится)");
+  AppendMenuW(menu, MF_STRING, 2, L"Выход (VPN выключится)");
   SetMenuDefaultItem(menu, 1, FALSE);
+
   POINT at;
   GetCursorPos(&at);
   // (without this the menu would not close at a press elsewhere)
@@ -82,6 +133,22 @@ bool TrayMenuExits(HWND window, bool* open) {
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0,
       window, nullptr);
   DestroyMenu(menu);
-  *open = chosen == 1;
-  return chosen == 2;
+
+  TrayResult out;
+  if (chosen == 1) {
+    out.choice = TrayChoice::kOpen;
+  } else if (chosen == 2) {
+    out.choice = TrayChoice::kExit;
+  } else if (chosen == 10) {
+    out.choice = TrayChoice::kToggle;
+  } else if (chosen == 11) {
+    out.choice = TrayChoice::kBest;
+  } else if (chosen >= 100 && chosen < 110) {
+    const size_t idx = static_cast<size_t>(chosen - 100);
+    if (idx < state.countries.size()) {
+      out.choice = TrayChoice::kCountry;
+      out.tag = state.countries[idx].tag;
+    }
+  }
+  return out;
 }

@@ -72,12 +72,14 @@ abstract final class Mosaic {
     }
     return Container(
       padding: padding,
-      decoration: BoxDecoration(
+      decoration: squircleDeco(
         color: highlight
             ? Color.alphaBlend(Palette.red.withValues(alpha: .16), base)
             : base,
-        borderRadius: BorderRadius.circular(radius),
-        border: highlight ? Border.all(color: Palette.red, width: 2) : null,
+        radius: radius,
+        side: highlight
+            ? BorderSide(color: Palette.red, width: 2)
+            : BorderSide.none,
       ),
       child: child,
     );
@@ -137,10 +139,7 @@ class _PingHeroState extends State<_PingHero> {
             : const Duration(milliseconds: 500),
         height: widget.fill ? double.infinity : 128,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: colour,
-          borderRadius: BorderRadius.circular(28),
-        ),
+        decoration: squircleDeco(color: colour, radius: 28),
         child: Stack(
           children: [
             Positioned.fill(
@@ -669,9 +668,9 @@ class _SitesTile extends StatelessWidget {
       final level = ms == null ? 0.0 : (ms / 400).clamp(.1, 1.0);
       return Container(
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
+        decoration: squircleDeco(
           color: Palette.tile(context, strong: true),
-          borderRadius: BorderRadius.circular(16),
+          radius: 16,
         ),
         child: Stack(
           children: [

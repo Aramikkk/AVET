@@ -152,7 +152,7 @@ class AvetApp extends ConsumerWidget {
         surfaceTintColor: Colors.transparent,
         elevation: softStyle ? 8 : 0,
         shadowColor: Colors.black.withValues(alpha: dark ? .5 : .18),
-        shape: RoundedRectangleBorder(
+        shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(softStyle ? 28 : 24),
           side: softStyle
               ? BorderSide.none

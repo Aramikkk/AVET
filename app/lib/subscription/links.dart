@@ -485,6 +485,11 @@ abstract final class Links {
     return transport == null ? null : {'transport': transport};
   }
 
+  static final _ws = RegExp(r'\s+');
+
+  /// Collapses repeated whitespace / tabs / newlines and trims a server tag.
+  static String normalizeTag(String raw) => raw.replaceAll(_ws, ' ').trim();
+
   static String _name(Uri uri) {
     var name = uri.fragment.isEmpty ? '' : Uri.decodeComponent(uri.fragment);
     // Happ's description after the name ("Германия?serverDescription=<base64>"): not part of the name, but a
@@ -502,6 +507,7 @@ abstract final class Links {
         name = '$name$whitelistMark';
       }
     }
+    name = normalizeTag(name);
     return name.isEmpty ? '${uri.host}:${_port(uri)}' : name;
   }
 
@@ -543,8 +549,10 @@ abstract final class Links {
   /// A tag not taken yet: a second server of the same name is told by what it is (" · XHTTP"), not by a bare number
   /// ("(2)" said nothing); only when that is taken too, a number.
   static String _unique(String tag, Set<String> used, Map<String, Object?> o) {
-    var t = tag;
-    if (used.contains(t)) t = withSuffix(tag, _kind(o));
+    final clean = normalizeTag(tag);
+    final baseTag = clean.isEmpty ? '${o['server']}:${o['server_port']}' : clean;
+    var t = baseTag;
+    if (used.contains(t)) t = withSuffix(baseTag, _kind(o));
     final base = t;
     for (var n = 2; used.contains(t); n++) {
       t = '$base ($n)';

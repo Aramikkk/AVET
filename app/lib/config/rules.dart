@@ -186,9 +186,21 @@ const services = [
       'makersuite.google.com',
       'ai.google.dev',
       'deepmind.google',
-      'labs.google', //
+      'labs.google',
+      'labs.google.com',
+      'flow.google',
+      'flow.google.com',
+      'aisandbox-pa.googleapis.com',
+      'alkalimakersuite-pa.googleapis.com',
+      'proactivebackend-pa.googleapis.com',
+      'robinfrontend-pa.googleapis.com',
+      'waa-pa.googleapis.com', //
     ],
-    packages: ['com.google.android.apps.bard'],
+    packages: [
+      'com.google.android.apps.bard',
+      'com.google.android.apps.labs.whisk', // Google Flow
+      'com.google.android.apps.labs.language.tailwind', // NotebookLM
+    ],
     ai: true,
   ),
   Service(

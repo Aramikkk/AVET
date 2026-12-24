@@ -9,6 +9,24 @@ import 'package:avet/ui/soft_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+/// Apple/macOS continuous-curvature squircle decoration (native GPU `RoundedSuperellipseBorder`).
+ShapeDecoration squircleDeco({
+  Color? color,
+  Gradient? gradient,
+  double radius = 22,
+  BorderRadiusGeometry? borderRadius,
+  BorderSide side = BorderSide.none,
+  List<BoxShadow>? shadows,
+}) => ShapeDecoration(
+  color: color,
+  gradient: gradient,
+  shadows: shadows,
+  shape: RoundedSuperellipseBorder(
+    borderRadius: borderRadius ?? BorderRadius.circular(radius),
+    side: side,
+  ),
+);
+
 /// The Matrix look: dotted paper, plates with a thin line, monospaced capitals, one red.
 abstract final class Palette {
   /// the accents the Themes setting offers: the reds down to the wine ones (garnet, burgundy, bordeaux, marsala) and five blues with the other hues in prettier shades between them,
@@ -349,7 +367,7 @@ abstract final class Palette {
       // glass: a translucent plate over the sheet's soft colour (no blur of what is behind: that costs a layer for every
       // block), a bright edge catching the light at the top and a dim one at the bottom, one soft shadow
       return (
-        BoxDecoration(
+        squircleDeco(
           borderRadius: r,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -380,7 +398,7 @@ abstract final class Palette {
                     Colors.white.withValues(alpha: .70),
                   ],
           ),
-          border: Border.all(
+          side: BorderSide(
             color: (dark ? Colors.white : Colors.black).withValues(
               alpha: dark ? .04 : .05,
             ),
@@ -396,7 +414,7 @@ abstract final class Palette {
       );
     }
     return (
-      BoxDecoration(
+      squircleDeco(
         borderRadius: r,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -405,7 +423,7 @@ abstract final class Palette {
               ? const [Color(0xFF050505), Color(0xFF040404), Color(0xFF030303)]
               : const [Color(0xFFFFFFFF), Color(0xFFF3F4F6), Color(0xFFE4E7EA)],
         ),
-        border: Border.all(
+        side: BorderSide(
           color: (dark ? Colors.white : Colors.black).withValues(
             alpha: dark ? .20 : .10,
           ),
@@ -741,16 +759,18 @@ class Paper extends StatelessWidget {
     if (Palette.style == 3 && fill == null) {
       final card = Container(
         padding: padding,
-        decoration: BoxDecoration(
+        decoration: squircleDeco(
           color: highlight
               ? Color.alphaBlend(
                   Palette.red.withValues(alpha: .08),
                   dark ? const Color(0xFF1B1E24) : Colors.white,
                 )
               : (dark ? const Color(0xFF1B1E24) : Colors.white),
-          borderRadius: BorderRadius.circular(math.max(radius, 22.0)),
-          border: highlight ? Border.all(color: Palette.red, width: 1.5) : null,
-          boxShadow: [
+          radius: math.max(radius, 22.0),
+          side: highlight
+              ? BorderSide(color: Palette.red, width: 1.5)
+              : BorderSide.none,
+          shadows: [
             BoxShadow(
               color: Colors.black.withValues(alpha: dark ? .25 : .05),
               blurRadius: 16,
@@ -784,7 +804,7 @@ class Paper extends StatelessWidget {
       padding: padding,
       decoration:
           volume?.$1 ??
-          BoxDecoration(
+          squircleDeco(
             color:
                 fill ??
                 (highlight
@@ -799,17 +819,15 @@ class Paper extends StatelessWidget {
                           : Palette.style == 1
                           ? Palette.tile(context, strong: strong)
                           : Palette.plate(dark))),
-            borderRadius: BorderRadius.circular(
-              Palette.bento ? math.max(radius, 22.0) : radius,
-            ),
+            radius: Palette.bento ? math.max(radius, 22.0) : radius,
             // the same width of edge as the other plates, so a notice is exactly the size of the block it replaces
-            border: fill != null
-                ? Border.all(color: fill!, width: 1)
+            side: fill != null
+                ? BorderSide(color: fill!, width: 1)
                 : Palette.style == 1 && !highlight
-                ? null
+                ? BorderSide.none
                 : Palette.style == 2 && !highlight
-                ? Border.all(color: Palette.ink(dark).withValues(alpha: .1))
-                : Border.all(
+                ? BorderSide(color: Palette.ink(dark).withValues(alpha: .1))
+                : BorderSide(
                     color: highlight
                         ? Palette.red
                         : Palette.ink(dark).withValues(alpha: .28),
@@ -920,6 +938,9 @@ Future<T?> showSheet<T>({
   useRootNavigator: useRootNavigator,
   backgroundColor: backgroundColor,
   barrierColor: barrierColor,
+  shape: const RoundedSuperellipseBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+  ),
   sheetAnimationStyle: sheetMotion,
 );
 
@@ -1372,8 +1393,10 @@ class DropDecoration extends Decoration {
   final bool dense;
 
   @override
-  Path getClipPath(Rect rect, TextDirection textDirection) =>
-      Path()..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+  Path getClipPath(Rect rect, TextDirection textDirection) => Path()
+    ..addRSuperellipse(
+      RSuperellipse.fromRectAndRadius(rect, Radius.circular(radius)),
+    );
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) => _DropPainter(this);
@@ -1402,10 +1425,13 @@ class _DropPainter extends BoxPainter {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     final rect = Offset.zero & size;
-    final rr = RRect.fromRectAndRadius(rect, Radius.circular(d.radius));
-    canvas.clipRRect(rr);
+    final rr = RSuperellipse.fromRectAndRadius(
+      rect,
+      Radius.circular(d.radius),
+    );
+    canvas.clipRSuperellipse(rr);
     // the body: next to no fill (the sheet shows through); the pages that are not the home screen have a little more, for the text
-    canvas.drawRRect(
+    canvas.drawRSuperellipse(
       rr,
       Paint()
         ..color = dark
@@ -1445,8 +1471,8 @@ class _DropPainter extends BoxPainter {
     );
     canvas.restore();
     // the rim
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
+    canvas.drawRSuperellipse(
+      RSuperellipse.fromRectAndRadius(
         (offset & size).deflate(.5),
         Radius.circular(d.radius),
       ),
@@ -1525,8 +1551,8 @@ class VolumeRim extends CustomPainter {
       );
       // the corners keep the block's own rounding (larger as the layer grows), so the shadow has the block's shape
       final r = radius + math.max(grow + shadow.spread, 0.0);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(base.inflate(grow), Radius.circular(r)),
+      canvas.drawRSuperellipse(
+        RSuperellipse.fromRectAndRadius(base.inflate(grow), Radius.circular(r)),
         Paint()..color = shadow.colour.withValues(alpha: alpha),
       );
     }
@@ -1544,7 +1570,9 @@ class VolumeRim extends CustomPainter {
       final outside = Path()
         ..fillType = PathFillType.evenOdd
         ..addRect(rect.inflate(reach + 4))
-        ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+        ..addRSuperellipse(
+          RSuperellipse.fromRectAndRadius(rect, Radius.circular(radius)),
+        );
       canvas.save();
       canvas.clipPath(outside);
       for (final sh in shadows) {
@@ -1552,11 +1580,11 @@ class VolumeRim extends CustomPainter {
       }
       canvas.restore();
     }
-    final rr = RRect.fromRectAndRadius(
+    final rr = RSuperellipse.fromRectAndRadius(
       rect.deflate(.7),
       Radius.circular(radius),
     );
-    canvas.drawRRect(
+    canvas.drawRSuperellipse(
       rr,
       Paint()
         ..style = PaintingStyle.stroke
@@ -1690,14 +1718,14 @@ class Sheen extends CustomPainter {
     final colour = _colour[kind];
     if (lit <= .01 || colour == null) return;
     final rect = Offset.zero & size;
-    final rr = RRect.fromRectAndRadius(
+    final rr = RSuperellipse.fromRectAndRadius(
       rect.deflate(.5),
       Radius.circular(radius),
     );
     // a soft glow inward from the edge, inside the block only (nothing round it lights up)
     canvas.save();
-    canvas.clipRRect(rr);
-    canvas.drawRRect(
+    canvas.clipRSuperellipse(rr);
+    canvas.drawRSuperellipse(
       rr,
       Paint()
         ..style = PaintingStyle.stroke
@@ -1707,7 +1735,7 @@ class Sheen extends CustomPainter {
     );
     canvas.restore();
     const lo = .12, hi = .85;
-    canvas.drawRRect(
+    canvas.drawRSuperellipse(
       rr,
       Paint()
         ..style = PaintingStyle.stroke

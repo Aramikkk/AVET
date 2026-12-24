@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 /** The app's screen; the Dart side asks the VPN service to start and stop through the "avet/vpn" channel. */
 class MainActivity : FlutterActivity() {
     private var pendingPermission: MethodChannel.Result? = null
+    private var pendingBackupPick: MethodChannel.Result? = null
 
     /** the tile (or a shortcut) asked to connect: the Dart side takes it once */
     private var wantConnect = false
@@ -69,6 +70,11 @@ class MainActivity : FlutterActivity() {
                     val index = call.argument<Int>("index") ?: -1
                     // (not at once: when the app leaves the screen, see onStop)
                     pendingIcon = index
+                    AvetWidget.updateAll(this, force = true)
+                    result.success(true)
+                }
+                "refreshWidget" -> {
+                    AvetWidget.updateAll(this, force = true)
                     result.success(true)
                 }
                 "updateDir" -> {
@@ -131,6 +137,21 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(out) }
                     }.start()
                 }
+                "pickBackupFile" -> {
+                    pendingBackupPick?.success(null)
+                    pendingBackupPick = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, 3)
+                    } catch (e: Exception) {
+                        pendingBackupPick = null
+                        result.success(null)
+                    }
+                }
                 // the names of the apps by their uids (the core names a connection's app by its uid)
                 "appLabels" -> {
                     val out = HashMap<String, String>()
@@ -192,7 +213,28 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
                 "notice" -> {
-                    AvetService.instance?.setNoticeText(call.argument<String>("text") ?: "")
+                    val text = call.argument<String>("text") ?: ""
+                    val country = call.argument<String>("country") ?: ""
+                    val flag = call.argument<String>("flag") ?: ""
+                    val ping = call.argument<Int>("ping")
+                    val loss = call.argument<Int>("loss") ?: 0
+                    val sub = call.argument<String>("sub") ?: ""
+                    val pings = call.argument<List<Int>>("pings")?.toIntArray()
+                    if (pings != null) AvetService.recentPings = pings
+                    val svc = AvetService.instance
+                    if (svc != null) {
+                        if (country.isNotEmpty() || flag.isNotEmpty() || ping != null || sub.isNotEmpty()) {
+                            svc.setWidgetMeta(country, flag, ping, loss, sub)
+                        }
+                        svc.setNoticeText(text)
+                    } else {
+                        if (country.isNotEmpty()) AvetService.currentLabel = country
+                        if (flag.isNotEmpty()) AvetService.currentFlag = flag
+                        AvetService.currentPing = ping
+                        AvetService.currentLoss = loss.coerceIn(0, 100)
+                        AvetService.currentSub = sub
+                        AvetWidget.updateAll(this)
+                    }
                     result.success(null)
                 }
                 // the screen in front or out of sight: out of sight, the service's collector keeps the statistics going
@@ -537,6 +579,7 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(
                     mapOf(
                         "running" to AvetService.running,
+                        "pausedHome" to AvetService.pausedHome,
                         "startedAt" to AvetService.startedAt,
                         "error" to AvetService.lastError,
                         "network" to AvetService.network,
@@ -555,14 +598,48 @@ class MainActivity : FlutterActivity() {
         if (requestCode == 1) {
             pendingPermission?.success(resultCode == RESULT_OK)
             pendingPermission = null
+        } else if (requestCode == 3) {
+            val cb = pendingBackupPick
+            pendingBackupPick = null
+            val uri = if (resultCode == RESULT_OK) data?.data else null
+            if (uri == null || cb == null) {
+                cb?.success(null)
+                return
+            }
+            Thread {
+                val text = try {
+                    val maxBytes = 5 * 1024 * 1024
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16384)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > maxBytes) throw Exception("Backup file too large")
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                runOnUiThread { cb.success(text) }
+            }.start()
         }
     }
     /** Copies [file] into the shared Downloads folder (through the system's media store, no permission needed): "ok" or "error". */
     private fun saveToDownloads(file: java.io.File): String {
         if (android.os.Build.VERSION.SDK_INT < 29) return "error:OldAndroid"
+        val mime = when (file.extension.lowercase()) {
+            "apk" -> "application/vnd.android.package-archive"
+            "json" -> "application/json"
+            else -> "application/octet-stream"
+        }
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name)
-            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
             put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
         }
         val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return "error:NoDownloads"

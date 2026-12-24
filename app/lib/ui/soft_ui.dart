@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pixel_flag.dart' show FlatFlags;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -142,27 +143,31 @@ abstract final class SoftTokens {
                 ),
               ]);
 
-  static BoxDecoration raisedDeco(
+  static ShapeDecoration raisedDeco(
     bool dark, {
     double radius = 22,
     Color? color,
     bool strong = false,
     Color? borderColor,
     double borderWidth = 1,
-  }) => BoxDecoration(
+  }) => ShapeDecoration(
     color: color ?? slab(dark),
-    borderRadius: BorderRadius.circular(radius),
-    border: borderColor == null
-        ? null
-        : Border.all(color: borderColor, width: borderWidth),
-    boxShadow: raisedShadows(dark, strong: strong),
+    shape: RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: borderColor == null
+          ? BorderSide.none
+          : BorderSide(color: borderColor, width: borderWidth),
+    ),
+    shadows: raisedShadows(dark, strong: strong),
   );
 
-  static BoxDecoration pillDeco(bool dark, {double radius = 16}) =>
-      BoxDecoration(
+  static ShapeDecoration pillDeco(bool dark, {double radius = 16}) =>
+      ShapeDecoration(
         color: pillOn(dark),
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: [
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        shadows: [
           BoxShadow(
             color: shSoft(dark),
             offset: const Offset(0, 3),
@@ -176,10 +181,12 @@ abstract final class SoftTokens {
         ],
       );
 
-  static BoxDecoration recessedDeco(bool dark, {double radius = 16}) =>
-      BoxDecoration(
+  static ShapeDecoration recessedDeco(bool dark, {double radius = 16}) =>
+      ShapeDecoration(
         color: well(dark),
-        borderRadius: BorderRadius.circular(radius),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
       );
 }
 
@@ -377,6 +384,7 @@ class SoftRaised extends StatelessWidget {
     super.key,
     required this.child,
     this.radius = 24,
+    this.borderRadius,
     this.padding,
     this.color,
     this.strong = false,
@@ -390,6 +398,7 @@ class SoftRaised extends StatelessWidget {
 
   final Widget child;
   final double radius;
+  final BorderRadius? borderRadius;
   final EdgeInsetsGeometry? padding;
   final Color? color;
   final bool strong;
@@ -404,19 +413,23 @@ class SoftRaised extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final useGrad = strong && color == null;
+    final side = borderColor == null
+        ? BorderSide.none
+        : BorderSide(color: borderColor!, width: borderWidth);
     final inner = Container(
       width: width,
       height: height,
       padding: padding,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: useGrad ? null : (color ?? SoftTokens.slab(dark)),
         gradient: useGrad ? SoftTokens.cardSurfaceGradient(dark) : null,
-        shape: circle ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circle ? null : BorderRadius.circular(radius),
-        border: borderColor == null
-            ? null
-            : Border.all(color: borderColor!, width: borderWidth),
-        boxShadow: SoftTokens.raisedShadows(dark, strong: strong),
+        shape: circle
+            ? CircleBorder(side: side)
+            : RoundedSuperellipseBorder(
+                borderRadius: borderRadius ?? BorderRadius.circular(radius),
+                side: side,
+              ),
+        shadows: SoftTokens.raisedShadows(dark, strong: strong),
       ),
       child: child,
     );
@@ -562,6 +575,7 @@ class _InnerShadowPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final r = circle ? math.min(size.width, size.height) / 2 : radius;
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(r));
+    final rse = circle ? null : RSuperellipse.fromRectAndRadius(rect, Radius.circular(r));
     final isDarkWell = color.computeLuminance() < 0.15;
 
     if (color.a > 0) {
@@ -572,11 +586,19 @@ class _InnerShadowPainter extends CustomPainter {
         isDarkWell ? SoftTokens.slab(true) : SoftTokens.slab(false),
         isDarkWell ? 0.38 : 0.28,
       )!;
-      canvas.drawRRect(rrect, Paint()..color = rimBase);
+      if (rse != null) {
+        canvas.drawRSuperellipse(rse, Paint()..color = rimBase);
+      } else {
+        canvas.drawRRect(rrect, Paint()..color = rimBase);
+      }
     }
 
     canvas.save();
-    canvas.clipRRect(rrect);
+    if (rse != null) {
+      canvas.clipRSuperellipse(rse);
+    } else {
+      canvas.clipRRect(rrect);
+    }
     if (color.a > 0) {
       final coreInset = (math.min(size.width, size.height) * 0.10).clamp(
         2.4,
@@ -1505,15 +1527,24 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
       _arc.value = nextArc;
       return;
     }
-    final arcMoved = (nextArc - _arcTarget).abs() > 0.015;
+    final arcMoved = (nextArc - _arcTarget).abs() > 0.004;
     if (stateChanged || arcMoved) {
       _arcTarget = nextArc;
-      _arc.animateTo(nextArc, curve: Curves.easeOutCubic);
+      _arc.animateTo(
+        nextArc,
+        duration: stateChanged
+            ? const Duration(milliseconds: 620)
+            : _kSoftProbeGlide,
+        curve: _kSoftProbeCurve,
+      );
     }
-    _elev.animateTo(
-      targetElev,
-      curve: targetElev > 0.5 ? Curves.easeOutCubic : Curves.easeInOutCubic,
-    );
+    if (stateChanged) {
+      _elev.animateTo(
+        targetElev,
+        duration: const Duration(milliseconds: 440),
+        curve: targetElev > 0.5 ? Curves.easeOutCubic : Curves.easeInOutCubic,
+      );
+    }
     if (widget.connecting) {
       if (!_spin.isAnimating) _spin.repeat();
       _breathe.stop();
@@ -1521,7 +1552,7 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
     } else if (widget.on) {
       _spin.stop();
       // One-shot warm glow swell on connect or quality shift, then rests at 0 FPS so LTPO & GPU sleep between probes!
-      if (stateChanged || arcMoved) {
+      if (stateChanged || (arcMoved && !_breathe.isAnimating)) {
         _breathe.forward(from: 0);
       }
     } else {
@@ -1529,6 +1560,12 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
       _breathe.stop();
       _breathe.value = 1.0;
     }
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DoubleProperty('arcValue', _arc.value));
   }
 
   @override

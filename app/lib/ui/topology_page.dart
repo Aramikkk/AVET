@@ -7,9 +7,9 @@ import 'package:avet/data/country_names.dart';
 import 'package:avet/data/flows.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/state/engine.dart';
-import 'package:avet/ui/slow_clock.dart';
 import 'package:avet/ui/app_icon.dart';
 import 'package:avet/ui/pixel_flag.dart';
+import 'package:avet/ui/slow_clock.dart';
 import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -81,75 +81,9 @@ class _TopologyPageState extends ConsumerState<TopologyPage> {
   }
 }
 
-/// Each app has a shade of its own in the picture (its lines, its bar), so a line can be followed from the app to the
-/// server; what goes direct is grey. All are shades of the accent: its hue and the ones close to it, lighter and
-/// darker. They are given out in turn as the apps come, and kept while the app runs.
-abstract final class _AppColours {
-  /// (how far from the accent's hue, in degrees, and how light; neighbours in the list differ much)
-  static const _shades = [
-    (0.0, .55),
-    (0.0, .76),
-    (-26.0, .46),
-    (26.0, .66),
-    (-14.0, .80),
-    (14.0, .38),
-    (-38.0, .66),
-    (38.0, .50),
-    (0.0, .34),
-    (-26.0, .72),
-    (26.0, .84),
-    (-38.0, .40),
-  ];
-
-  static const _softShades = [
-    (0.0, .56),
-    (-14.0, .68),
-    (14.0, .48),
-    (-22.0, .62),
-    (22.0, .54),
-    (-8.0, .72),
-    (9.0, .44),
-    (0.0, .64),
-  ];
-
-  static final _given = <String, int>{};
-
-  static Color of(String app, {bool dark = true}) {
-    if (Palette.style == 4) {
-      final accent = HSLColor.fromColor(Palette.mark(dark));
-      final idx = _given.putIfAbsent(app, () => _given.length);
-      final (turn, light) = _softShades[idx % _softShades.length];
-      final grey = accent.saturation < .14;
-      final sat = grey
-          ? 0.03
-          : (accent.saturation * 0.88).clamp(0.24, 0.56).toDouble();
-      final lum = dark
-          ? (.48 + (light - .44) * .72).clamp(.48, .73).toDouble()
-          : (.34 + (light - .44) * .62).clamp(.32, .53).toDouble();
-      return HSLColor.fromAHSL(
-        1,
-        (accent.hue + (grey ? 0 : turn) + 360) % 360,
-        sat,
-        lum,
-      ).toColor();
-    }
-    final accent = HSLColor.fromColor(Palette.red);
-    final (turn, light) =
-        _shades[_given.putIfAbsent(app, () => _given.length) % _shades.length];
-    // (a grey accent stays grey: its shades differ by lightness only)
-    final grey = accent.saturation < .2;
-    return HSLColor.fromAHSL(
-      1,
-      (accent.hue + (grey ? 0 : turn) + 360) % 360,
-      grey ? 0 : math.max(accent.saturation, .6),
-      // (kept in the middle: the palest could not be seen on the day's paper, the darkest on the night's)
-      .42 + (light - .34) * .6,
-    ).toColor();
-  }
-}
-
-/// The picture of the lines: the apps at the left, the sites in the middle, the servers at the right, a stepped line
-/// from one to the next with dots running along those that move now.
+/// The picture of the lines: the apps at the left, matte site capsules in the middle, the destinations at the right,
+/// connected by calm parallel cubic S-curves. Idle threads stay quiet monochrome while live/selected routes light up in
+/// the theme accent with crisp tapered comets gliding cleanly from app -> site -> destination.
 class _FlowPicture extends StatefulWidget {
   const _FlowPicture({
     required this.flows,
@@ -171,143 +105,347 @@ class _FlowPicture extends StatefulWidget {
 /// A tap on the picture: an app, a site, a server (kind 0, 1, 2; [key] its name), or one line (kind 3; [key] a FlowKey).
 typedef _Pick = ({int kind, Object key});
 
-/// Where the apps, the sites and the servers of the lines stand, shared by the drawing and the taps.
+/// Where the apps, site capsules, and servers stand, with smart destination-river ordering to minimize curve crossings.
 class _Layout {
-  _Layout(this.lines, this.size) {
+  _Layout(this.lines, this.size, {required this.byTraffic}) {
+    int weightOf(FlowLine f) => byTraffic ? f.bytes : f.open;
+
+    // 1) Order destination servers by total weight descending (tie-break 'direct' first).
+    final serverWeight = <String, int>{};
     for (final f in lines) {
-      if (!apps.contains(f.key.app)) apps.add(f.key.app);
-      if (!sites.contains(f.key.host)) sites.add(f.key.host);
-      if (!servers.contains(f.key.server)) servers.add(f.key.server);
+      serverWeight[f.key.server] =
+          (serverWeight[f.key.server] ?? 0) + weightOf(f);
     }
-    rows = math.max(apps.length, math.max(sites.length, servers.length));
-    rowH = math.min(64.0, size.height / math.max(1, rows));
-    // room at the right for the servers: a flag
-    const right = 54.0;
-    xs = [54.0, size.width * .42, size.width - right - bar];
+    servers.addAll(serverWeight.keys);
+    servers.sort((a, b) {
+      final wc = (serverWeight[b] ?? 0).compareTo(serverWeight[a] ?? 0);
+      if (wc != 0) return wc;
+      if (a == 'direct') return -1;
+      if (b == 'direct') return 1;
+      return a.compareTo(b);
+    });
+
+    // 2) For each site, find primary server & primary app (by max flow weight), plus total weight.
+    final siteServerW = <String, Map<String, int>>{};
+    final siteAppW = <String, Map<String, int>>{};
+    final siteTotalW = <String, int>{};
+    for (final f in lines) {
+      final w = weightOf(f);
+      siteTotalW[f.key.host] = (siteTotalW[f.key.host] ?? 0) + w;
+      final sm = siteServerW.putIfAbsent(f.key.host, () => <String, int>{});
+      sm[f.key.server] = (sm[f.key.server] ?? 0) + w;
+      final am = siteAppW.putIfAbsent(f.key.host, () => <String, int>{});
+      am[f.key.app] = (am[f.key.app] ?? 0) + w;
+    }
+
+    String primaryKey(Map<String, int> m) {
+      var best = m.keys.first;
+      var bestW = m[best]!;
+      for (final e in m.entries) {
+        if (e.value > bestW) {
+          best = e.key;
+          bestW = e.value;
+        }
+      }
+      return best;
+    }
+
+    final siteByServer = <String, List<String>>{
+      for (final s in servers) s: <String>[],
+    };
+    final sitePrimaryApp = <String, String>{};
+    for (final host in siteTotalW.keys) {
+      final srv = primaryKey(siteServerW[host]!);
+      sitePrimaryApp[host] = primaryKey(siteAppW[host]!);
+      siteByServer[srv]!.add(host);
+    }
+
+    // Group sites by server river; within each server river, cluster by primary app (heaviest app cluster first).
+    for (final srv in servers) {
+      final hosts = siteByServer[srv]!;
+      final appMaxW = <String, int>{};
+      for (final h in hosts) {
+        final a = sitePrimaryApp[h]!;
+        final w = siteTotalW[h] ?? 0;
+        if (w > (appMaxW[a] ?? -1)) appMaxW[a] = w;
+      }
+      hosts.sort((a, b) {
+        final aa = sitePrimaryApp[a]!;
+        final ab = sitePrimaryApp[b]!;
+        if (aa != ab) {
+          final ac = (appMaxW[ab] ?? 0).compareTo(appMaxW[aa] ?? 0);
+          if (ac != 0) return ac;
+          return aa.compareTo(ab);
+        }
+        final wc = (siteTotalW[b] ?? 0).compareTo(siteTotalW[a] ?? 0);
+        if (wc != 0) return wc;
+        return a.compareTo(b);
+      });
+      sites.addAll(hosts);
+    }
+
+    final siteIndex = <String, int>{
+      for (final (i, h) in sites.indexed) h: i,
+    };
+
+    // 3) Order apps by barycenter (average index of connected sites) to untangle left-hand crossings.
+    final appWeight = <String, int>{};
+    final appSiteSum = <String, double>{};
+    final appSiteCnt = <String, int>{};
+    for (final f in lines) {
+      appWeight[f.key.app] = (appWeight[f.key.app] ?? 0) + weightOf(f);
+      final si = siteIndex[f.key.host] ?? 0;
+      appSiteSum[f.key.app] = (appSiteSum[f.key.app] ?? 0.0) + si;
+      appSiteCnt[f.key.app] = (appSiteCnt[f.key.app] ?? 0) + 1;
+    }
+    apps.addAll(appWeight.keys);
+    apps.sort((a, b) {
+      final ba = (appSiteSum[a] ?? 0.0) / math.max(1, appSiteCnt[a] ?? 1);
+      final bb = (appSiteSum[b] ?? 0.0) / math.max(1, appSiteCnt[b] ?? 1);
+      final bc = ba.compareTo(bb);
+      if (bc != 0) return bc;
+      final wc = (appWeight[b] ?? 0).compareTo(appWeight[a] ?? 0);
+      if (wc != 0) return wc;
+      return a.compareTo(b);
+    });
+
+    // 4) Symmetrical column geometry with generous curve channels on both sides.
+    siteRowH = math.min(62.0, size.height / math.max(1, sites.length));
+    appRowH = math.min(64.0, size.height / math.max(1, apps.length));
+    iconSize = math.min(38.0, (appRowH - 6.0).clamp(22.0, 38.0));
+    flagSize = math.min(
+      38.0,
+      ((size.height / math.max(1, servers.length)) - 8.0).clamp(22.0, 38.0),
+    );
+    appCx = 2.0 + iconSize / 2;
+    flagCx = size.width - 2.0 - flagSize / 2;
+    leftAnchorX = appCx + iconSize / 2 + 4.0;
+    rightAnchorX = flagCx - flagSize / 2 - 4.0;
+
+    final innerSpan = math.max(80.0, rightAnchorX - leftAnchorX);
+    pillW = math.min(
+      (innerSpan * 0.56).clamp(108.0, 260.0),
+      math.max(68.0, innerSpan - 44.0),
+    );
+    pillLeft = leftAnchorX + (innerSpan - pillW) / 2;
+    pillRight = pillLeft + pillW;
+    pillH = (siteRowH - (siteRowH < 36.0 ? 6.0 : 8.0)).clamp(22.0, 48.0);
+
+    // 5) Vertical alignment for destination flags: start at river mean siteY, relax to avoid overlap.
+    final minY = flagSize / 2 + 2.0;
+    final maxY = math.max(minY, size.height - flagSize / 2 - 2.0);
+    final rawServerY = <double>[];
+    for (final srv in servers) {
+      final matches = lines.where((f) => f.key.server == srv).toList();
+      if (matches.isEmpty) {
+        rawServerY.add(size.height / 2);
+      } else {
+        var sum = 0.0;
+        for (final f in matches) {
+          sum += siteY(siteIndex[f.key.host] ?? 0);
+        }
+        rawServerY.add((sum / matches.length).clamp(minY, maxY));
+      }
+    }
+
+    final nSrv = servers.length;
+    final order = List<int>.generate(nSrv, (i) => i)
+      ..sort((a, b) => rawServerY[a].compareTo(rawServerY[b]));
+    final minGap = math.min(
+      flagSize + 14.0,
+      size.height / math.max(1, nSrv),
+    );
+    final placed = List<double>.filled(nSrv, size.height / 2);
+    for (var k = 0; k < nSrv; k++) {
+      final idx = order[k];
+      var y = rawServerY[idx];
+      if (k > 0) {
+        final prevY = placed[order[k - 1]];
+        if (y < prevY + minGap) y = prevY + minGap;
+      }
+      placed[idx] = y;
+    }
+    if (nSrv > 0 && placed[order.last] > maxY) {
+      placed[order.last] = maxY;
+      for (var k = nSrv - 2; k >= 0; k--) {
+        final idx = order[k];
+        final nextY = placed[order[k + 1]];
+        if (placed[idx] > nextY - minGap) {
+          placed[idx] = nextY - minGap;
+        }
+      }
+    }
+    for (var i = 0; i < nSrv; i++) {
+      _serverYs.add(placed[i].clamp(minY, maxY));
+    }
+
+    // 6) Distribute vertical attachment ports so multiple curves on one icon/flag never pile onto one pixel.
+    final appFlows = <String, List<FlowLine>>{
+      for (final a in apps) a: <FlowLine>[],
+    };
+    final srvFlows = <String, List<FlowLine>>{
+      for (final s in servers) s: <FlowLine>[],
+    };
+    for (final f in lines) {
+      appFlows[f.key.app]?.add(f);
+      srvFlows[f.key.server]?.add(f);
+    }
+
+    for (final (i, app) in apps.indexed) {
+      final list = appFlows[app]!
+        ..sort(
+          (a, b) => (siteIndex[a.key.host] ?? 0).compareTo(
+            siteIndex[b.key.host] ?? 0,
+          ),
+        );
+      final spread = math.min(18.0, iconSize * 0.48);
+      final ports = _distributedPorts(list.length, appY(i), spread, 6.5);
+      for (var k = 0; k < list.length; k++) {
+        _appPortY[list[k].key] = ports[k];
+      }
+    }
+
+    for (final (i, srv) in servers.indexed) {
+      final list = srvFlows[srv]!
+        ..sort(
+          (a, b) => (siteIndex[a.key.host] ?? 0).compareTo(
+            siteIndex[b.key.host] ?? 0,
+          ),
+        );
+      final spread = math.min(22.0, flagSize * 0.56);
+      final ports = _distributedPorts(list.length, serverY(i), spread, 7.0);
+      for (var k = 0; k < list.length; k++) {
+        _serverPortY[list[k].key] = ports[k];
+      }
+    }
+
+    // Precompute index lookup for fast curve generation.
+    for (final (i, h) in sites.indexed) {
+      _siteIndex[h] = i;
+    }
+    for (final (i, a) in apps.indexed) {
+      _appIndex[a] = i;
+    }
+    for (final (i, s) in servers.indexed) {
+      _serverIndex[s] = i;
+    }
   }
 
   final List<FlowLine> lines;
   final Size size;
+  final bool byTraffic;
   final apps = <String>[];
   final sites = <String>[];
   final servers = <String>[];
-  late final int rows;
-  late final double rowH;
-  late final List<double> xs;
-  static const bar = 6.0;
+  final _serverYs = <double>[];
+  final _appPortY = <FlowKey, double>{};
+  final _serverPortY = <FlowKey, double>{};
+  final _siteIndex = <String, int>{};
+  final _appIndex = <String, int>{};
+  final _serverIndex = <String, int>{};
 
-  /// how far from a site's bar the line to its server bends (of the way): the names of the sites have the room before it
-  static const siteRoom = .8;
+  late final double siteRowH;
+  late final double appRowH;
+  late final double iconSize;
+  late final double flagSize;
+  late final double appCx;
+  late final double flagCx;
+  late final double leftAnchorX;
+  late final double rightAnchorX;
+  late final double pillW;
+  late final double pillH;
+  late final double pillLeft;
+  late final double pillRight;
 
-  double yOf(int i, int count) =>
-      (size.height - rowH * count) / 2 + rowH * i + rowH / 2;
-
-  int _row(double y, int count) {
-    final i = ((y - (size.height - rowH * count) / 2) / rowH).floor();
-    return i >= 0 && i < count ? i : -1;
+  static List<double> _distributedPorts(
+    int count,
+    double centerY,
+    double maxSpread,
+    double maxStep,
+  ) {
+    if (count <= 1) return [centerY];
+    final step = math.min(maxStep, maxSpread / math.max(1, count - 1));
+    final start = centerY - step * (count - 1) / 2;
+    return [for (var i = 0; i < count; i++) start + i * step];
   }
 
-  Path first(FlowLine f) => Palette.style == 4
-      ? _smooth(
-          xs[0] + bar,
-          yOf(apps.indexOf(f.key.app), apps.length),
-          xs[1],
-          yOf(sites.indexOf(f.key.host), sites.length),
-        )
-      : _step(
-          xs[0] + bar,
-          yOf(apps.indexOf(f.key.app), apps.length),
-          xs[1],
-          yOf(sites.indexOf(f.key.host), sites.length),
-        );
+  double appY(int i) =>
+      (size.height - appRowH * apps.length) / 2 + appRowH * i + appRowH / 2;
 
-  Path second(FlowLine f) => Palette.style == 4
-      ? _smooth(
-          xs[1] + bar,
-          yOf(sites.indexOf(f.key.host), sites.length),
-          xs[2],
-          yOf(servers.indexOf(f.key.server), servers.length),
-          bend: siteRoom,
-        )
-      : _step(
-          xs[1] + bar,
-          yOf(sites.indexOf(f.key.host), sites.length),
-          xs[2],
-          yOf(servers.indexOf(f.key.server), servers.length),
-          bend: siteRoom,
-        );
+  double siteY(int i) =>
+      (size.height - siteRowH * sites.length) / 2 + siteRowH * i + siteRowH / 2;
 
-  /// Organic satin S-curve for «Фарфор» (keeps a horizontal silk lead through the site domain column before curving).
-  static Path _smooth(
-    double x0,
-    double y0,
-    double x1,
-    double y1, {
-    double bend = .5,
-  }) {
-    if (bend > 0.65) {
-      final lead = x0 + (x1 - x0) * 0.71;
-      final span = x1 - lead;
-      return Path()
-        ..moveTo(x0, y0)
-        ..lineTo(lead, y0)
-        ..cubicTo(
-          lead + span * 0.54,
-          y0,
-          x1 - span * 0.46,
-          y1,
-          x1,
-          y1,
-        );
-    }
-    final span = x1 - x0;
+  double serverY(int i) => _serverYs[i];
+
+  Path first(FlowLine f) {
+    final x0 = leftAnchorX;
+    final y0 = _appPortY[f.key] ?? appY(_appIndex[f.key.app] ?? 0);
+    final x1 = pillLeft;
+    final y1 = siteY(_siteIndex[f.key.host] ?? 0);
+    return _cubic(x0, y0, x1, y1);
+  }
+
+  Path second(FlowLine f) {
+    final x0 = pillRight;
+    final y0 = siteY(_siteIndex[f.key.host] ?? 0);
+    final x1 = rightAnchorX;
+    final y1 = _serverPortY[f.key] ?? serverY(_serverIndex[f.key.server] ?? 0);
+    return _cubic(x0, y0, x1, y1);
+  }
+
+  static Path _cubic(double x0, double y0, double x1, double y1) {
+    final dx = (x1 - x0) * 0.52;
     return Path()
       ..moveTo(x0, y0)
-      ..cubicTo(
-        x0 + span * 0.50,
-        y0,
-        x1 - span * 0.50,
-        y1,
-        x1,
-        y1,
-      );
+      ..cubicTo(x0 + dx, y0, x1 - dx, y1, x1, y1);
   }
 
-  /// A line along, across and along again: the way of the Matrix look.
-  static Path _step(
-    double x0,
-    double y0,
-    double x1,
-    double y1, {
-    double bend = .5,
-  }) {
-    final mid = x0 + (x1 - x0) * bend;
-    return Path()
-      ..moveTo(x0, y0)
-      ..lineTo(mid, y0)
-      ..lineTo(mid, y1)
-      ..lineTo(x1, y1);
-  }
-
-  /// What a tap at [at] hit: a column's item, or the nearest line within reach; null: nothing.
+  /// What a tap at [at] hit: an app, a site capsule, a server flag, or the nearest curve within reach; null: nothing.
   _Pick? hit(Offset at) {
-    if (at.dx < xs[0] + bar + 10) {
-      final i = _row(at.dy, apps.length);
-      if (i >= 0) return (kind: 0, key: apps[i]);
-    } else if (at.dx > xs[2] - 36) {
-      final i = _row(at.dy, servers.length);
-      if (i >= 0) return (kind: 2, key: servers[i]);
-    } else if (at.dx > xs[1] - 4 && at.dx < xs[1] + 120) {
-      final i = _row(at.dy, sites.length);
-      if (i >= 0) return (kind: 1, key: sites[i]);
+    if (at.dx <= leftAnchorX + 4) {
+      var bestI = -1;
+      var bestD = appRowH / 2 + 4;
+      for (var i = 0; i < apps.length; i++) {
+        final d = (at.dy - appY(i)).abs();
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      if (bestI >= 0) return (kind: 0, key: apps[bestI]);
+    } else if (at.dx >= rightAnchorX - 4) {
+      var bestI = -1;
+      var bestD = math.max(flagSize / 2 + 10.0, 26.0);
+      for (var i = 0; i < servers.length; i++) {
+        final d = (at.dy - serverY(i)).abs();
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      if (bestI >= 0) return (kind: 2, key: servers[bestI]);
+    } else if (at.dx >= pillLeft - 4 && at.dx <= pillRight + 4) {
+      var bestI = -1;
+      var bestD = siteRowH / 2 + 2;
+      for (var i = 0; i < sites.length; i++) {
+        final d = (at.dy - siteY(i)).abs();
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      if (bestI >= 0) return (kind: 1, key: sites[bestI]);
     }
     FlowLine? best;
     var bestD = 16.0;
     for (final f in lines) {
       for (final path in [first(f), second(f)]) {
-        final m = path.computeMetrics().first;
+        final metrics = path.computeMetrics().iterator;
+        if (!metrics.moveNext()) continue;
+        final m = metrics.current;
         for (var d = 0.0; d <= m.length; d += 6) {
-          final p = m.getTangentForOffset(d)!.position;
+          final p = m.getTangentForOffset(d)?.position;
+          if (p == null) continue;
           final dist = (p - at).distance;
           if (dist < bestD) {
             bestD = dist;
@@ -331,18 +469,18 @@ bool _matches(_Pick? sel, FlowKey k) {
 }
 
 class _FlowPictureState extends State<_FlowPicture> {
-  /// the dots that run along the lines: 24 times a second is enough for them, and they stand still on a tab out of sight
-  late final SlowClock _run = SlowClock(const Duration(seconds: 2));
+  /// The comets gliding along live lines: shared 20 Hz timer, stopped when off-tab or when no live lines are shown.
+  late final SlowClock _run = SlowClock(const Duration(milliseconds: 2400));
+  bool _tickerVisible = false;
 
-  /// what the last tap picked (an app, a site, a server or one connection): its route stays lit, the others fade
+  /// What the last tap picked (an app, a site, a server or one connection): its route stays lit, the others fade.
   _Pick? _sel;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (TickerMode.of(context)) {
-      _run.start();
-    } else {
+    _tickerVisible = TickerMode.of(context);
+    if (!_tickerVisible) {
       _run.stop();
     }
   }
@@ -356,6 +494,7 @@ class _FlowPictureState extends State<_FlowPicture> {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
+    final accent = Palette.mark(dark);
     final now = DateTime.now();
     // the lines that are open, or moved something in the last ten minutes (and at least 20 KB), the biggest first
     final lines =
@@ -374,6 +513,15 @@ class _FlowPictureState extends State<_FlowPicture> {
             return wb.compareTo(wa);
           });
     final shown = lines.take(8).toList();
+    final sel = _sel;
+    final hasLive =
+        shown.isNotEmpty && shown.any((f) => f.open > 0 && _matches(sel, f.key));
+    if (_tickerVisible && hasLive) {
+      _run.start();
+    } else {
+      _run.stop();
+    }
+
     if (shown.isEmpty) {
       return Center(
         child: Text(
@@ -383,7 +531,7 @@ class _FlowPictureState extends State<_FlowPicture> {
         ),
       );
     }
-    final sel = _sel;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -401,8 +549,8 @@ class _FlowPictureState extends State<_FlowPicture> {
             const Spacer(),
             if (Palette.style == 4)
               SoftLiveLed(
-                active: true,
-                color: Palette.mark(dark),
+                active: hasLive,
+                color: accent,
                 size: 7,
               )
             else
@@ -410,7 +558,7 @@ class _FlowPictureState extends State<_FlowPicture> {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: Palette.red,
+                  color: accent,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -462,7 +610,11 @@ class _FlowPictureState extends State<_FlowPicture> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, box) {
-              final lay = _Layout(shown, box.biggest);
+              final lay = _Layout(
+                shown,
+                box.biggest,
+                byTraffic: widget.byTraffic,
+              );
               Widget dim(bool on, Widget child) =>
                   Opacity(opacity: on ? 1 : .3, child: child);
               return GestureDetector(
@@ -474,20 +626,21 @@ class _FlowPictureState extends State<_FlowPicture> {
                 },
                 child: Stack(
                   children: [
-                    // the bars, the lines and the words: drawn again only when the picture changes (once a second), on a layer of
-                    // their own; the running dots are another layer that is drawn alone while they move
+                    // Static curves & squircle capsules: repainted only when flows/selection/size change.
                     Positioned.fill(
                       child: RepaintBoundary(
                         child: CustomPaint(
                           painter: _FlowPainter(
                             lay: lay,
                             dark: dark,
+                            accent: accent,
                             byTraffic: widget.byTraffic,
                             sel: sel,
                           ),
                         ),
                       ),
                     ),
+                    // Tapered comets gliding along live curves on their own repaint layer.
                     Positioned.fill(
                       child: RepaintBoundary(
                         child: CustomPaint(
@@ -495,7 +648,7 @@ class _FlowPictureState extends State<_FlowPicture> {
                             lay: lay,
                             sel: sel,
                             dark: dark,
-                            soft: Palette.soft(dark),
+                            accent: accent,
                             clock: _run,
                           ),
                         ),
@@ -503,21 +656,22 @@ class _FlowPictureState extends State<_FlowPicture> {
                     ),
                     for (final (i, app) in lay.apps.indexed)
                       Positioned(
-                        left: 2,
-                        top: lay.yOf(i, lay.apps.length) - 20,
+                        left: lay.appCx - lay.iconSize / 2,
+                        top: lay.appY(i) - lay.iconSize / 2,
                         child: dim(
                           sel == null ||
                               shown.any(
                                 (f) => f.key.app == app && _matches(sel, f.key),
                               ),
-                          AppIcon(app, size: 40),
+                          AppIcon(app, size: lay.iconSize),
                         ),
                       ),
                     for (final (i, server) in lay.servers.indexed)
                       Positioned(
-                        right: 2,
-                        top: lay.yOf(i, lay.servers.length) - 20,
-                        height: 40,
+                        left: lay.flagCx - lay.flagSize / 2,
+                        top: lay.serverY(i) - lay.flagSize / 2,
+                        width: lay.flagSize,
+                        height: lay.flagSize,
                         child: dim(
                           sel == null ||
                               shown.any(
@@ -525,17 +679,14 @@ class _FlowPictureState extends State<_FlowPicture> {
                                     f.key.server == server &&
                                     _matches(sel, f.key),
                               ),
-                          Align(
-                            alignment: Alignment.centerRight,
+                          Center(
                             child: server == 'direct'
                                 ? (widget.home.isEmpty
-                                      // (no country known, as on a computer: a mark as wide as the flags; the word ran
-                                      // over its bar)
                                       ? Semantics(
                                           label: 'Напрямую',
                                           child: Container(
-                                            width: 40,
-                                            height: 28,
+                                            width: lay.flagSize,
+                                            height: lay.flagSize * 0.72,
                                             decoration: BoxDecoration(
                                               color: Palette.soft(
                                                 dark,
@@ -545,7 +696,7 @@ class _FlowPictureState extends State<_FlowPicture> {
                                             ),
                                             child: Icon(
                                               Icons.north_east_rounded,
-                                              size: 20,
+                                              size: lay.flagSize * 0.52,
                                               color: Palette.ink(dark),
                                             ),
                                           ),
@@ -553,20 +704,20 @@ class _FlowPictureState extends State<_FlowPicture> {
                                       : (Palette.style == 4
                                             ? SoftFlagMedallion(
                                                 flag: isoFlag(widget.home),
-                                                size: 38,
+                                                size: lay.flagSize,
                                               )
                                             : flagMark(
                                                 isoFlag(widget.home),
-                                                width: 40,
+                                                width: lay.flagSize,
                                               )))
                                 : (Palette.style == 4
                                       ? SoftFlagMedallion(
                                           flag: ServerName.of(server).flag,
-                                          size: 38,
+                                          size: lay.flagSize,
                                         )
                                       : flagMark(
                                           ServerName.of(server).flag,
-                                          width: 40,
+                                          width: lay.flagSize,
                                         )),
                           ),
                         ),
@@ -701,20 +852,23 @@ class _RoutePanel extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 4, 10),
               child: panelBody,
             )
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(26),
+          : ClipPath(
+              clipper: ShapeBorderClipper(
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(26),
+                ),
+              ),
               child: BackdropFilter(
                 filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 8, 4, 10),
-                  decoration: BoxDecoration(
-                    color:
-                        (dark
-                                ? const Color(0xFF16161A)
-                                : const Color(0xFFF7F9FA))
-                            .withValues(alpha: dark ? .62 : .7),
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: ink.withValues(alpha: .18)),
+                  decoration: squircleDeco(
+                    color: (dark
+                            ? const Color(0xFF16161A)
+                            : const Color(0xFFF7F9FA))
+                        .withValues(alpha: dark ? .62 : .7),
+                    radius: 26,
+                    side: BorderSide(color: ink.withValues(alpha: .18)),
                   ),
                   child: panelBody,
                 ),
@@ -796,7 +950,7 @@ class _Details extends StatelessWidget {
                 context,
                 14,
                 weight: FontWeight.w800,
-                colour: Palette.style == 4 ? Palette.mark(dark) : Palette.red,
+                colour: Palette.mark(dark),
               ),
             ),
           ],
@@ -822,10 +976,10 @@ class _Details extends StatelessWidget {
     if (!framed) return content;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: BoxDecoration(
+      decoration: squircleDeco(
         color: ink.withValues(alpha: .06),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: ink.withValues(alpha: .28)),
+        radius: 18,
+        side: BorderSide(color: ink.withValues(alpha: .28)),
       ),
       child: content,
     );
@@ -836,12 +990,14 @@ class _FlowPainter extends CustomPainter {
   _FlowPainter({
     required this.lay,
     required this.dark,
+    required this.accent,
     required this.byTraffic,
     required this.sel,
   });
 
   final _Layout lay;
   final bool dark;
+  final Color accent;
   final bool byTraffic;
   final _Pick? sel;
 
@@ -850,245 +1006,223 @@ class _FlowPainter extends CustomPainter {
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
     final softLook = Palette.style == 4;
-    final xs = lay.xs;
-    const bar = _Layout.bar;
-    final rowH = lay.rowH;
-    // what is not picked fades: its bar too
-    bool onApp(String app) =>
-        sel == null ||
-        lay.lines.any((f) => f.key.app == app && _matches(sel, f.key));
-    bool onSite(String site) =>
-        sel == null ||
-        lay.lines.any((f) => f.key.host == site && _matches(sel, f.key));
-    bool onServer(String server) =>
-        sel == null ||
-        lay.lines.any((f) => f.key.server == server && _matches(sel, f.key));
-    Color fadeIf(bool on, Color c) => on ? c : c.withValues(alpha: .22);
 
-    // In «Фарфор» (softLook), draw recessed porcelain channels & silk threads FIRST so the capsule bars & sockets sit cleanly over their ends!
-    void drawLines() {
-      for (final f in lay.lines) {
-        final on = _matches(sel, f.key);
-        final live = f.open > 0;
-        final direct = f.key.server == 'direct';
-        final colour = direct ? soft : _AppColours.of(f.key.app, dark: dark);
-        final path1 = lay.first(f);
-        final path2 = lay.second(f);
-
-        if (softLook) {
-          // 1) Subtle molded groove recessed into the porcelain card
-          final groovePaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = live || (sel != null && on) ? 4.4 : 3.0
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = (dark ? Colors.black : SoftTokens.well(false)).withValues(
-              alpha: on ? (dark ? .32 : .52) : .10,
-            );
-          canvas.drawPath(path1, groovePaint);
-          canvas.drawPath(path2, groovePaint);
-
-          // 2) Soft zero-blur ambient glow along active / picked threads
-          if (on && (live || sel != null)) {
-            final outerHalo = Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 7.2
-              ..strokeCap = StrokeCap.round
-              ..strokeJoin = StrokeJoin.round
-              ..color = colour.withValues(alpha: dark ? .09 : .075);
-            final innerHalo = Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 4.4
-              ..strokeCap = StrokeCap.round
-              ..strokeJoin = StrokeJoin.round
-              ..color = colour.withValues(alpha: dark ? .17 : .14);
-            canvas.drawPath(path1, outerHalo);
-            canvas.drawPath(path2, outerHalo);
-            canvas.drawPath(path1, innerHalo);
-            canvas.drawPath(path2, innerHalo);
-          }
-
-          // 3) Smooth round-capped satin silk thread
-          final silkPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = live || (sel != null && on) ? 2.15 : 1.4
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..color = colour.withValues(
-              alpha: on ? (live ? .92 : .50) : .13,
-            );
-          canvas.drawPath(path1, silkPaint);
-          canvas.drawPath(path2, silkPaint);
-        } else {
-          final stroke = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = live || (sel != null && on) ? 2.4 : 1.4
-            ..strokeJoin = StrokeJoin.round
-            ..color = colour.withValues(alpha: on ? (live ? .95 : .55) : .1);
-          canvas.drawPath(path1, stroke);
-          canvas.drawPath(path2, stroke);
-        }
-      }
+    bool isHighlighted(FlowLine f) {
+      final on = _matches(sel, f.key);
+      return sel != null ? on : f.open > 0;
     }
 
-    if (softLook) drawLines();
+    // 1) Draw calm monochrome idle threads first, then highlighted/live accent threads on top.
+    final idlePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..strokeCap = StrokeCap.round
+      ..color = ink.withValues(alpha: sel != null ? .06 : (dark ? .16 : .18));
+    final haloPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.4
+      ..strokeCap = StrokeCap.round
+      ..color = accent.withValues(alpha: dark ? .22 : .16);
+    final livePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..color = accent.withValues(alpha: .94);
 
-    // an app's bar is its colour; with both VPN and direct lines it is half that colour and half grey
-    for (final (i, app) in lay.apps.indexed) {
-      final y = lay.yOf(i, lay.apps.length);
-      final padV = softLook ? 8.0 : 6.0;
-      final rect = Rect.fromLTWH(xs[0], y - rowH / 2 + padV, bar, rowH - padV * 2);
-      final vpn = lay.lines.any(
-        (f) => f.key.app == app && f.key.server != 'direct',
-      );
-      final direct = lay.lines.any(
-        (f) => f.key.app == app && f.key.server == 'direct',
-      );
-      final colour = fadeIf(onApp(app), _AppColours.of(app, dark: dark));
-      final greyBar = fadeIf(onApp(app), soft);
-      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(3));
-      if (softLook) {
-        canvas.drawRRect(
-          rrect.inflate(1.2),
-          Paint()..color = SoftTokens.well(dark).withValues(alpha: dark ? .85 : .75),
-        );
-      }
-      if (vpn && direct) {
-        canvas.save();
-        canvas.clipRRect(rrect);
-        canvas.drawRect(
-          Rect.fromLTRB(rect.left, rect.top, rect.right, rect.center.dy),
-          Paint()..color = colour,
-        );
-        canvas.drawRect(
-          Rect.fromLTRB(rect.left, rect.center.dy, rect.right, rect.bottom),
-          Paint()..color = greyBar,
-        );
-        canvas.restore();
-      } else {
-        canvas.drawRRect(rrect, Paint()..color = direct ? greyBar : colour);
-      }
+    for (final f in lay.lines) {
+      if (isHighlighted(f)) continue;
+      canvas.drawPath(lay.first(f), idlePaint);
+      canvas.drawPath(lay.second(f), idlePaint);
     }
-    // a bar in one or several colours, one above the other in equal parts
-    void bar3(Rect rect, List<Color> colours) {
-      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(3));
-      if (softLook) {
-        canvas.drawRRect(
-          rrect.inflate(1.2),
-          Paint()..color = SoftTokens.well(dark).withValues(alpha: dark ? .85 : .75),
-        );
-      }
-      if (colours.length == 1) {
-        canvas.drawRRect(rrect, Paint()..color = colours.first);
-        return;
-      }
-      canvas.save();
-      canvas.clipRRect(rrect);
-      final part = rect.height / colours.length;
-      for (final (i, c) in colours.indexed) {
-        canvas.drawRect(
-          Rect.fromLTWH(rect.left, rect.top + part * i, rect.width, part + .5),
-          Paint()..color = c,
-        );
-      }
-      canvas.restore();
+    for (final f in lay.lines) {
+      if (!isHighlighted(f)) continue;
+      final p1 = lay.first(f);
+      final p2 = lay.second(f);
+      canvas.drawPath(p1, haloPaint);
+      canvas.drawPath(p2, haloPaint);
+      canvas.drawPath(p1, livePaint);
+      canvas.drawPath(p2, livePaint);
     }
 
-    // the sites: the colours of the lines that come to the site (the colour of the app each line is from, grey when it
-    // goes direct), the biggest first
-    for (final (i, site) in lay.sites.indexed) {
-      final y = lay.yOf(i, lay.sites.length);
-      final padV = softLook ? 8.0 : 6.0;
-      final mine = lay.lines.where((f) => f.key.host == site).toList()
-        ..sort((a, b) => b.bytes.compareTo(a.bytes));
-      final colours = <Color>[];
-      for (final f in mine) {
-        final c = f.key.server == 'direct'
-            ? soft
-            : _AppColours.of(f.key.app, dark: dark);
-        if (!colours.contains(c)) colours.add(c);
-        if (colours.length == 4) break;
-      }
-      bar3(Rect.fromLTWH(xs[1], y - rowH / 2 + padV, bar, rowH - padV * 2), [
-        for (final c
-            in colours.isEmpty ? [ink.withValues(alpha: .55)] : colours)
-          fadeIf(onSite(site), c),
-      ]);
-    }
-    // the servers: the accent, grey for what goes direct
-    for (final (i, server) in lay.servers.indexed) {
-      final y = lay.yOf(i, lay.servers.length);
-      final padV = softLook ? 8.0 : 6.0;
-      final srvCol = softLook ? Palette.mark(dark) : Palette.red;
-      bar3(Rect.fromLTWH(xs[2], y - rowH / 2 + padV, bar, rowH - padV * 2), [
-        fadeIf(onServer(server), server == 'direct' ? soft : srvCol),
-      ]);
-    }
+    // 2) Draw matte squircle site capsules over thread endpoints so no line ever crosses text.
+    final fontName = softLook
+        ? 'Manrope'
+        : Palette.textFonts[Palette.textFont].$1;
+    final fontScale = softLook ? 1.0 : Palette.textFonts[Palette.textFont].$3;
+    final compact = lay.pillH < 36.0;
+    final domainFontSize = (compact ? 9.5 : 10.6) * fontScale;
+    final figureFontSize = (compact ? 8.8 : 9.6) * fontScale;
+    final cornerRadius = (lay.pillH * 0.28).clamp(8.0, 13.0);
+    final textLeft = lay.pillLeft + (compact ? 16.0 : 19.0);
+    final textMaxW = math.max(24.0, lay.pillRight - 8.0 - textLeft);
 
-    if (!softLook) drawLines();
-
-    // the labels
-    TextPainter label(
-      String s, {
-      Color? colour,
-      double size = 11,
-      int lines = 1,
-    }) {
+    TextPainter buildText(
+      String text,
+      double fontSize,
+      Color color,
+      FontWeight weight,
+    ) {
       return TextPainter(
         text: TextSpan(
-          text: s,
+          text: text,
           style: TextStyle(
-            fontFamily: softLook
-                ? 'Manrope'
-                : Palette.textFonts[Palette.textFont].$1,
-            fontSize: softLook
-                ? size
-                : size * Palette.textFonts[Palette.textFont].$3,
-            color: colour ?? ink,
-            fontWeight: softLook
-                ? FontWeight.w600
-                : weighedText(FontWeight.w500),
+            fontFamily: fontName,
+            fontSize: fontSize,
+            color: color,
+            fontWeight: softLook ? weight : weighedText(weight),
             letterSpacing: softLook ? -0.1 : null,
+            height: 1.12,
           ),
         ),
         textDirection: TextDirection.ltr,
-        maxLines: lines,
+        maxLines: 1,
         ellipsis: '…',
-      )..layout(
-        maxWidth:
-            (xs[2] - xs[1] - bar) * (softLook ? 0.69 : _Layout.siteRoom) - 12,
-      );
+      )..layout(maxWidth: textMaxW);
     }
 
+    final shadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: dark ? .24 : .06);
+
     for (final (i, site) in lay.sites.indexed) {
-      final y = lay.yOf(i, lay.sites.length);
-      final f = lay.lines.firstWhere((e) => e.key.host == site);
-      final on =
-          sel == null ||
-          lay.lines.any((e) => e.key.host == site && _matches(sel, e.key));
-      final c = on ? ink : ink.withValues(alpha: .3);
-      // the name of the site in up to two lines (it may break after a dot) above the line that comes to the bar, the figure
-      // under it; the words stay left of the bend of the line that goes on to the servers
-      final name = label(
-        site.replaceAll('.', '.​'),
-        size: 11,
-        colour: c,
-        lines: 2,
+      final sy = lay.siteY(i);
+      final siteFlows = lay.lines.where((f) => f.key.host == site).toList();
+      final on = sel == null || siteFlows.any((f) => _matches(sel, f.key));
+      final hasLive = siteFlows.any((f) => f.open > 0);
+      final highlighted = sel != null ? on : hasLive;
+
+      final totalBytes = siteFlows.fold<int>(0, (n, f) => n + f.bytes);
+      final totalOpen = siteFlows.fold<int>(0, (n, f) => n + f.open);
+
+      final rect = Rect.fromLTWH(
+        lay.pillLeft,
+        sy - lay.pillH / 2,
+        lay.pillW,
+        lay.pillH,
       );
-      final figure = label(
-        byTraffic ? bytesText(f.bytes) : '${f.open} шт',
-        size: 11,
-        colour: on ? soft : soft.withValues(alpha: .3),
+      final rse = RSuperellipse.fromRectAndRadius(
+        rect,
+        Radius.circular(cornerRadius),
       );
-      final x = xs[1] + bar + 6;
-      name.paint(canvas, Offset(x, y - name.height - 1));
-      figure.paint(canvas, Offset(x, y + 1));
+      final shadowRse = RSuperellipse.fromRectAndRadius(
+        rect.shift(const Offset(0, 1.5)),
+        Radius.circular(cornerRadius),
+      );
+
+      final alphaMul = on ? 1.0 : 0.45;
+      if (on) {
+        canvas.drawRSuperellipse(shadowRse, shadowPaint);
+      }
+
+      final (baseFill, litFill, idleBorderAlpha) = switch (Palette.style) {
+        4 => (
+          dark ? const Color(0xFF1C1B1A) : const Color(0xFFF3F1ED),
+          dark
+              ? Color.lerp(const Color(0xFF282524), accent, 0.10)!
+              : Color.lerp(Colors.white, accent, 0.06)!,
+          dark ? .09 : .10,
+        ),
+        3 => (
+          dark ? const Color(0xFF161922) : const Color(0xFFF4F6FB),
+          dark
+              ? Color.lerp(const Color(0xFF1D2230), accent, 0.10)!
+              : Color.lerp(Colors.white, accent, 0.06)!,
+          dark ? .12 : .11,
+        ),
+        2 => (
+          dark ? const Color(0xFF1E1E22) : Colors.white,
+          dark
+              ? Color.lerp(const Color(0xFF242429), accent, 0.09)!
+              : Color.lerp(Colors.white, accent, 0.05)!,
+          dark ? .14 : .14,
+        ),
+        1 => (
+          dark
+              ? Color.alphaBlend(
+                  accent.withValues(alpha: .04),
+                  const Color(0xFF1C1C1F),
+                )
+              : Color.alphaBlend(accent.withValues(alpha: .04), Colors.white),
+          dark
+              ? Color.alphaBlend(
+                  accent.withValues(alpha: .10),
+                  const Color(0xFF1C1C1F),
+                )
+              : Color.alphaBlend(accent.withValues(alpha: .10), Colors.white),
+          dark ? .10 : .08,
+        ),
+        _ => (
+          Palette.plate(dark),
+          dark
+              ? Color.lerp(Palette.plate(true), accent, 0.10)!
+              : Color.lerp(Palette.plate(false), accent, 0.06)!,
+          dark ? .18 : .18,
+        ),
+      };
+      final fillColor = (highlighted ? litFill : baseFill).withValues(
+        alpha: alphaMul,
+      );
+      canvas.drawRSuperellipse(rse, Paint()..color = fillColor);
+
+      final borderColor = highlighted
+          ? accent.withValues(alpha: (dark ? .62 : .52) * alphaMul)
+          : ink.withValues(alpha: idleBorderAlpha * alphaMul);
+      canvas.drawRSuperellipse(
+        rse,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = highlighted ? 1.2 : 0.9
+          ..color = borderColor,
+      );
+
+      // Left status dot inside capsule
+      final dotCenter = Offset(lay.pillLeft + (compact ? 9.0 : 10.5), sy);
+      if (highlighted) {
+        canvas.drawCircle(
+          dotCenter,
+          compact ? 4.4 : 5.4,
+          Paint()..color = accent.withValues(alpha: .22 * alphaMul),
+        );
+        canvas.drawCircle(
+          dotCenter,
+          compact ? 2.3 : 2.8,
+          Paint()..color = accent.withValues(alpha: alphaMul),
+        );
+      } else {
+        canvas.drawCircle(
+          dotCenter,
+          compact ? 1.8 : 2.1,
+          Paint()..color = soft.withValues(alpha: on ? .65 : .22),
+        );
+      }
+
+      // Domain & traffic/count neatly stacked inside capsule
+      final nameCol = (highlighted ? ink : ink.withValues(alpha: .90))
+          .withValues(alpha: on ? (highlighted ? 1.0 : .90) : .32);
+      final figureCol = highlighted
+          ? (dark ? Color.lerp(accent, ink, 0.25)! : accent).withValues(
+              alpha: alphaMul,
+            )
+          : soft.withValues(alpha: on ? 1.0 : .32);
+      final name = buildText(site, domainFontSize, nameCol, FontWeight.w600);
+      final figure = buildText(
+        byTraffic ? bytesText(totalBytes) : '$totalOpen шт',
+        figureFontSize,
+        figureCol,
+        FontWeight.w500,
+      );
+
+      final gap = compact ? 0.5 : 1.5;
+      final totalTextH = name.height + gap + figure.height;
+      final textTop = sy - totalTextH / 2;
+      name.paint(canvas, Offset(textLeft, textTop));
+      figure.paint(canvas, Offset(textLeft, textTop + name.height + gap));
     }
   }
 
   @override
   bool shouldRepaint(_FlowPainter old) {
     if (old.dark != dark ||
+        old.accent != accent ||
         old.byTraffic != byTraffic ||
         old.sel != sel ||
         old.lay.size != lay.size ||
@@ -1110,34 +1244,23 @@ class _FlowPainter extends CustomPainter {
   }
 }
 
-/// The dots that run along the open lines (the picked ones): the paths are measured once, when the picture is made, and a
-/// frame only puts three dots on each.
+/// Sleek tapered comets gliding from app -> site capsule -> destination flag along live routes (zero muddy blobs).
 class _FlowDots extends CustomPainter {
   _FlowDots({
     required this.lay,
     required this.sel,
     required this.dark,
-    required Color soft,
+    required this.accent,
     required this.clock,
-  }) : softLook = Palette.style == 4,
-       super(repaint: clock) {
+  }) : super(repaint: clock) {
+    var idx = 0;
     for (final f in lay.lines) {
       if (f.open <= 0 || !_matches(sel, f.key)) continue;
-      final colour = f.key.server == 'direct'
-          ? soft
-          : _AppColours.of(f.key.app, dark: dark);
-      final paint = Paint()..color = colour;
-      final outerHalo = softLook
-          ? (Paint()..color = colour.withValues(alpha: dark ? .13 : .10))
-          : null;
-      final innerHalo = softLook
-          ? (Paint()..color = colour.withValues(alpha: dark ? .26 : .21))
-          : null;
-      for (final path in [lay.first(f), lay.second(f)]) {
-        final metrics = path.computeMetrics().iterator;
-        if (metrics.moveNext()) {
-          _tracks.add((metrics.current, paint, outerHalo, innerHalo));
-        }
+      final it1 = lay.first(f).computeMetrics().iterator;
+      final it2 = lay.second(f).computeMetrics().iterator;
+      if (it1.moveNext() && it2.moveNext()) {
+        _tracks.add((it1.current, it2.current, (idx * 0.29) % 1.0));
+        idx++;
       }
     }
   }
@@ -1145,40 +1268,84 @@ class _FlowDots extends CustomPainter {
   final _Layout lay;
   final _Pick? sel;
   final bool dark;
-  final bool softLook;
+  final Color accent;
   final ValueListenable<double> clock;
-  final _tracks = <(PathMetric, Paint, Paint?, Paint?)>[];
-  late final Paint? _coreSpec = softLook
-      ? (Paint()
-          ..color = const Color(0xFFF6F4F0).withValues(
-            alpha: dark ? .76 : .90,
-          ))
-      : null;
+  final _tracks = <(PathMetric, PathMetric, double)>[];
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (_tracks.isEmpty) return;
     final phase = clock.value;
-    final coreSpec = _coreSpec;
-    for (final (m, paint, outerHalo, innerHalo) in _tracks) {
-      for (var d = 0; d < 3; d++) {
-        final at = ((phase + d / 3) % 1.0) * m.length;
-        final tangent = m.getTangentForOffset(at);
-        if (tangent != null) {
-          if (outerHalo != null && innerHalo != null) {
-            canvas.drawCircle(tangent.position, 6.2, outerHalo);
-            canvas.drawCircle(tangent.position, 4.2, innerHalo);
-            canvas.drawCircle(tangent.position, 2.75, paint);
-            canvas.drawCircle(tangent.position, 1.05, coreSpec!);
-          } else {
-            canvas.drawCircle(tangent.position, 3, paint);
-          }
-        }
+    for (final (m1, m2, stagger) in _tracks) {
+      final t = (phase + stagger) % 1.0;
+      final metric = t < 0.5 ? m1 : m2;
+      final u = t < 0.5 ? t * 2.0 : (t - 0.5) * 2.0;
+      final len = metric.length;
+      if (len <= 1.0) continue;
+
+      // Smooth fade at start & end so comets glide silently in/out of icons, capsules, and flags.
+      final fadeIn = (u / 0.08).clamp(0.0, 1.0);
+      final fadeOut = ((1.0 - u) / 0.08).clamp(0.0, 1.0);
+      final env = fadeIn * fadeOut;
+      if (env <= 0.01) continue;
+
+      final headDist = u * len;
+      final tailTotal = len * 0.34;
+
+      // 3-step tapered luminous tail
+      const segs = [
+        (0.0, 0.42, 0.16, 1.8),
+        (0.42, 0.76, 0.44, 2.05),
+        (0.76, 1.0, 0.86, 2.3),
+      ];
+      for (final (s0, s1, alpha, strokeW) in segs) {
+        final d0 = (headDist - tailTotal * (1.0 - s0)).clamp(0.0, headDist);
+        final d1 = (headDist - tailTotal * (1.0 - s1)).clamp(0.0, headDist);
+        if (d1 - d0 <= 0.5) continue;
+        final seg = metric.extractPath(d0, d1);
+        canvas.drawPath(
+          seg,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = strokeW
+            ..color = accent.withValues(alpha: alpha * env),
+        );
+      }
+
+      // Crisp pinpoint head
+      final tangent = metric.getTangentForOffset(headDist);
+      if (tangent != null) {
+        final pos = tangent.position;
+        canvas.drawCircle(
+          pos,
+          3.6,
+          Paint()..color = accent.withValues(alpha: 0.26 * env),
+        );
+        canvas.drawCircle(
+          pos,
+          1.75,
+          Paint()
+            ..color = (dark ? const Color(0xFFFFF8F4) : accent).withValues(
+              alpha: 0.96 * env,
+            ),
+        );
+        canvas.drawCircle(
+          pos,
+          0.85,
+          Paint()..color = Colors.white.withValues(alpha: 0.95 * env),
+        );
       }
     }
   }
 
   @override
-  bool shouldRepaint(_FlowDots old) => true;
+  bool shouldRepaint(_FlowDots old) =>
+      old.dark != dark ||
+      old.accent != accent ||
+      old.sel != sel ||
+      old.lay.size != lay.size ||
+      old.lay.lines.length != lay.lines.length;
 }
 
 /// The flag emoji of a two-letter country code.

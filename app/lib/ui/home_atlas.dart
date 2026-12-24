@@ -123,6 +123,14 @@ class AtlasHome extends ConsumerWidget {
                                 text: '   ',
                                 style: TextStyle(color: soft),
                               ),
+                            if (s.subErrors.contains(x.url))
+                              const TextSpan(
+                                text: '● ',
+                                style: TextStyle(
+                                  color: Color(0xFFE6A23C),
+                                  fontSize: 10,
+                                ),
+                              ),
                             TextSpan(text: shortSub(x.name)),
                             if (x.expire != null)
                               () {
@@ -368,10 +376,10 @@ class AtlasHome extends ConsumerWidget {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          decoration: BoxDecoration(
+          decoration: squircleDeco(
             color: card,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: shadow,
+            radius: 18,
+            shadows: shadow,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -473,10 +481,10 @@ class AtlasHome extends ConsumerWidget {
       padding: sitesRow || sharing
           ? const EdgeInsets.fromLTRB(6, 16, 6, 4)
           : const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-      decoration: BoxDecoration(
+      decoration: squircleDeco(
         color: card,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: shadow,
+        radius: 22,
+        shadows: shadow,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1575,20 +1583,22 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
           .firstOrNull;
       return Container(
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
+        decoration: squircleDeco(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [light, deep],
           ),
-          borderRadius: BorderRadius.circular(26),
-          boxShadow: Palette.neutralMono ? null : [
-            BoxShadow(
-              color: deep.withValues(alpha: .4),
-              blurRadius: 30,
-              offset: const Offset(0, 14),
-            ),
-          ],
+          radius: 26,
+          shadows: Palette.neutralMono
+              ? null
+              : [
+                  BoxShadow(
+                    color: deep.withValues(alpha: .4),
+                    blurRadius: 30,
+                    offset: const Offset(0, 14),
+                  ),
+                ],
         ),
         child: Stack(
           children: [
@@ -2147,10 +2157,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                       vertical: 10,
                     ),
                     margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
+                    decoration: squircleDeco(
                       color: on.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: on.withValues(alpha: .16)),
+                      radius: 16,
+                      side: BorderSide(color: on.withValues(alpha: .16)),
                     ),
                     child: Row(
                       children: [
@@ -2321,9 +2331,9 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                           child: Container(
                             padding: const EdgeInsets.fromLTRB(16, 7, 16, 0),
                             alignment: Alignment.topLeft,
-                            decoration: BoxDecoration(
+                            decoration: squircleDeco(
                               color: Color.lerp(light, paper, .3),
-                              borderRadius: BorderRadius.circular(20),
+                              radius: 20,
                             ),
                             child: Row(
                               children: [
@@ -2607,10 +2617,10 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
                   },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
+              decoration: squircleDeco(
                 color: dark ? const Color(0xFF1B1E24) : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
+                radius: 16,
+                shadows: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: dark ? .25 : .06),
                     blurRadius: 12,
@@ -2738,7 +2748,7 @@ class _AtlasModes extends ConsumerWidget {
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
+                decoration: squircleDeco(
                   gradient: active
                       ? LinearGradient(
                           begin: Alignment.topLeft,
@@ -2746,8 +2756,8 @@ class _AtlasModes extends ConsumerWidget {
                           colors: [light, deep],
                         )
                       : null,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: active
+                  radius: 14,
+                  shadows: active
                       ? [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: .18),

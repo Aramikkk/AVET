@@ -119,10 +119,25 @@ class _ShellState extends ConsumerState<Shell>
     unawaited(Updates.installed().then((_) {}, onError: (_) {}));
     // once a day the app looks for a newer build by itself (a little after the start: the connection first)
     Future<void>.delayed(const Duration(seconds: 8), _offerUpdate);
+    if (onComputer) {
+      setTrayActionHandler((action, tag) async {
+        if (!mounted) return;
+        final engine = ref.read(engineProvider.notifier);
+        switch (action) {
+          case 'toggle':
+            await engine.toggle();
+          case 'best':
+            await engine.chooseBest();
+          case 'country':
+            if (tag.isNotEmpty) await engine.choose(tag);
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    if (onComputer) setTrayActionHandler(null);
     swapMotion = null;
     _swap.dispose();
     _hold.dispose();
@@ -318,6 +333,55 @@ class _ShellState extends ConsumerState<Shell>
     final running = ref.watch(
       engineProvider.select((e) => e.phase != Phase.off),
     );
+    if (onComputer) {
+      final traySig = ref.watch(
+        engineProvider.select(
+          (e) => (
+            e.on,
+            e.current,
+            e.ping,
+            Object.hashAll([
+              for (final s in e.shown) Object.hash(s.tag, s.delay),
+            ]),
+          ),
+        ),
+      );
+      final sNow = ref.read(engineProvider);
+      final cur = traySig.$2;
+      final curTitle = cur == null ? '' : ServerName.of(cur).title;
+      final pingText = traySig.$3 == null ? '' : '${traySig.$3} мс';
+      final bestByCountry = <String, ({String tag, String label, int delay})>{};
+      if (sNow.on) {
+        final answering = [
+          for (final st in sNow.shown)
+            if (st.delay != null && st.delay! > 0 && st.delay! < 65000) st,
+        ]..sort((a, b) => a.delay!.compareTo(b.delay!));
+        for (final st in answering) {
+          final info = ServerName.of(st.tag);
+          final key = info.title.isEmpty ? st.tag : info.title;
+          bestByCountry.putIfAbsent(
+            key,
+            () => (
+              tag: st.tag,
+              label: '${info.title} · ${st.delay} мс',
+              delay: st.delay!,
+            ),
+          );
+          if (bestByCountry.length >= 10) break;
+        }
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        updateTrayState(
+          running: sNow.on,
+          server: curTitle,
+          ping: pingText,
+          activeTag: cur ?? '',
+          countries: [
+            for (final c in bestByCountry.values) (tag: c.tag, label: c.label),
+          ],
+        );
+      });
+    }
     Palette.running = running;
     backdropFrozenNow = !running;
     reduceMotionNow =
@@ -1016,9 +1080,9 @@ class _SoftDockNotice extends StatelessWidget {
                                 horizontal: 10,
                                 vertical: 4,
                               ),
-                              decoration: BoxDecoration(
+                              decoration: squircleDeco(
                                 color: accent.withValues(alpha: .14),
-                                borderRadius: BorderRadius.circular(12),
+                                radius: 12,
                               ),
                               child: Text(
                                 n.big!,
@@ -1093,9 +1157,9 @@ class _AtlasDock extends ConsumerWidget {
                 : 0,
           ),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
+          decoration: squircleDeco(
             color: shown ? plate : Colors.transparent,
-            borderRadius: BorderRadius.circular(named ? 26 : 23),
+            radius: named ? 26 : 23,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1138,10 +1202,10 @@ class _AtlasDock extends ConsumerWidget {
       margin: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
       height: named ? 70 : 62,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
+      decoration: squircleDeco(
         color: bar,
-        borderRadius: BorderRadius.circular(named ? 35 : 31),
-        boxShadow: [
+        radius: named ? 35 : 31,
+        shadows: [
           BoxShadow(
             color: Colors.black.withValues(alpha: dark ? .4 : .12),
             blurRadius: 24,
@@ -1208,15 +1272,17 @@ class _Dock extends ConsumerWidget {
     final dock = Container(
       margin: EdgeInsets.fromLTRB(8, 4, 8, 8 + bottom),
       padding: const EdgeInsets.fromLTRB(6, 20, 6, 6),
-      decoration: BoxDecoration(
+      decoration: squircleDeco(
         color: inverted
-            ? (Palette.neutralMono ? Palette.ink(dark) : (dark ? Palette.nightInk : const Color(0xFF151517)))
+            ? (Palette.neutralMono
+                  ? Palette.ink(dark)
+                  : (dark ? Palette.nightInk : const Color(0xFF151517)))
             : (dark ? const Color(0xFF1E1E1F) : Colors.white),
         // no shadow under the panel: it is flat in every look
-        borderRadius: BorderRadius.circular(44),
-        border: outlined
-            ? Border.all(color: Palette.ink(dark).withValues(alpha: .12))
-            : null,
+        radius: 44,
+        side: outlined
+            ? BorderSide(color: Palette.ink(dark).withValues(alpha: .12))
+            : BorderSide.none,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1384,11 +1450,9 @@ class _Dock extends ConsumerWidget {
                             child: Container(
                               height: 52,
                               alignment: Alignment.center,
-                              decoration: BoxDecoration(
+                              decoration: squircleDeco(
                                 color: ink,
-                                borderRadius: BorderRadius.circular(
-                                  Palette.bento ? 26 : 12,
-                                ),
+                                radius: Palette.bento ? 26 : 12,
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -1943,9 +2007,9 @@ class _DockNoticePlate extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 5),
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: BoxDecoration(
+      decoration: squircleDeco(
         color: plate,
-        borderRadius: BorderRadius.circular(22),
+        radius: 22,
       ),
       child: Center(
         child: n.big == null

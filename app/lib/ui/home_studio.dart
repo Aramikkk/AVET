@@ -78,10 +78,10 @@ abstract final class Studio {
       padding: padding,
       decoration:
           volume?.$1 ??
-          BoxDecoration(
+          squircleDeco(
             color: colour ?? plate(dark),
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: Palette.ink(dark).withValues(alpha: .12)),
+            radius: radius,
+            side: BorderSide(color: Palette.ink(dark).withValues(alpha: .12)),
           ),
       // given more height than its content needs (a tall page: the block grows into the room), the content sits in the
       // middle of the block; with a free height it is the content's own
@@ -571,9 +571,11 @@ class _Servers extends ConsumerWidget {
           // the chosen row keeps the fill of the others; the accent outline marks it
           child: DecoratedBox(
             position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: chosen ? Border.all(color: Palette.red, width: 2) : null,
+            decoration: squircleDeco(
+              radius: 24,
+              side: chosen
+                  ? BorderSide(color: Palette.red, width: 2)
+                  : BorderSide.none,
             ),
             child: Studio.box(
               context,

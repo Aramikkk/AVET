@@ -23,6 +23,19 @@ const _aiSites = [
   'gemini.google.com',
   'aistudio.google.com',
   'notebooklm.google.com',
+  'labs.google',
+  'labs.google.com',
+  'flow.google',
+  'flow.google.com',
+  'aisandbox-pa.googleapis.com',
+  'generativelanguage.googleapis.com',
+  'makersuite.google.com',
+  'ai.google.dev',
+  'deepmind.google',
+  'alkalimakersuite-pa.googleapis.com',
+  'proactivebackend-pa.googleapis.com',
+  'robinfrontend-pa.googleapis.com',
+  'waa-pa.googleapis.com',
   'perplexity.ai',
   'pplx.ai',
   'x.ai',
@@ -489,6 +502,7 @@ const aiApps = [
   'com.openai.chatgpt',
   'com.anthropic.claude',
   'com.google.android.apps.bard', // Gemini
+  'com.google.android.apps.labs.whisk', // Google Flow
   'com.google.android.apps.labs.language.tailwind', // NotebookLM
   'ai.perplexity.app.android',
   'ai.x.grok',

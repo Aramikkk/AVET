@@ -74,6 +74,39 @@ std::string PickProgram(HWND owner) {
   return Utf8FromUtf16(file);
 }
 
+std::string PickBackupFile(HWND owner) {
+  wchar_t file[MAX_PATH] = L"";
+  OPENFILENAMEW ask = {};
+  ask.lStructSize = sizeof(ask);
+  ask.hwndOwner = owner;
+  ask.lpstrFilter =
+      L"AVET Backup (*.avet;*.json)\0*.avet;*.json\0All Files (*.*)\0*.*\0";
+  ask.lpstrFile = file;
+  ask.nMaxFile = MAX_PATH;
+  ask.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+  if (!GetOpenFileNameW(&ask)) return std::string();
+  return Utf8FromUtf16(file);
+}
+
+std::wstring Utf16FromUtf8(const std::string& utf8) {
+  if (utf8.empty()) return std::wstring();
+  const int len =
+      MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                          nullptr, 0);
+  if (len <= 0) return std::wstring();
+  std::wstring out(len, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                      out.data(), len);
+  return out;
+}
+
+std::string MapString(const flutter::EncodableMap& map, const char* key) {
+  const auto it = map.find(flutter::EncodableValue(key));
+  if (it == map.end()) return std::string();
+  const auto* s = std::get_if<std::string>(&it->second);
+  return s ? *s : std::string();
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -121,6 +154,46 @@ bool FlutterWindow::OnCreate() {
     }
     if (call.method_name() == "pickProgram") {
       result->Success(flutter::EncodableValue(PickProgram(GetHandle())));
+      return;
+    }
+    if (call.method_name() == "pickBackupFile") {
+      result->Success(flutter::EncodableValue(PickBackupFile(GetHandle())));
+      return;
+    }
+    if (call.method_name() == "trayState") {
+      const auto* targs =
+          std::get_if<flutter::EncodableMap>(call.arguments());
+      if (targs) {
+        TrayState next;
+        const auto run_it = targs->find(flutter::EncodableValue("running"));
+        if (run_it != targs->end()) {
+          if (const auto* b = std::get_if<bool>(&run_it->second)) {
+            next.running = *b;
+          }
+        }
+        next.server = Utf16FromUtf8(MapString(*targs, "server"));
+        next.ping = Utf16FromUtf8(MapString(*targs, "ping"));
+        next.active_tag = Utf16FromUtf8(MapString(*targs, "activeTag"));
+        const auto c_it = targs->find(flutter::EncodableValue("countries"));
+        if (c_it != targs->end()) {
+          if (const auto* list =
+                  std::get_if<flutter::EncodableList>(&c_it->second)) {
+            for (const auto& item : *list) {
+              const auto* cm = std::get_if<flutter::EncodableMap>(&item);
+              if (!cm) continue;
+              TrayCountry tc;
+              tc.tag = Utf16FromUtf8(MapString(*cm, "tag"));
+              tc.label = Utf16FromUtf8(MapString(*cm, "label"));
+              if (!tc.tag.empty() && !tc.label.empty()) {
+                next.countries.push_back(std::move(tc));
+              }
+            }
+          }
+        }
+        tray_state_ = std::move(next);
+        UpdateTrayTooltip(GetHandle(), tray_state_);
+      }
+      result->Success();
       return;
     }
     const auto* args =
@@ -183,7 +256,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // program)
   // the taskbar made anew (the shell restarted): the icon is put back
   static const UINT taskbar_made = RegisterWindowMessageW(L"TaskbarCreated");
-  if (message == taskbar_made) AddTrayIcon(hwnd);
+  if (message == taskbar_made) {
+    AddTrayIcon(hwnd);
+    UpdateTrayTooltip(hwnd, tray_state_);
+  }
   switch (message) {
     case WM_CLOSE:
       KeepPlace(hwnd);
@@ -204,12 +280,29 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
         Reveal();
       } else if (lparam == WM_RBUTTONUP) {
-        bool open = false;
-        if (TrayMenuExits(hwnd, &open)) {
+        const TrayResult chosen = ShowTrayMenu(hwnd, tray_state_);
+        if (chosen.choice == TrayChoice::kExit) {
           KeepPlace(hwnd);
           DestroyWindow(hwnd);
-        } else if (open) {
+        } else if (chosen.choice == TrayChoice::kOpen) {
           Reveal();
+        } else if (chrome_ && chosen.choice != TrayChoice::kNone) {
+          flutter::EncodableMap map;
+          if (chosen.choice == TrayChoice::kToggle) {
+            map[flutter::EncodableValue("action")] =
+                flutter::EncodableValue("toggle");
+          } else if (chosen.choice == TrayChoice::kBest) {
+            map[flutter::EncodableValue("action")] =
+                flutter::EncodableValue("best");
+          } else if (chosen.choice == TrayChoice::kCountry) {
+            map[flutter::EncodableValue("action")] =
+                flutter::EncodableValue("country");
+            map[flutter::EncodableValue("tag")] =
+                flutter::EncodableValue(Utf8FromUtf16(chosen.tag.c_str()));
+          }
+          chrome_->InvokeMethod(
+              "trayAction",
+              std::make_unique<flutter::EncodableValue>(std::move(map)));
         }
       }
       return 0;

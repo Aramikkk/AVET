@@ -34,7 +34,7 @@
 | **Per-App / Per-Site Multi-Servers** | Assigns the best dedicated server for YouTube, Telegram, Instagram, AI services, and custom apps/domains—with isolated latency history and separate Wi-Fi/LTE pools. |
 | **Living or travelling abroad** | Pick your country: everything goes direct, while Russian apps, banks, marketplaces and .ru sites go through a VPN server in Russia. For countries where little opens directly (China, Iran, Turkmenistan, Myanmar) it is the other way round: everything through the VPN, local sites direct. |
 | **Protocols & Subscriptions** | VLESS, VMess, Trojan, Shadowsocks, Hysteria/Hysteria2 (with port hopping), WireGuard, REALITY, XHTTP, ECH, SHA-256 cert pinning, mux, IPv6. Supports multiple subscriptions (`clash://`, `sing-box://`, `v2rayng://`, `hiddify://`, `sub://`), manual IP/CIDR rules in Sites, fast TCP pre-checks, and in-tunnel subscription refresh. |
-| **Telemetry & Power Saving** | Background speed/ping/loss history, traffic treemap, live flow topology, ad/phishing/miner blocking, LAN proxy sharing, Superlite & Night modes, core memory cap, and clipboard settings backup. |
+| **Telemetry & Power Saving** | Background speed/ping/loss history, traffic treemap, calm-flow topology, ad/phishing/miner blocking, LAN proxy sharing, Superlite & Night modes, background Home Wi-Fi auto-pause, core memory cap, and `.avet` backup with optional subscriptions. |
 
 ---
 
@@ -60,7 +60,15 @@
 A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card holds the power dial, speed tests, and mode switches.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2378" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+  <img src="docs/showcase/sand_home.jpg?v=2380" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+</p>
+
+### Home Screen Widgets (Android)
+
+Four fixed-size formats (`1×1`, `2×1`, `4×1`, `4×2`) automatically styled to match all 5 app themes, manual Day/Night mode and accent color — with oversized touch targets, vector flags, and a 24-slot signal bar on the `4×2` card.
+
+<p align="center">
+  <img src="docs/showcase/widgets.jpg?v=2380" width="76%" alt="4 fixed Android home screen widgets">
 </p>
 
 <details>
@@ -102,9 +110,10 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 
 ### Statistics, Connections, Topology & Traffic Map
 <details>
-<summary>Show statistics and traffic map screenshots</summary>
+<summary>Show statistics, topology and traffic map screenshots</summary>
 <br>
 <p align="center">
+  <img src="docs/showcase/sand_topology.jpg?v=2380" width="85%" alt="Redesigned calm-flow Topology: dark and light themes"><br><br>
   <img src="docs/showcase/atlas_2_stats.jpg?v=2349" width="85%" alt="Statistics"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>

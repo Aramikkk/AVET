@@ -70,7 +70,9 @@ abstract final class Clash {
     final type = s('type')?.toLowerCase();
     final server = s('server');
     final port = int.tryParse(s('port') ?? '');
-    final name = s('name') ?? '$server:$port';
+    final rawName = s('name') ?? '';
+    final cleanName = rawName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final name = cleanName.isEmpty ? '$server:$port' : cleanName;
     if (server == null || server.isEmpty || port == null) return null;
     final base = <String, Object?>{
       'tag': name,

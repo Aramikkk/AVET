@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -37,6 +36,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 part 'subscriptions_part.dart';
 part 'dns_part.dart';
 part 'games_part.dart';
+part 'backup_part.dart';
 
 /// The head of a page opened over the tabs: the way back and the name.
 class PageHeader extends StatelessWidget {
@@ -1088,8 +1088,8 @@ class _Launch extends ConsumerWidget {
       if (!onComputer)
         (
           Icons.pause_circle_outline_rounded,
-          'Паузы и дом',
-          'Автопауза в домашнем Wi-Fi',
+          'Домашний Wi‑Fi',
+          'Автопауза VPN в доверенных сетях',
           const _Pauses(),
         ),
       (Icons.lan_rounded, 'Сеть', 'MTU, исключения, «Глобально»', const _Net()),
@@ -1179,10 +1179,10 @@ class _Pauses extends ConsumerWidget {
     final engine = ref.read(engineProvider.notifier);
     final soft = Palette.soft(isDark(context));
     return _Sub(
-      title: 'Паузы и дом',
+      title: 'Домашний Wi‑Fi',
       children: [
         Text(
-          'ДОМАШНИЙ WI-FI',
+          'ДОВЕРЕННЫЕ СЕТИ',
           style: mono(
             context,
             11,
@@ -1194,16 +1194,16 @@ class _Pauses extends ConsumerWidget {
         const SizedBox(height: 8),
         _switch(
           context,
-          'Пауза VPN дома',
+          'Автопауза в домашнем Wi‑Fi',
           r.homePause,
           (v) => engine.setRules(r.copyWith(homePause: v)),
           hint:
-              'В домашнем Wi-Fi VPN на паузе (трафик идёт через роутер), вне дома включается сам. Работает, пока приложение запущено.',
+              'В сохранённых сетях Wi‑Fi VPN сам ставится на паузу (трафик идёт через роутер), а при выходе из них включается обратно — работает и в фоне.',
         ),
         Text(
           r.homes.isEmpty
-              ? 'Домов пока нет'
-              : 'Включено · домов: ${r.homes.length}',
+              ? 'Домашние сети пока не добавлены'
+              : 'Сохранено сетей: ${r.homes.length}',
           style: desc(context, 12),
         ),
         const SizedBox(height: 10),
@@ -1215,7 +1215,7 @@ class _Pauses extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Дом ${i + 1} · роутер $h',
+                    'Домашняя сеть ${i + 1} · $h',
                     style: mono(context, 13, weight: FontWeight.w700),
                   ),
                 ),
@@ -1235,7 +1235,7 @@ class _Pauses extends ConsumerWidget {
           ),
         const SizedBox(height: 10),
         _BigButton(
-          label: 'Добавить эту сеть как дом',
+          label: 'Добавить текущий Wi‑Fi',
           icon: Icons.add_rounded,
           onTap: () async {
             final ok = await engine.addHome();
@@ -1244,29 +1244,14 @@ class _Pauses extends ConsumerWidget {
                 SnackBar(
                   content: Text(
                     ok
-                        ? 'Сеть добавлена как дом'
-                        : 'Подключитесь к домашнему Wi-Fi (сеть уже добавлена или это не Wi-Fi)',
+                        ? 'Сеть добавлена в домашние'
+                        : 'Подключитесь к Wi‑Fi (или эта сеть уже добавлена)',
                   ),
                   duration: const Duration(seconds: 3),
                 ),
               );
             }
           },
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'АВТОПАУЗА',
-          style: mono(
-            context,
-            11,
-            colour: soft,
-            spacing: 2.4,
-            weight: FontWeight.w800,
-          ),
-        ),
-        _hint(
-          context,
-          'Пауза по приложению требует доступа к статистике использования Android: в AVET этого пока нет.',
         ),
       ],
     );
@@ -2934,10 +2919,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.80',
+          '25.12',
+          'Фоновый «Домашний Wi‑Fi» (автоматическая пауза дома и подъём при выходе, даже если приложение закрыто) и кнопка «Другой сервер» в уведомлении. Четыре фиксированных виджета Android (1×1, 2×1, 4×1, 4×2) с поддержкой всех 5 тем, ручного режима День/Ночь, акцента и экономией батареи при выключенном экране. Плавные скругления squircle во всех 5 темах, обновлённый стык блоков в Sand, плавное скольжение дуги питания при резкой смене пинга и новая «Топология» (группировка по странам, капсулы сайтов и чёткие кометы). Резервное копирование в файл .avet (с опциональными подписками), расширенное меню трея Windows, резервный кэш DNS, нормализация имён серверов, янтарный индикатор ошибки подписки во всех темах и единый ИИ-маршрут для Google Flow и NotebookLM.',
+          true,
+        ),
+        entry(
           '2.3.79',
           '23.12',
           'Исправлена отправка x-hwid при обновлении подписок — сначала всегда используется оригинальный идентификатор устройства (не тратятся лишние слоты у провайдера), в уведомлении об ошибке теперь указывается имя подписки, а рабочие серверы не затираются заглушками. Снижен расход видеопамяти (своевременное освобождение снимков экранов), устранены скачки потоков при переключениях Wi-Fi ↔ LTE, исправлен ложный повтор замера скорости после смены сети и стабилизирован тест отдачи (upload) на LTE.',
-          true,
+          false,
         ),
         entry(
           '2.3.78',
@@ -5426,82 +5417,6 @@ class _CollapsibleState extends State<_Collapsible> {
                   child: Column(children: widget.children),
                 )
               : const SizedBox(width: double.infinity),
-        ),
-      ],
-    );
-  }
-}
-
-/// Export and import of the settings as text (the clipboard): to keep them, or to move them to another phone.
-class _Backup extends ConsumerWidget {
-  const _Backup();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider.notifier);
-    Future<void> importIt() async {
-      final data = await Clipboard.getData(Clipboard.kTextPlain);
-      Map<dynamic, dynamic>? parsed;
-      try {
-        final d = jsonDecode((data?.text ?? '').trim());
-        if (d is Map) parsed = d;
-      } on FormatException {
-        // not a settings text
-      }
-      if (parsed == null || !parsed.containsKey('strategy')) {
-        toast('В буфере нет настроек AVET');
-        return;
-      }
-      if (!context.mounted) return;
-      final ok = await showDialog<bool>(
-        animationStyle: sheetMotion,
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Заменить настройки?'),
-          content: const Text(
-            'Текущие настройки будут заменены теми из буфера. Подписки и WireGuard не меняются.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Заменить'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-      engine.setRules(RuleSettings.fromJson(parsed));
-      toast('Настройки возвращены');
-    }
-
-    return _Sub(
-      title: 'Резервная копия',
-      children: [
-        Text(
-          'Настройки приложения текстом: можно сохранить в заметках или перенести на другое устройство. Ссылок подписок, паролей и ключей в нём нет.',
-          style: desc(context, 11.5),
-        ),
-        const SizedBox(height: 14),
-        _BigButton(
-          label: 'Скопировать настройки',
-          icon: Icons.copy_rounded,
-          onTap: () async {
-            final json = Map<String, Object?>.of(
-              ref.read(engineProvider).rules.toJson(),
-            )..remove('sharePass');
-            await Clipboard.setData(ClipboardData(text: jsonEncode(json)));
-            toast('Настройки скопированы');
-          },
-        ),
-        const SizedBox(height: 10),
-        _BigButton(
-          label: 'Вставить из буфера',
-          icon: Icons.content_paste_rounded,
-          onTap: () => unawaited(importIt()),
         ),
       ],
     );

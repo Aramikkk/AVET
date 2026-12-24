@@ -217,6 +217,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
             e.servers,
             e.subs,
             e.updating,
+            e.subErrors,
             e.rules,
             e.since,
             e.on
@@ -360,6 +361,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
+                  if (s.subErrors.contains(x.url))
+                    const TextSpan(
+                      text: '● ',
+                      style: TextStyle(color: Color(0xFFE6A23C), fontSize: 9),
+                    ),
                   TextSpan(
                     text: _cleanSubName(x.name, maxLen: 10),
                     style: TextStyle(
@@ -393,6 +399,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
+                  if (s.subErrors.contains(x.url))
+                    const TextSpan(
+                      text: '● ',
+                      style: TextStyle(color: Color(0xFFE6A23C), fontSize: 9),
+                    ),
                   TextSpan(
                     text: _cleanSubName(x.name, maxLen: 9),
                     style: TextStyle(
@@ -425,6 +436,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                         color: muted.withValues(alpha: .55),
                         fontWeight: FontWeight.w500,
                       ),
+                    ),
+                  if (s.subErrors.contains(x.url))
+                    const TextSpan(
+                      text: '● ',
+                      style: TextStyle(color: Color(0xFFE6A23C), fontSize: 9),
                     ),
                   TextSpan(
                     text: _cleanSubName(x.name, maxLen: 8),
@@ -669,6 +685,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       bool showStats = true,
       bool showCountryStrip = true,
       double? availH,
+      BorderRadius? cardRadius,
     }) {
       final troughHeight = spacious && availH != null
           ? (availH * 0.17).clamp(96.0, 114.0).toDouble()
@@ -882,6 +899,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         child: RepaintBoundary(
           child: SoftRaised(
             radius: 34,
+            borderRadius: cardRadius,
             strong: true,
             padding: EdgeInsets.all(spacious ? 24 : (compact ? 15 : 18)),
             child: Column(
@@ -1509,6 +1527,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       required bool expandCard,
       bool spacious = false,
       bool panoramic = false,
+      BorderRadius? cardRadius,
     }) {
       // Atlas-style dual speed measurement mini-blocks:
       // Top-left = ЧЕРЕЗ VPN (spd.down Mbit/s), Top-right = НАПРЯМУЮ (spd.direct Mbit/s).
@@ -1805,6 +1824,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         child: RepaintBoundary(
           child: SoftRaised(
             radius: 34,
+            borderRadius: cardRadius,
             strong: true,
             padding: EdgeInsets.all(
               panoramic ? 16 : (spacious ? 24 : (expandCard ? 18 : 15)),
@@ -2502,6 +2522,15 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         }
 
         // Portrait phone / tablet: 60 / 40 balanced blocks (spacious top info console + compact power block)!
+        const topSeamRadius = BorderRadius.vertical(
+          top: Radius.circular(34),
+          bottom: Radius.circular(12),
+        );
+        const bottomSeamRadius = BorderRadius.vertical(
+          top: Radius.circular(12),
+          bottom: Radius.circular(34),
+        );
+        const seamGap = 8.0;
         final maxCardW = w > 560 ? 520.0 : w;
         final alignedHeader = Center(
           child: ConstrainedBox(
@@ -2519,11 +2548,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
           minTopBlock * totalFlex / topFlex,
           minBottomBlock * totalFlex / bottomFlex,
         );
-        final minNeeded = headerH + minCardsSpan + blockGap * 2 + padBottom;
+        final minNeeded = headerH + minCardsSpan + blockGap + seamGap + padBottom;
         final fits = h.isFinite && h >= minNeeded;
 
         if (fits) {
-          final cardsSpan = h - headerH - blockGap * 2 - padBottom;
+          final cardsSpan = h - headerH - blockGap - seamGap - padBottom;
           final topH = cardsSpan * topFlex / totalFlex;
           final bottomH = cardsSpan * bottomFlex / totalFlex;
           final packetBarHeight =
@@ -2556,14 +2585,16 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                 packetBarHeight: packetBarHeight,
                                 expandCard: true,
                                 compact: false,
+                                cardRadius: topSeamRadius,
                               ),
                             ),
-                            const SizedBox(height: blockGap),
+                            const SizedBox(height: seamGap),
                             Expanded(
                               flex: bottomFlex,
                               child: buildBottomBlock(
                                 dialSize: dialSize,
                                 expandCard: true,
+                                cardRadius: bottomSeamRadius,
                               ),
                             ),
                           ],
@@ -2602,11 +2633,13 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                             packetBarHeight: 36,
                             expandCard: false,
                             compact: true,
+                            cardRadius: topSeamRadius,
                           ),
-                          const SizedBox(height: blockGap),
+                          const SizedBox(height: seamGap),
                           buildBottomBlock(
                             dialSize: narrow ? 142.0 : 162.0,
                             expandCard: false,
+                            cardRadius: bottomSeamRadius,
                           ),
                         ],
                       ),
