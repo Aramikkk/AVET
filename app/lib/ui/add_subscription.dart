@@ -78,6 +78,7 @@ Future<void> showAddSubscription(BuildContext context, WidgetRef ref) async {
       ],
     ),
   );
+  WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
   if (url != null && url.trim().isNotEmpty) {
     unawaited(ref.read(engineProvider.notifier).updateSubscription(url));
   }

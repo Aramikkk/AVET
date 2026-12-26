@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:avet/config/rules.dart' show Rules;
 import 'package:avet/routing/routing.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/glass.dart';
@@ -76,7 +79,7 @@ class RoutingPage extends ConsumerStatefulWidget {
 
 class _RoutingPageState extends ConsumerState<RoutingPage> {
   static final _valid = RegExp(
-    r'^([a-z0-9а-яё]([a-z0-9а-яё-]*[a-z0-9а-яё])?\.)+[a-zа-яё]{2,}$',
+    r'^(?=.{3,253}$)([a-z0-9а-яё]([a-z0-9а-яё-]{0,61}[a-z0-9а-яё])?\.)+[a-z0-9а-яё-]{2,}$',
   );
   final _domain = TextEditingController();
   bool _viaVpn = true;
@@ -89,14 +92,26 @@ class _RoutingPageState extends ConsumerState<RoutingPage> {
   }
 
   void _addSite() {
-    var d = _domain.text.trim().toLowerCase();
-    d = d.replaceFirst(RegExp(r'^[a-z]+://'), '').split('/').first;
-    d = d
-        .replaceFirst(RegExp(r'^\*?\.?'), '')
-        .replaceFirst(RegExp(r'^www\.'), '');
-    if (!_valid.hasMatch(d)) {
-      setState(() => _error = 'Введите домен, например example.com');
-      return;
+    var raw = _domain.text.trim().toLowerCase();
+    raw = raw.replaceFirst(RegExp(r'^[a-z]+://'), '');
+    final cidr = Rules.cidrOf(raw);
+    final String d;
+    if (cidr != null) {
+      d = raw.contains('/')
+          ? cidr
+          : (InternetAddress.tryParse(raw)?.address ?? cidr);
+    } else {
+      var host = raw.split('/').first;
+      host = host
+          .replaceFirst(RegExp(r'^\*?\.?'), '')
+          .replaceFirst(RegExp(r'^www\.'), '');
+      if (!_valid.hasMatch(host)) {
+        setState(
+          () => _error = 'Введите домен, IP или подсеть (например example.com)',
+        );
+        return;
+      }
+      d = host;
     }
     final r = ref.read(engineProvider).rules;
     ref

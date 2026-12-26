@@ -610,8 +610,9 @@ class _CountriesState extends ConsumerState<_Countries> {
   }
 
   void _unwatch() {
-    if (_watch != null)
+    if (_watch != null) {
       SchedulerBinding.instance.removeTimingsCallback(_watch!);
+    }
     _watch = null;
   }
 

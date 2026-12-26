@@ -1,7 +1,7 @@
 # Certificate pinning for links of the Xray kind (`pcs=` / `pinnedPeerCertSha256`): Xray pins the SHA-256 of a whole
-# certificate (any one of the chain), stock sing-box 1.14 only the SHA-256 of the leaf's public key
-# (`certificate_public_key_sha256`). With this patch a value in `certificate_public_key_sha256` also matches the hash of
-# any certificate of the chain, so the app can pass both kinds there. Run by patch-singbox.sh from core/.
+# certificate (the leaf or a CA in its verified chain), stock sing-box 1.14 only the SHA-256 of the leaf's public key
+# (`certificate_public_key_sha256`). Because `InsecureSkipVerify` is true when pinning is used, any certificate beyond
+# `rawCerts[0]` is accepted only if it is a CA and every link from `rawCerts[0]` up to it has a valid X.509 signature.
 import io
 
 
@@ -24,7 +24,21 @@ s = rep(
     s,
     "\thashValue := sha256.Sum256(pubKeyBytes)\n\tfor _, value := range knownHashValues {\n\t\tif bytes.Equal(value, hashValue[:]) {\n\t\t\treturn nil\n\t\t}\n\t}\n",
     "\thashValue := sha256.Sum256(pubKeyBytes)\n\tfor _, value := range knownHashValues {\n\t\tif bytes.Equal(value, hashValue[:]) {\n\t\t\treturn nil\n\t\t}\n\t}\n"
-    "\tfor _, raw := range rawCerts {\n\t\tcertHash := sha256.Sum256(raw)\n\t\tfor _, value := range knownHashValues {\n\t\t\tif bytes.Equal(value, certHash[:]) {\n\t\t\t\treturn nil\n\t\t\t}\n\t\t}\n\t}\n",
+    "\tleafHash := sha256.Sum256(rawCerts[0])\n\tfor _, value := range knownHashValues {\n\t\tif bytes.Equal(value, leafHash[:]) {\n\t\t\treturn nil\n\t\t}\n\t}\n"
+    "\tprevCert := leafCertificate\n"
+    "\tfor i := 1; i < len(rawCerts); i++ {\n"
+    "\t\tissuerCert, parseErr := x509.ParseCertificate(rawCerts[i])\n"
+    "\t\tif parseErr != nil || !issuerCert.IsCA || prevCert.CheckSignatureFrom(issuerCert) != nil {\n"
+    "\t\t\tbreak\n"
+    "\t\t}\n"
+    "\t\tprevCert = issuerCert\n"
+    "\t\tcertHash := sha256.Sum256(rawCerts[i])\n"
+    "\t\tfor _, value := range knownHashValues {\n"
+    "\t\t\tif bytes.Equal(value, certHash[:]) {\n"
+    "\t\t\t\treturn nil\n"
+    "\t\t\t}\n"
+    "\t\t}\n"
+    "\t}\n",
 )
 write(p, s)
 print("pin patched")

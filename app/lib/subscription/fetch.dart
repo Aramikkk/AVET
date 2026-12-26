@@ -272,6 +272,10 @@ abstract final class SubscriptionFetch {
     })?
     first;
     Object? lastError;
+    int? firstUsed;
+    int? firstTotal;
+    String? firstWeb;
+    String? firstSupport;
     trace.clear();
     for (final hwid in ids) {
       var hitLimit = false;
@@ -283,10 +287,10 @@ abstract final class SubscriptionFetch {
           for (final a in agents)
             if (a != prefer) a,
         ]) {
+          final client = HttpClient()
+            ..userAgent = agent
+            ..connectionTimeout = const Duration(seconds: 10);
           try {
-            final client = HttpClient()
-              ..userAgent = agent
-              ..connectionTimeout = const Duration(seconds: 10);
             final req = await client.getUrl(Uri.parse(url));
             if (withDevice) {
               req.headers
@@ -297,7 +301,6 @@ abstract final class SubscriptionFetch {
             }
             final res = await req.close().timeout(const Duration(seconds: 20));
             final body = await _readBounded(res);
-            client.close();
             if (res.statusCode >= 300) {
               lastError = HttpException('HTTP ${res.statusCode}');
               trace.add('$agent device=$withDevice http=${res.statusCode}');
@@ -348,7 +351,13 @@ abstract final class SubscriptionFetch {
               }
               return got;
             }
-            first ??= got;
+            if (first == null) {
+              first = got;
+              firstUsed = lastUsed;
+              firstTotal = lastTotal;
+              firstWeb = lastWeb;
+              firstSupport = lastSupport;
+            }
             // the device limit is the provider's answer to this hwid: fall back to the alternate id if available
             if (decoy && _limit.hasMatch(messages(body).join(' '))) {
               if (hwid != ids.last) {
@@ -360,13 +369,21 @@ abstract final class SubscriptionFetch {
           } catch (e) {
             lastError = e;
             trace.add('$agent device=$withDevice error=${e.runtimeType}');
+          } finally {
+            client.close(force: true);
           }
         }
         if (hitLimit) break;
       }
       if (!hitLimit) break;
     }
-    if (first != null) return first;
+    if (first != null) {
+      lastUsed = firstUsed ?? lastUsed;
+      lastTotal = firstTotal ?? lastTotal;
+      lastWeb = firstWeb ?? lastWeb;
+      lastSupport = firstSupport ?? lastSupport;
+      return first;
+    }
     throw lastError ?? const HttpException('no answer');
   }
 
@@ -380,10 +397,10 @@ abstract final class SubscriptionFetch {
     String deviceOs,
     bool withDevice,
   ) async {
+    final client = HttpClient()
+      ..userAgent = _linksAgent
+      ..connectionTimeout = const Duration(seconds: 10);
     try {
-      final client = HttpClient()
-        ..userAgent = _linksAgent
-        ..connectionTimeout = const Duration(seconds: 10);
       final req = await client.getUrl(Uri.parse(url));
       if (withDevice) {
         req.headers
@@ -394,11 +411,12 @@ abstract final class SubscriptionFetch {
       }
       final res = await req.close().timeout(const Duration(seconds: 20));
       final body = await _readBounded(res);
-      client.close();
       if (res.statusCode >= 300) return null;
       return (body: body, servers: Links.parseSubscription(body));
     } catch (_) {
       return null;
+    } finally {
+      client.close(force: true);
     }
   }
 

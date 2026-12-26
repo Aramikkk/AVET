@@ -120,7 +120,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 </details>
 
 ### Settings & All 5 Styles (Glass, Mosaic, Studio, Atlas, Sand)
-5 styles, 3 depth modes, 7 backgrounds, 50 accent colours (scroll strip picker; soft tint in Atlas), 8 fonts, text scaling, light mode, and accent-matched launcher icon.
+5 styles, 3 depth modes, 7 backgrounds, scroll-strip accent colour picker (with soft tint in Atlas), 8 fonts, text scaling, light mode, and accent-matched launcher icon.
 
 <details>
 <summary>Show settings screenshots</summary>
@@ -197,8 +197,10 @@ A light version with just the essentials: one big button and a list of countries
 
 ## Architecture
 
-- **`app/`** — Flutter + Riverpod UI, subscription parsers, routing rules, and native Kotlin `VpnService` / Quick Settings Tile.
-- **`core/`** — Custom `avcore.aar` built on `sing-box` v1.14.7 with targeted patches:
+- **`app/`** — Flutter + Riverpod UI (5 styles with **Sand** default), subscription parsers, routing rules, native Android Kotlin `VpnService` / 4 widgets / Quick Settings Tile, and native Windows Win32 C++ runner & system tray.
+- **`mini/`** — **AVET Mini**, the lightweight edition sharing the same core and routing engine.
+- **`tools/`** — Windows Inno Setup packaging, release manifest generator, and showcase builders.
+- **`core/`** — Custom `avcore.aar` & `avet-core.exe` built on `sing-box` v1.14.10 with targeted patches:
   - isolated latency history for multi-server groups (`site-*`, `ai-*`);
   - `smart/` — habit-aware `urltest` with base-network outage detection;
   - `tcpping/` — fast TCP port pre-check before full proxy handshakes;

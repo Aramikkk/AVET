@@ -83,8 +83,8 @@ void main() {
         raster.add(t.rasterDuration.inMicroseconds);
         // the time between one frame's start and the next one's: the pace the eye sees (a missed refresh is a long gap)
         final v = t.timestampInMicroseconds(FramePhase.vsyncStart);
-        // ignore: avoid_print
         if (_frameDump && lastVsync != null && v - lastVsync! < 120000) {
+          // ignore: avoid_print
           print(
             'F gap=${((v - lastVsync!) / 1000).toStringAsFixed(1)} b=${(t.buildDuration.inMicroseconds / 1000).toStringAsFixed(1)} r=${(t.rasterDuration.inMicroseconds / 1000).toStringAsFixed(1)} total=${(t.totalSpan.inMicroseconds / 1000).toStringAsFixed(1)}',
           );
@@ -206,8 +206,8 @@ class AvetApp extends ConsumerWidget {
           ? InputDecorationTheme(
               filled: true,
               fillColor: dark
-                  ? const Color(0xFF16181D)
-                  : const Color(0xFFE2E4E9),
+                  ? const Color(0xFF151413)
+                  : const Color(0xFFC8C4BE),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: 13,

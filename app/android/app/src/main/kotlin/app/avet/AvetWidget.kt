@@ -39,29 +39,58 @@ abstract class AvetWidgetBase(private val kind: Kind) : AppWidgetProvider() {
     ) {
         AvetWidget.updateProvider(context, javaClass, kind, intArrayOf(appWidgetId))
     }
+}
 
+/**
+ * Internal (`android:exported="false"`) receiver for widget button actions so no third-party app can broadcast
+ * `WIDGET_TOGGLE` or `WIDGET_NEXT` to toggle/switch the user's VPN without permission, and background stop/next
+ * never crashes with `ForegroundServiceStartNotAllowedException` on Android 12+.
+ */
+class AvetWidgetToggleReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == AvetWidget.ACTION_WIDGET_TOGGLE) {
-            if (AvetService.running || AvetService.connecting || AvetService.pausedHome) {
-                AvetService.connecting = false
-                AvetService.running = false
-                AvetService.pausedHome = false
-                AvetWidget.updateAll(context, force = true)
-                context.startService(
-                    Intent(context, AvetService::class.java).setAction(AvetService.ACTION_STOP),
-                )
-            } else {
-                AvetService.connecting = true
-                AvetWidget.updateAll(context, force = true)
-                if (!AvetWidget.startWithLastConfig(context)) {
-                    AvetService.connecting = false
+        when (intent.action) {
+            AvetWidget.ACTION_WIDGET_NEXT -> {
+                if (AvetService.instance != null && AvetService.running && !AvetService.pausedHome) {
+                    try {
+                        context.startService(
+                            Intent(context, AvetService::class.java).setAction(AvetService.ACTION_NEXT),
+                        )
+                    } catch (e: Exception) {
+                        Log.w("AvetWidget", "ACTION_NEXT failed", e)
+                    }
+                } else {
                     AvetWidget.updateAll(context, force = true)
-                    context.startActivity(
-                        Intent(context, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            .putExtra("connect", true),
-                    )
+                }
+            }
+            AvetWidget.ACTION_WIDGET_TOGGLE -> {
+                if (AvetService.running || AvetService.connecting || AvetService.pausedHome) {
+                    val live = AvetService.instance != null
+                    if (live) {
+                        try {
+                            context.startService(
+                                Intent(context, AvetService::class.java).setAction(AvetService.ACTION_STOP),
+                            )
+                            return
+                        } catch (e: Exception) {
+                            Log.w("AvetWidget", "ACTION_STOP delivery failed, resetting flags", e)
+                        }
+                    }
+                    AvetService.connecting = false
+                    AvetService.running = false
+                    AvetService.pausedHome = false
+                    AvetWidget.updateAll(context, force = true)
+                } else {
+                    AvetService.connecting = true
+                    AvetWidget.updateAll(context, force = true)
+                    if (!AvetWidget.startWithLastConfig(context)) {
+                        AvetService.connecting = false
+                        AvetWidget.updateAll(context, force = true)
+                        context.startActivity(
+                            Intent(context, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .putExtra("connect", true),
+                        )
+                    }
                 }
             }
         }
@@ -72,6 +101,7 @@ abstract class AvetWidgetBase(private val kind: Kind) : AppWidgetProvider() {
 class AvetWidget : AvetWidgetBase(Kind.BAR) {
     companion object {
         const val ACTION_WIDGET_TOGGLE = "app.avet.WIDGET_TOGGLE"
+        const val ACTION_WIDGET_NEXT = "app.avet.WIDGET_NEXT"
         private const val AMBER = 0xFFE6A23C.toInt()
 
         fun updateAll(context: Context, force: Boolean = false) {
@@ -147,18 +177,13 @@ class AvetWidget : AvetWidgetBase(Kind.BAR) {
                     Kind.CARD -> 14
                     Kind.COMPACT -> 16
                 },
-                Intent(context, when (kind) {
-                    Kind.BAR -> AvetWidget::class.java
-                    Kind.MINI -> AvetWidgetMini::class.java
-                    Kind.COMPACT -> AvetWidgetCompact::class.java
-                    Kind.CARD -> AvetWidgetCard::class.java
-                }).setAction(ACTION_WIDGET_TOGGLE),
+                Intent(context, AvetWidgetToggleReceiver::class.java).setAction(ACTION_WIDGET_TOGGLE),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val nextIntent = PendingIntent.getService(
+            val nextIntent = PendingIntent.getBroadcast(
                 context,
                 11,
-                Intent(context, AvetService::class.java).setAction(AvetService.ACTION_NEXT),
+                Intent(context, AvetWidgetToggleReceiver::class.java).setAction(ACTION_WIDGET_NEXT),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 

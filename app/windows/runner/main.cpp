@@ -19,7 +19,8 @@ void KeepChildrenWithUs() {
     return;
   }
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
-  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  limits.BasicLimitInformation.LimitFlags =
+      JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
   // (the handle is never closed by us: the system closes it when the program ends)
   if (::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits,
                                 sizeof(limits))) {
@@ -40,10 +41,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   // one AVET at a time: a second start only brings the first one's window forward
+  // (when the running instance is elevated, a non-elevated shortcut launch gets ERROR_ACCESS_DENIED on the mutex)
   ::CreateMutexW(nullptr, TRUE, L"Local\\AVET.single");
-  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+  const DWORD mutex_err = ::GetLastError();
+  if (mutex_err == ERROR_ALREADY_EXISTS || mutex_err == ERROR_ACCESS_DENIED) {
     HWND first = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"AVET");
-    if (first) ::PostMessageW(first, kShowMessage, 0, 0);
+    if (first) {
+      DWORD pid = 0;
+      ::GetWindowThreadProcessId(first, &pid);
+      if (pid != 0) ::AllowSetForegroundWindow(pid);
+      ::PostMessageW(first, kShowMessage, 0, 0);
+    }
     return EXIT_SUCCESS;
   }
 

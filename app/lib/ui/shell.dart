@@ -279,11 +279,17 @@ class _ShellState extends ConsumerState<Shell>
     final onHome = !_pageOpen;
     WidgetsBinding.instance.addPostFrameCallback((_) => Sheen.homeTab(onHome));
     final styleNow = ref.watch(engineProvider.select((e) => e.rules.style));
-    noticeInDock = !(light && (styleNow == 3 || styleNow == 4));
-    homeVisibleNow =
-        (_tab == 2 || light) &&
-        !_pageOpen &&
-        (styleNow == 0 || styleNow == 4);
+    // _DockNotice is only mounted when the full 5-tab dock is shown (!light); in Superlight use SnackBar on all styles.
+    noticeInDock = !light;
+    homeVisibleNow = (_tab == 2 || light) && !_pageOpen;
+    if (styleNow != 0 && styleNow != 4) {
+      ref.listen(engineProvider.select((e) => e.error), (_, e) {
+        if (e != null) toast(e, seconds: 6);
+      });
+      ref.listen(engineProvider.select((e) => e.note), (_, n) {
+        if (n != null && homeVisibleNow) toast(n);
+      });
+    }
     dotsNow = ref.watch(engineProvider.select((e) => e.rules.dots));
     hapticsNow = ref.watch(engineProvider.select((e) => e.rules.haptics));
     // the ping is slow (red): the ping block's rim turns red too (see Sheen)

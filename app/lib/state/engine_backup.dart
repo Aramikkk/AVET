@@ -41,41 +41,40 @@ extension EngineBackup on Engine {
   /// Parses either a v2 bundle (`avet_backup: 2`) or a legacy v1 plain `RuleSettings` map.
   /// Returns null on invalid JSON or unrecognized structure.
   static ParsedBackup? parseBackupJson(String raw) {
-    Object? decoded;
     try {
-      decoded = jsonDecode(raw.trim());
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map) return null;
-    final ver = decoded['avet_backup'];
-    if (ver == 2 && decoded['rules'] is Map) {
-      final rulesMap = decoded['rules'] as Map;
-      final subs = <Map<String, Object?>>[];
-      final rawSubs = decoded['subs'];
-      if (rawSubs is List) {
-        for (final item in rawSubs) {
-          if (item is Map && '${item['url'] ?? ''}'.trim().isNotEmpty) {
-            subs.add({
-              for (final e in item.entries) '${e.key}': e.value,
-            });
+      final decoded = jsonDecode(raw.trim());
+      if (decoded is! Map) return null;
+      final ver = decoded['avet_backup'];
+      if (ver == 2 && decoded['rules'] is Map) {
+        final rulesMap = decoded['rules'] as Map;
+        final subs = <Map<String, Object?>>[];
+        final rawSubs = decoded['subs'];
+        if (rawSubs is List) {
+          for (final item in rawSubs) {
+            if (item is Map && '${item['url'] ?? ''}'.trim().isNotEmpty) {
+              subs.add({
+                for (final e in item.entries) '${e.key}': e.value,
+              });
+            }
           }
         }
+        return (
+          rules: RuleSettings.fromJson(rulesMap),
+          subs: subs,
+          version: 2,
+        );
       }
-      return (
-        rules: RuleSettings.fromJson(rulesMap),
-        subs: subs,
-        version: 2,
-      );
+      if (decoded.containsKey('strategy')) {
+        return (
+          rules: RuleSettings.fromJson(decoded),
+          subs: const [],
+          version: 1,
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
-    if (decoded.containsKey('strategy')) {
-      return (
-        rules: RuleSettings.fromJson(decoded),
-        subs: const [],
-        version: 1,
-      );
-    }
-    return null;
   }
 
   /// Restores rules (and optionally missing subscriptions) from [raw].
@@ -83,8 +82,22 @@ extension EngineBackup on Engine {
   Future<int> importBackup(String raw, {bool importSubs = true}) async {
     final parsed = parseBackupJson(raw);
     if (parsed == null) return 0;
-    setRules(parsed.rules);
-    if (!importSubs || parsed.subs.isEmpty) return 0;
+    var nextRules = parsed.rules;
+    // Never silently expose an unauthenticated LAN proxy after restoring a password-stripped backup:
+    // keep the device's existing sharePass if set, otherwise turn sharing off until the user enables it.
+    if (_state.rules.sharePass.isNotEmpty) {
+      nextRules = nextRules.copyWith(sharePass: _state.rules.sharePass);
+    } else if (nextRules.sharing && nextRules.sharePass.isEmpty) {
+      nextRules = nextRules.copyWith(sharing: false);
+    }
+    if (_state.homeServers == 0 && nextRules.homeServer) {
+      nextRules = nextRules.copyWith(homeServer: false);
+    }
+    setRules(nextRules);
+    if (!importSubs || parsed.subs.isEmpty) {
+      if (_state.on) unawaited(restart());
+      return 0;
+    }
 
     final subs = [..._state.subs];
     final existing = {for (final s in subs) s.url};
@@ -93,17 +106,25 @@ extension EngineBackup on Engine {
     for (final entry in parsed.subs) {
       final url = '${entry['url'] ?? ''}'.trim();
       if (url.isEmpty || existing.contains(url)) continue;
-      existing.add(url);
-      subs.add(SubInfo.fromJson(entry));
-      added++;
-      if (!url.startsWith('text:')) toRefresh.add(url);
+      try {
+        final info = SubInfo.fromJson(entry);
+        existing.add(url);
+        subs.add(info);
+        added++;
+        if (!url.startsWith('text:')) toRefresh.add(url);
+      } catch (_) {}
     }
     if (added > 0) {
       _apply(subs);
       _saveSubs();
-      for (final url in toRefresh) {
-        unawaited(updateSubscription(url, notify: false));
-      }
+      unawaited(() async {
+        for (final url in toRefresh) {
+          await updateSubscription(url, notify: false);
+        }
+        if (_state.on) await restart();
+      }());
+    } else if (_state.on) {
+      unawaited(restart());
     }
     return added;
   }

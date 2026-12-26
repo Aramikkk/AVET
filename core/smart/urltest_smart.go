@@ -634,6 +634,7 @@ type habitBook struct {
 	LastEvent int64                            `json:"last_event"`
 	dirty     bool
 	saved     time.Time
+	fileMod   time.Time
 	eventsMod time.Time
 }
 
@@ -645,14 +646,34 @@ var (
 func openBook(path string) *habitBook {
 	booksMu.Lock()
 	defer booksMu.Unlock()
+	info, statErr := os.Stat(path)
 	if b, ok := books[path]; ok {
+		b.mu.Lock()
+		if statErr == nil && info.ModTime().After(b.fileMod) {
+			if raw, err := os.ReadFile(path); err == nil {
+				b.Groups = map[string]map[string]habitEntry{}
+				_ = json.Unmarshal(raw, b)
+				if b.Groups == nil {
+					b.Groups = map[string]map[string]habitEntry{}
+				}
+				b.fileMod = info.ModTime()
+				b.dirty = false
+			}
+		} else if os.IsNotExist(statErr) && !b.dirty && !b.fileMod.IsZero() {
+			b.Groups = map[string]map[string]habitEntry{}
+			b.fileMod = time.Time{}
+		}
+		b.mu.Unlock()
 		return b
 	}
 	b := &habitBook{path: path, Groups: map[string]map[string]habitEntry{}, saved: time.Now()}
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, b)
-		if b.Groups == nil {
-			b.Groups = map[string]map[string]habitEntry{}
+	if statErr == nil {
+		if raw, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(raw, b)
+			if b.Groups == nil {
+				b.Groups = map[string]map[string]habitEntry{}
+			}
+			b.fileMod = info.ModTime()
 		}
 	}
 	books[path] = b
@@ -712,7 +733,21 @@ func (b *habitBook) save(now time.Time, force bool) {
 	if os.WriteFile(tmp, raw, 0o600) == nil && os.Rename(tmp, b.path) == nil {
 		b.dirty = false
 		b.saved = now
+		if info, err := os.Stat(b.path); err == nil {
+			b.fileMod = info.ModTime()
+		}
 	}
+}
+
+func (g *URLTestGroup) smartClose() error {
+	if g.smart == nil || g.smart.book == nil {
+		return nil
+	}
+	b := g.smart.book
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.save(time.Now(), true)
+	return nil
 }
 
 type habitEvent struct {

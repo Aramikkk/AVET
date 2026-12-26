@@ -91,6 +91,10 @@ rep(
     "\t\ts.group = group\n\t\tgroup.priority = s.priority\n\t\tif s.smart != nil {\n\t\t\tgroup.smart = newSmartState(s.logger, s.Tag(), *s.smart)\n\t\t\tgroup.smart.priority = s.priority\n\t\t}\n",
 )
 rep(
+    "\t\tscope.Add(s.group.Close)\n",
+    "\t\tscope.Add(s.group.smartClose)\n\t\tscope.Add(s.group.Close)\n",
+)
+rep(
     "\tlastActive                   common.TypedValue[time.Time]\n",
     "\tlastActive                   common.TypedValue[time.Time]\n\tsmart                        *smartState\n\tpriority                     *priorityOptions\n",
 )

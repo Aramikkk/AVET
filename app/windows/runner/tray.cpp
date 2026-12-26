@@ -27,7 +27,7 @@ void AddTrayIcon(HWND window) {
   data.hIcon = static_cast<HICON>(LoadImageW(
       GetModuleHandle(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
       GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
-      LR_DEFAULTCOLOR));
+      LR_DEFAULTCOLOR | LR_SHARED));
   StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), L"AVET");
   Shell_NotifyIconW(NIM_ADD, &data);
 }

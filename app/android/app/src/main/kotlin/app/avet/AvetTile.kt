@@ -22,17 +22,37 @@ class AvetTile : TileService() {
 
     override fun onStartListening() = refresh()
 
-    private fun refresh(running: Boolean = AvetService.running) {
+    private fun refresh(
+        active: Boolean = AvetService.running || AvetService.connecting || AvetService.pausedHome,
+    ) {
         val tile = qsTile ?: return
-        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = applicationInfo.loadLabel(packageManager)
+        if (Build.VERSION.SDK_INT >= 29) {
+            tile.subtitle = when {
+                AvetService.connecting && !AvetService.running -> "Подключение…"
+                AvetService.pausedHome -> "Дома · пауза"
+                AvetService.running -> AvetService.currentLabel.ifEmpty { "Защищено" }
+                else -> ""
+            }
+        }
         tile.icon = Icon.createWithResource(this, R.drawable.ic_notification)
         tile.updateTile()
     }
 
     override fun onClick() {
-        if (AvetService.running) {
-            startService(Intent(this, AvetService::class.java).setAction(AvetService.ACTION_STOP))
+        if (AvetService.running || AvetService.connecting || AvetService.pausedHome) {
+            if (AvetService.instance != null) {
+                try {
+                    startService(Intent(this, AvetService::class.java).setAction(AvetService.ACTION_STOP))
+                } catch (e: Exception) {
+                    Log.w("AvetTile", "stop from tile failed", e)
+                }
+            } else {
+                AvetService.running = false
+                AvetService.connecting = false
+                AvetService.pausedHome = false
+            }
             refresh(false)
             main.postDelayed({ refresh() }, 1500)
             return
@@ -44,6 +64,14 @@ class AvetTile : TileService() {
             return
         }
         openApp()
+    }
+
+    companion object {
+        fun requestUpdate(context: android.content.Context) {
+            try {
+                requestListeningState(context, android.content.ComponentName(context, AvetTile::class.java))
+            } catch (_: Exception) {}
+        }
     }
 
     /** Starts the service with the config of the last start; false when there is no permission or no config to do it. */

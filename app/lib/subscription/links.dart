@@ -19,8 +19,7 @@ abstract final class Links {
     // (what the core would refuse is mended or left out: one server it cannot take made the whole config fail and the
     // connection never began, with the other thousand servers perfectly good)
     return [
-      for (final s in all)
-        if (_mend(s) case final mended?) mended,
+      for (final s in all) ?_mend(s),
     ];
   }
 
@@ -301,7 +300,10 @@ abstract final class Links {
       'tls': {
         'enabled': true,
         'server_name': (q['sni'] ?? '').isEmpty ? uri.host : q['sni'],
-        if (_isTrue(q['insecure'])) 'insecure': true,
+        if (_isTrue(q['insecure']) ||
+            _isTrue(q['allowInsecure']) ||
+            _isTrue(q['allow_insecure']))
+          'insecure': true,
         if ((q['alpn'] ?? '').isNotEmpty) 'alpn': q['alpn']!.split(','),
         ...TlsExtras.ofQuery(q),
       },

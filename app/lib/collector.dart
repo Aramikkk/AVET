@@ -22,8 +22,7 @@ Future<void> collectorMain(List<String> args) async {
   final collector = _Collector(args.isEmpty ? '' : args.first);
   const MethodChannel('avet/collector').setMethodCallHandler((call) async {
     if (call.method == 'flush') {
-      collector._stopped = true;
-      collector.save(force: true);
+      collector.stop();
     }
     if (call.method == 'screen') collector.screen(call.arguments == true);
     return true;
@@ -53,7 +52,10 @@ class _Collector {
   HttpClient? _probeClient;
   String _probeUrl = '';
   bool _probeWarm = true;
+  String? _lastActiveTag;
   StreamSubscription<({int up, int down})>? _traffic;
+  Timer? _trafficRetry;
+  final List<Timer> _timers = [];
 
   /// the probes lost in a row, and when Auto was last made to look again because of them
   int _lostInRow = 0;
@@ -101,14 +103,33 @@ class _Collector {
       ).invokeMethod<bool>('screenOn');
       if (on == false) _pace.screen(false);
     } catch (_) {}
-    Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => unawaited(_connections()),
-    );
-    Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_probeOnce()));
-    Timer.periodic(const Duration(seconds: 10), (_) => save());
-    Timer.periodic(const Duration(minutes: 5), (_) => _note());
-    Timer(const Duration(seconds: 30), _note);
+    _timers.addAll([
+      Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => unawaited(_connections()),
+      ),
+      Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_probeOnce())),
+      Timer.periodic(const Duration(seconds: 10), (_) => save()),
+      Timer.periodic(const Duration(minutes: 5), (_) => _note()),
+      Timer(const Duration(seconds: 30), _note),
+    ]);
+  }
+
+  void stop() {
+    if (_stopped) return;
+    _stopped = true;
+    for (final t in _timers) {
+      t.cancel();
+    }
+    _timers.clear();
+    _trafficRetry?.cancel();
+    _trafficRetry = null;
+    final sub = _traffic;
+    _traffic = null;
+    if (sub != null) unawaited(sub.cancel());
+    _probeClient?.close(force: true);
+    _probeClient = null;
+    save(force: true);
   }
 
   void _loadSession() {
@@ -142,7 +163,7 @@ class _Collector {
   }
 
   void save({bool force = false}) {
-    if (!force && !_pace.due('save', DateTime.now())) return;
+    if (!force && (_stopped || !_pace.due('save', DateTime.now()))) return;
     try {
       File('$dir/session.json').writeAsStringSync(
         jsonEncode({
@@ -182,26 +203,35 @@ class _Collector {
 
   void _watchTraffic() {
     final c = _control;
-    if (c == null) return;
+    if (c == null || _stopped) return;
+    _trafficRetry?.cancel();
+    _trafficRetry = null;
+    final old = _traffic;
+    _traffic = null;
+    if (old != null) unawaited(old.cancel());
+
+    void scheduleRetry() {
+      if (_stopped || _trafficRetry != null) return;
+      _traffic = null;
+      _trafficRetry = Timer(const Duration(seconds: 5), () {
+        _trafficRetry = null;
+        if (!_stopped) _watchTraffic();
+      });
+    }
+
     _traffic = c.traffic().listen(
-      (t) => history.traffic.add(t.up, t.down),
-      onError: (_) {
-        // the core was not there yet (or restarted): asked again in a moment
-        Timer(const Duration(seconds: 5), () {
-          if (_traffic != null) _watchTraffic();
-        });
+      (t) {
+        if (!_stopped) history.traffic.add(t.up, t.down);
       },
-      onDone: () {
-        Timer(const Duration(seconds: 5), () {
-          if (_traffic != null) _watchTraffic();
-        });
-      },
+      onError: (_) => scheduleRetry(),
+      onDone: scheduleRetry,
+      cancelOnError: true,
     );
   }
 
   Future<void> _connections() async {
     final c = _control;
-    if (c == null || _asking) return;
+    if (c == null || _asking || _stopped) return;
     if (!_pace.due('connections', DateTime.now())) return;
     _asking = true;
     try {
@@ -269,21 +299,30 @@ class _Collector {
   }
 
   Future<void> _probeOnce() async {
-    if (_probing || rules.superLight) return;
+    if (_probing || rules.superLight || _stopped) return;
     if (!_pace.due('probe', DateTime.now())) return;
     _probing = true;
     try {
+      final c = _control;
+      if (c != null && !_stopped) {
+        final nowTag = await _activeServer(c);
+        if (nowTag != null && _lastActiveTag != null && nowTag != _lastActiveTag) {
+          // Reset kept HTTP probe socket when Auto switches server (`interrupt_exist_connections: false`).
+          _probeClient?.close(force: true);
+          _probeClient = null;
+        }
+        if (nowTag != null) _lastActiveTag = nowTag;
+      }
       final target = Engine.pingTarget(rules);
       var d = await _httpDelay(target);
       d ??= await _httpDelay(target);
+      if (_stopped) return;
       if (d != null) _answered = true;
       if (!_answered) return;
-      final c = _control;
       if (c != null && !_stopped && _pace.lit) {
-        // Resolve the active server tag only on slow/lost probes: zero extra control calls while healthy.
         final source = (d == null || d >= 500)
-            ? (_lastSlowSource = await _activeServer(c))
-            : _lastSlowSource;
+            ? (_lastSlowSource = _lastActiveTag ?? await _activeServer(c))
+            : (_lastSlowSource ?? _lastActiveTag);
         unawaited(
           _slowAuto.check(
             c,
@@ -394,10 +433,14 @@ class _Collector {
   /// taken for ten minutes (written where the screen finds it too), the silent one is not taken again for as long.
   Future<void> _leave(String silent, String auto) async {
     final c = _control;
-    if (c == null) return;
+    if (c == null || _stopped) return;
     _bad[silent] = DateTime.now();
     markBroken(dir, silent);
     await c.testAll(auto: auto);
+    if (_stopped) return;
+    final selRaw = await c.call('GET', '/proxies/select');
+    final selNow = selRaw is Map ? '${selRaw['now'] ?? ''}' : '';
+    if (selNow != auto && selNow != silent) return;
     final proxies =
         ((await c.call('GET', '/proxies'))! as Map)['proxies'] as Map;
     final all = ((proxies[auto] as Map?)?['all'] as List? ?? const [])

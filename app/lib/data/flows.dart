@@ -193,8 +193,9 @@ class FlowTracker {
     for (final e in (j['flows'] as List? ?? const [])) {
       final l = e as List;
       // (the app's own lines kept by an older version: dropped)
-      if ('${l[0]}'.startsWith('app.avet') || '${l[0]}' == Conn.ownUid)
+      if ('${l[0]}'.startsWith('app.avet') || '${l[0]}' == Conn.ownUid) {
         continue;
+      }
       final f = FlowLine(FlowKey('${l[0]}', '${l[1]}', '${l[2]}'))
         ..bytes = (l[3] as num).toInt()
         ..connections = (l[4] as num).toInt()

@@ -184,12 +184,14 @@ abstract final class Routing {
     route['rules'] = rules;
     if (list || blockedOnly) {
       // QUIC refused early, right after sniffing, the DNS hijack and the ad blocking
-      final quic = rulesOf(routeGroups.first);
-      final afterAds = rules.indexWhere(
-        (r) => (r as Map)['action'] == 'reject',
-      );
-      rules.insertAll(afterAds < 0 ? 2 : afterAds + 1, quic);
-      if (blockedOnly) {
+      if (!off.contains(routeGroups.first.key)) {
+        final quic = rulesOf(routeGroups.first);
+        final afterAds = rules.indexWhere(
+          (r) => (r as Map)['action'] == 'reject',
+        );
+        rules.insertAll(afterAds < 0 ? 2 : afterAds + 1, quic);
+      }
+      if (blockedOnly || (restDirect && list)) {
         rules.add({
           'domain_suffix': [testHost],
           'action': 'route',

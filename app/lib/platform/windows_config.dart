@@ -45,6 +45,18 @@ void _noMobile(Map<Object?, Object?> config) {
           Networks.isMobileOnly('${o['tag']}'))
         o['tag'],
   };
+  // Preserve any bridge/chain detour referenced by an outbound that remains in use.
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (final o in kept) {
+      if (o is! Map || gone.contains(o['tag'])) continue;
+      final detour = '${o['detour'] ?? ''}';
+      if (detour.isNotEmpty && gone.remove(detour)) {
+        changed = true;
+      }
+    }
+  }
   kept.removeWhere((o) => o is Map && gone.contains(o['tag']));
   for (final o in kept) {
     if (o is Map && o['outbounds'] is List) {

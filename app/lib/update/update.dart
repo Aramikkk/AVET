@@ -223,6 +223,10 @@ abstract class Updates {
       file.deleteSync();
       throw const FormatException('the file came incomplete');
     }
+    if (info.sha256.isEmpty && _testBase.isEmpty) {
+      file.deleteSync();
+      throw const FormatException('missing sha256 checksum in release manifest');
+    }
     if (info.sha256.isNotEmpty) {
       final got =
           (await _channel.invokeMethod<String>('sha256', {

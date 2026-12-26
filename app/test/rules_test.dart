@@ -155,7 +155,7 @@ void main() {
             r['outbound'] == 'site-youtube-wifi' &&
             r.containsKey('domain_suffix'),
       );
-      expect(ytWifi['network_type'], ['wifi']);
+      expect(ytWifi['network_type'], ['wifi', 'ethernet', 'other']);
       final ytMobile = rules.firstWhere(
         (r) =>
             r['outbound'] == 'site-youtube-mobile' &&

@@ -435,6 +435,15 @@ func (p *pool) usable(c *conn) bool {
 	return true
 }
 
+func closeRoundTripper(rt http.RoundTripper) {
+	if closer, ok := rt.(io.Closer); ok {
+		_ = closer.Close()
+	}
+	if closer, ok := rt.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
 func (p *pool) pick() (*conn, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -443,8 +452,8 @@ func (p *pool) pick() (*conn, error) {
 	for _, c := range p.conns {
 		if p.usable(c) || c.inflight.Load() > 0 {
 			live = append(live, c)
-		} else if closer, ok := c.rt.(interface{ CloseIdleConnections() }); ok {
-			closer.CloseIdleConnections()
+		} else {
+			closeRoundTripper(c.rt)
 		}
 	}
 	p.conns = live
@@ -491,8 +500,29 @@ func (p *pool) roundTrip(req *http.Request) (*http.Response, error) {
 		c.inflight.Add(-1)
 		return nil, err
 	}
-	resp.Body = &countedBody{ReadCloser: resp.Body, done: func() { c.inflight.Add(-1) }}
+	resp.Body = &countedBody{
+		ReadCloser: resp.Body,
+		done: func() {
+			if c.inflight.Add(-1) <= 0 {
+				p.reapRetired()
+			}
+		},
+	}
 	return resp, nil
+}
+
+func (p *pool) reapRetired() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	live := p.conns[:0]
+	for _, c := range p.conns {
+		if p.usable(c) || c.inflight.Load() > 0 {
+			live = append(live, c)
+		} else {
+			closeRoundTripper(c.rt)
+		}
+	}
+	p.conns = live
 }
 
 // countedBody tells the pool when a stream ends (its body is closed).
@@ -511,9 +541,7 @@ func (p *pool) close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, c := range p.conns {
-		if closer, ok := c.rt.(interface{ CloseIdleConnections() }); ok {
-			closer.CloseIdleConnections()
-		}
+		closeRoundTripper(c.rt)
 	}
 	p.conns = nil
 }
@@ -582,6 +610,14 @@ func (w *packetWriter) fail(err error) {
 }
 
 func (w *packetWriter) run() {
+	defer func() {
+		err := w.ctx.Err()
+		if err == nil {
+			err = io.ErrClosedPipe
+		}
+		w.fail(err)
+		_ = w.Close()
+	}()
 	var last time.Time
 	for {
 		w.mu.Lock()

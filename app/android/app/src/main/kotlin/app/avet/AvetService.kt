@@ -139,8 +139,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     // the config (both networks' servers in it) and the key of the core's local control
-    private var config = ""
-    internal var secret = ""
+    @Volatile private var config = ""
+    @Volatile internal var secret = ""
         private set
     private val rescue by lazy { Rescue(this) }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -156,6 +156,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var lastBgNet = ""
     @Volatile private var lastBgPing: Int? = null
     private var screenOnRegistered = false
+    private var screenWatchRegistered = false
+    private val startGen = java.util.concurrent.atomic.AtomicInteger(0)
 
     private fun isScreenOn(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
@@ -228,11 +230,16 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                         "free=${power.isIgnoringBatteryOptimizations(packageName)} net=$network switches=$switches " +
                         "collector=${collector != null} ui=$uiForeground",
                 )
-                // the tail of the core's own log, copied where it can be read after a long run
+                // the tail of the core's own log (warnings/errors/smart transitions only, so INFO/DEBUG user domains
+                // are never mirrored to external storage)
                 val box = File(filesDir, "box.log")
                 val dir = Diag.dir()
                 if (box.exists() && dir != null) {
-                    File(dir, "box-tail.log").writeText(box.readLines().takeLast(300).joinToString("\n"))
+                    val safeTail = box.readLines().takeLast(400).filter { line ->
+                        line.contains(" WARN ") || line.contains(" ERROR ") || line.contains(" FATAL ") ||
+                            line.contains(" sub: ") || line.contains("smart[")
+                    }.takeLast(300)
+                    File(dir, "box-tail.log").writeText(safeTail.joinToString("\n"))
                 }
             } catch (e: Exception) {
                 Diag.log("W sample failed: ${e.message}")
@@ -247,6 +254,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         Diag.log("I service: onStartCommand action=${intent?.action} restart=${intent == null}")
         if (intent?.action == ACTION_STOP) {
             userStop = true
+            startGen.incrementAndGet()
             connecting = false
             pausedHome = false
             homeManualOverrideGw = ""
@@ -254,6 +262,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             clearResume()
             stopCore()
             AvetWidget.updateAll(this, force = true)
+            AvetTile.requestUpdate(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -265,17 +274,46 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         }
         if (intent?.action == ACTION_RESUME_HOME) {
             homeManualOverrideGw = wifiGateway()
-            reloads.execute { resumeFromHome() }
+            val gen = startGen.incrementAndGet()
+            reloads.execute { resumeFromHome(gen) }
             return START_STICKY
+        }
+        val explicitUserStart =
+            intent?.action == ACTION_START ||
+                intent?.hasExtra(EXTRA_CONFIG) == true ||
+                intent?.hasExtra(EXTRA_CONFIG_FILE) == true
+        val (homeOn, homes) = homeSettings()
+        val currentGw = wifiGateway()
+        // When Android Always-On VPN sends VpnService after pauseForHome() closed the TUN at home, stay paused at home
+        // instead of treating the system callback as a manual user override.
+        if (!explicitUserStart && homeOn && currentGw.isNotEmpty() && homes.contains(currentGw)) {
+            if (pausedHome) {
+                return START_STICKY
+            }
+            if (resumeFile.exists() && !userStop) {
+                try {
+                    val last = org.json.JSONObject(resumeFile.readText())
+                    memoryMb = last.optInt("memoryMb", 450)
+                    config = withMemoryLimit(last.getString("config"))
+                    secret = last.optString("secret", "")
+                    pausedHome = true
+                    connecting = false
+                    running = false
+                    noticeExtra = "Домашний Wi-Fi · на паузе"
+                    registerHomeWatch()
+                    showNotice("wifi")
+                    AvetWidget.updateAll(this, force = true)
+                    AvetTile.requestUpdate(this)
+                    return START_STICKY
+                } catch (_: Exception) {}
+            }
         }
         userStop = false
         pausedHome = false
         unregisterHomeWatch()
-        val (homeOn, homes) = homeSettings()
-        val currentGw = wifiGateway()
-        if (homeOn && currentGw.isNotEmpty() && homes.contains(currentGw)) {
+        if (explicitUserStart && homeOn && currentGw.isNotEmpty() && homes.contains(currentGw)) {
             homeManualOverrideGw = currentGw
-        } else {
+        } else if (explicitUserStart) {
             homeManualOverrideGw = ""
         }
         var cfg = intent?.getStringExtra(EXTRA_CONFIG)
@@ -315,27 +353,34 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         val kind = kindOf(currentUnderlying())
         noticeExtra = null
         showNotice(kind)
-        reloads.execute { startCore(kind) }
+        AvetTile.requestUpdate(this)
+        val gen = startGen.incrementAndGet()
+        reloads.execute { startCore(kind, gen) }
         return START_STICKY
     }
 
     override fun onRevoke() {
         Diag.log("W service: the VPN permission was revoked")
         userStop = true
+        startGen.incrementAndGet()
         pausedHome = false
         homeManualOverrideGw = ""
         unregisterHomeWatch()
         clearResume()
         stopCore()
         AvetWidget.updateAll(this, force = true)
+        AvetTile.requestUpdate(this)
         stopSelf()
     }
 
     override fun onDestroy() {
         Diag.log("I service: onDestroy (userStop=$userStop)")
+        startGen.incrementAndGet()
         instance = null
         unregisterHomeWatch()
         stopCore()
+        try { reloads.shutdownNow() } catch (_: Exception) {}
+        try { dnsExecutor.shutdownNow() } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -489,7 +534,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             if (Build.VERSION.SDK_INT >= 31) {
                 connectivity.registerBestMatchingNetworkCallback(req, cb, main)
             } else {
-                connectivity.requestNetwork(req, cb)
+                connectivity.registerNetworkCallback(req, cb)
             }
         } catch (e: Exception) {
             homeWatchCallback = null
@@ -508,7 +553,10 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         if (userStop) return
         val (enabled, homes) = homeSettings()
         if (!enabled || homes.isEmpty()) {
-            if (pausedHome) reloads.execute { resumeFromHome() }
+            if (pausedHome) {
+                val gen = startGen.incrementAndGet()
+                reloads.execute { resumeFromHome(gen) }
+            }
             return
         }
         val gw = wifiGateway()
@@ -517,13 +565,15 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         if (atHome && running && !pausedHome) {
             reloads.execute { pauseForHome() }
         } else if (!atHome && pausedHome) {
-            reloads.execute { resumeFromHome() }
+            val gen = startGen.incrementAndGet()
+            reloads.execute { resumeFromHome(gen) }
         }
     }
 
     private fun pauseForHome() {
         if (!running || pausedHome || userStop) return
         note("I", "home Wi-Fi detected: pausing VPN")
+        startGen.incrementAndGet()
         stopCollector()
         pendingSwitch?.let { main.removeCallbacks(it) }
         pendingSwitch = null
@@ -550,10 +600,11 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             main.removeCallbacks(watch)
             main.postDelayed(watch, 10_000)
             AvetWidget.updateAll(this, force = true)
+            AvetTile.requestUpdate(this)
         }
     }
 
-    private fun resumeFromHome() {
+    private fun resumeFromHome(gen: Int = startGen.get()) {
         if (!pausedHome || userStop || config.isEmpty()) return
         note("I", "left home Wi-Fi: resuming VPN")
         main.post { unregisterHomeWatch() }
@@ -561,8 +612,11 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         connecting = true
         noticeExtra = null
         val kind = kindOf(currentUnderlying())
-        main.post { showNotice(kind) }
-        startCore(kind)
+        main.post {
+            showNotice(kind)
+            AvetTile.requestUpdate(this)
+        }
+        startCore(kind, gen)
     }
 
     private fun countryKeyOf(tag: String): String {
@@ -591,7 +645,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun switchNextServer() {
-        if (!running || pausedHome) return
+        if (!running || pausedHome || secret.isEmpty()) return
         try {
             val c = java.net.URL("http://127.0.0.1:9090/proxies").openConnection() as java.net.HttpURLConnection
             val body = try {
@@ -819,8 +873,9 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-    private fun startCore(kind: String) {
+    private fun startCore(kind: String, gen: Int = startGen.get()) {
         try {
+            if (userStop || gen != startGen.get()) return
             if (!setUp) {
                 val options = SetupOptions()
                 options.basePath = filesDir.path
@@ -830,16 +885,25 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 Libbox.setup(options)
                 setUp = true
             }
+            if (userStop || gen != startGen.get()) return
             val s = server ?: Libbox.newCommandServer(this, this).also {
                 it.start()
                 server = it
             }
             s.startOrReloadService(config, OverrideOptions())
+            if (userStop || gen != startGen.get()) {
+                stopCore()
+                return
+            }
             // the network's own automatic group from the start
             try {
                 choose("auto-$kind")
             } catch (e: Exception) {
                 note("E", "first choice failed", e)
+            }
+            if (userStop || gen != startGen.get()) {
+                stopCore()
+                return
             }
             testGroup("auto-$kind")
             network = kind
@@ -848,6 +912,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             running = true
             Diag.log("I service: core is up ($kind)")
             main.post {
+                if (userStop || gen != startGen.get() || !running) return@post
                 if (!screenOnRegistered) {
                     try {
                         val filter = android.content.IntentFilter(Intent.ACTION_SCREEN_ON)
@@ -861,6 +926,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 }
                 showNotice(kind)
                 AvetWidget.updateAll(this, force = true)
+                AvetTile.requestUpdate(this)
             }
             main.postDelayed({ refreshNotice() }, 400)
             main.postDelayed({ refreshNotice() }, 3500)
@@ -872,6 +938,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             main.postDelayed(watch, 10_000)
             lastError = null
         } catch (e: Exception) {
+            if (userStop || gen != startGen.get()) return
             note("E", "start failed", e)
             lastError = e.message ?: e.toString()
             connecting = false
@@ -922,10 +989,17 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 )
                 collector = engine
                 // the collector makes its rounds rarely while the screen is off
-                registerReceiver(
-                    screenWatch,
-                    android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
-                )
+                if (!screenWatchRegistered) {
+                    val filter = android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+                        addAction(Intent.ACTION_SCREEN_OFF)
+                    }
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        registerReceiver(screenWatch, filter, RECEIVER_NOT_EXPORTED)
+                    } else {
+                        registerReceiver(screenWatch, filter)
+                    }
+                    screenWatchRegistered = true
+                }
             } catch (e: Exception) {
                 note("E", "collector start failed", e)
             }
@@ -943,7 +1017,10 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 return@post
             }
             collector = null
-            try { unregisterReceiver(screenWatch) } catch (_: Exception) {}
+            if (screenWatchRegistered) {
+                try { unregisterReceiver(screenWatch) } catch (_: Exception) {}
+                screenWatchRegistered = false
+            }
             Diag.log("I collector: stops")
             val channel = collectorChannel
             collectorChannel = null
@@ -1016,10 +1093,11 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         AvetWidget.updateAll(this, force = true)
+        AvetTile.requestUpdate(this)
     }
 
-    private var noticeKind = "wifi"
-    private var noticeExtra: String? = null
+    @Volatile private var noticeKind = "wifi"
+    @Volatile private var noticeExtra: String? = null
 
     fun setWidgetMeta(country: String, flag: String, ping: Int?, loss: Int, sub: String) {
         if (country.isNotEmpty()) currentLabel = country
@@ -1198,7 +1276,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         if (Build.VERSION.SDK_INT >= 31) {
             connectivity.registerBestMatchingNetworkCallback(request, callback, android.os.Handler(mainLooper))
         } else {
-            connectivity.requestNetwork(request, callback)
+            connectivity.registerNetworkCallback(request, callback)
         }
     }
 
@@ -1304,16 +1382,16 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
      * servers' addresses with it.
      */
     private val dnsExecutor = ThreadPoolExecutor(
-        0,
+        2,
         8,
         30L,
         TimeUnit.SECONDS,
         LinkedBlockingQueue<Runnable>(),
-    )
+    ).apply { allowCoreThreadTimeOut(true) }
     private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     private val dnsLookupCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     @Volatile private var dnsCacheLoaded = false
-    @Volatile private var dnsCacheSaveScheduled = false
+    private val dnsCacheSaveScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val dnsCacheFile by lazy { File(filesDir, "dns_cache.json") }
 
     private fun ensureDnsCacheLoaded() {
@@ -1339,18 +1417,21 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun scheduleDnsCacheSave() {
-        if (dnsCacheSaveScheduled) return
-        dnsCacheSaveScheduled = true
+        if (!dnsCacheSaveScheduled.compareAndSet(false, true)) return
         main.postDelayed({
-            dnsExecutor.execute {
-                dnsCacheSaveScheduled = false
-                try {
-                    val obj = org.json.JSONObject()
-                    for ((k, v) in dnsCache.entries) {
-                        obj.put(k, android.util.Base64.encodeToString(v, android.util.Base64.NO_WRAP))
-                    }
-                    dnsCacheFile.writeText(obj.toString())
-                } catch (_: Exception) {}
+            try {
+                dnsExecutor.execute {
+                    dnsCacheSaveScheduled.set(false)
+                    try {
+                        val obj = org.json.JSONObject()
+                        for ((k, v) in dnsCache.entries) {
+                            obj.put(k, android.util.Base64.encodeToString(v, android.util.Base64.NO_WRAP))
+                        }
+                        dnsCacheFile.writeText(obj.toString())
+                    } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {
+                dnsCacheSaveScheduled.set(false)
             }
         }, 30_000L)
     }
@@ -1390,7 +1471,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         patched[1] = message[1]
         if (responded.compareAndSet(false, true)) {
             ctx.rawSuccess(patched)
-            Diag.log("I dns-cache: fallback hit for $key")
+            Diag.log("I dns-cache: fallback hit")
             return true
         }
         return false
@@ -1459,7 +1540,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             } catch (e: Exception) {
                 val cached = dnsLookupCache[cacheKey]
                 if (cached != null && cached.isNotEmpty()) {
-                    Diag.log("I dns-cache: lookup fallback hit for $cacheKey")
+                    Diag.log("I dns-cache: lookup fallback hit")
                     ctx.success(cached)
                 } else {
                     throw e

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:avet/update/update.dart';
 import 'package:avet/config/networks.dart';
+import 'package:avet/config/rules.dart' show Rules;
 import 'package:avet/data/dns_servers.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/data/app_names.dart';
@@ -896,21 +897,16 @@ class _Inbound extends ConsumerWidget {
             style: mono(context, 14, weight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
-          Paper(
-            radius: 14,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: TextField(
-              controller: TextEditingController(text: '${r.sharePort}'),
-              onSubmitted: (v) {
-                final p = int.tryParse(v.trim());
-                if (p != null && p >= 1024 && p <= 65535) {
-                  engine.setRules(r.copyWith(sharePort: p));
-                }
-              },
-              style: mono(context, 13),
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(border: InputBorder.none),
-            ),
+          _TextSetting(
+            initial: '${r.sharePort}',
+            hint: '12334',
+            keyboard: TextInputType.number,
+            onDone: (v) {
+              final p = int.tryParse(v.trim());
+              if (p != null && p >= 1024 && p <= 65535) {
+                engine.setRules(r.copyWith(sharePort: p));
+              }
+            },
           ),
           _hint(context, 'Порт от 1024 до 65535. Со следующего подключения.'),
           const SizedBox(height: 8),
@@ -1929,7 +1925,7 @@ class _UserSitesState extends ConsumerState<_UserSites> {
   }
 
   static final _valid = RegExp(
-    r'^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,}$',
+    r'^(?=.{3,253}$)([a-z0-9а-яё]([a-z0-9а-яё-]{0,61}[a-z0-9а-яё])?\.)+[a-z0-9а-яё-]{2,}$',
   );
 
   @override
@@ -1938,14 +1934,29 @@ class _UserSitesState extends ConsumerState<_UserSites> {
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     void add() {
-      var d = _domain.text.trim().toLowerCase();
-      d = d.replaceFirst(RegExp(r'^[a-z]+://'), '').split('/').first;
-      d = d
-          .replaceFirst(RegExp(r'^\*?\.?'), '')
-          .replaceFirst(RegExp(r'^www\.'), '');
-      if (!_valid.hasMatch(d)) {
-        setState(() => _error = 'Введите домен, например example.com');
-        return;
+      var raw = _domain.text.trim().toLowerCase();
+      raw = raw.replaceFirst(RegExp(r'^[a-z]+://'), '');
+      // Support IPv4, IPv6 and CIDR subnets (e.g. 1.1.1.1, 192.168.31.1, 10.20.0.0/16, 2001:db8::/32)
+      // alongside domain names.
+      final cidr = Rules.cidrOf(raw);
+      final String d;
+      if (cidr != null) {
+        d = raw.contains('/')
+            ? cidr
+            : (InternetAddress.tryParse(raw)?.address ?? cidr);
+      } else {
+        var host = raw.split('/').first;
+        host = host
+            .replaceFirst(RegExp(r'^\*?\.?'), '')
+            .replaceFirst(RegExp(r'^www\.'), '');
+        if (!_valid.hasMatch(host)) {
+          setState(
+            () => _error =
+                'Введите домен, IP или подсеть (например example.com или 1.1.1.1)',
+          );
+          return;
+        }
+        d = host;
       }
       final now = [
         for (final u in r.userSites)
@@ -2919,10 +2930,16 @@ class _About extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         entry(
+          '2.3.82',
+          '27.12',
+          'Большое обновление стабильности и безопасности по итогам полного аудита: на Windows установщик автообновления теперь выходит из Job Object и надёжно обновляет программу из трея, исправлен вызов окна из трея по ярлыку и позиционирование при прижатии окна к краям экрана. Исправлено применение переключателей групп в «Правилах по спискам» (groupsOff и «Остальной трафик»), ввод IPv4/IPv6 и подсетей CIDR в «Направлении сайтов», работа мульти-серверов по Ethernet, сброс keep-alive сокета пинга при автопереключении сервера и защита раздачи прокси при импорте бэкапа .avet. На Android: полная совместимость системной «Постоянной VPN» с автопаузой «Домашний Wi‑Fi», автоподъём после обновления APK, изолированный приёмник кнопок виджетов и обновлённая плитка в шторке. В ядре усилена проверка цепочек TLS-сертификатов при пиннинге и освобождение пула XHTTP/QUIC; обновлён AVET Mini 1.0.3.',
+          true,
+        ),
+        entry(
           '2.3.81',
           '26.12',
           'Обновлённый блок включения в теме Sand на телефоне, планшете, раскладушке и ПК: переключатель режимов сверху, кнопка по центру и замеры скорости с вертикальными шкалами по бокам. Мгновенные пуш-уведомления в спящем режиме: прямой маршрут для Google FCM на Wi‑Fi, TCP keepalive (90 / 30 с) на всех серверах и бережный режим автопереключения при выключенном экране. Повторный автоподбор сервера, если временный быстрый сервер тоже начал тормозить, и аккуратное отображение балансировщиков «Антарктида». На Windows: адаптивный размер окна под разрешение и масштаб монитора (компактный режим от 400×580), окрашивание заголовка без белого мерцания при старте и фоновая проверка обновлений в трее.',
-          true,
+          false,
         ),
         entry(
           '2.3.80',
@@ -5213,32 +5230,49 @@ class _StylePreview extends CustomPainter {
       RRect.fromLTRBR(w * .14, h * .38, w * .86, h * .44, Radius.circular(s * .04)),
       Paint()..color = well,
     );
-    // Bottom 50% block
+    // Bottom 50% block (Variant B: modes track on top, centered power dial + flanking vertical speed meters below)
     canvas.drawRRect(
       RRect.fromLTRBR(w * .08, h * .53, w * .92, h * .94, Radius.circular(s * .14)),
       Paint()..color = card,
     );
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .14, h * .565, w * .86, h * .625, Radius.circular(s * .04)),
+      Paint()..color = well,
+    );
+    // Left & right vertical speed meters
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .15, h * .685, w * .185, h * .875, Radius.circular(s * .02)),
+      Paint()..color = well,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .15, h * .775, w * .185, h * .875, Radius.circular(s * .02)),
+      Paint()..color = accent,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .815, h * .685, w * .85, h * .875, Radius.circular(s * .02)),
+      Paint()..color = well,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(w * .815, h * .72, w * .85, h * .875, Radius.circular(s * .02)),
+      Paint()..color = graphite,
+    );
     canvas.drawCircle(
-      Offset(w * .5, h * .70),
-      s * .17,
+      Offset(w * .5, h * .78),
+      s * .155,
       Paint()..color = well,
     );
     canvas.drawCircle(
-      Offset(w * .5, h * .70),
-      s * .136,
+      Offset(w * .5, h * .78),
+      s * .124,
       Paint()
         ..color = accent
         ..style = PaintingStyle.stroke
-        ..strokeWidth = s * .032,
+        ..strokeWidth = s * .030,
     );
     canvas.drawCircle(
-      Offset(w * .5, h * .70),
-      s * .088,
+      Offset(w * .5, h * .78),
+      s * .080,
       Paint()..color = card,
-    );
-    canvas.drawRRect(
-      RRect.fromLTRBR(w * .14, h * .85, w * .86, h * .91, Radius.circular(s * .04)),
-      Paint()..color = well,
     );
   }
 

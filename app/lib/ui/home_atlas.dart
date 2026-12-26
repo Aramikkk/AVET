@@ -16,6 +16,7 @@ import 'package:avet/ui/atlas_map.dart';
 import 'package:avet/data/sub_name.dart';
 import 'package:avet/state/diag.dart';
 import 'package:avet/state/engine.dart';
+import 'package:avet/ui/add_subscription.dart';
 import 'package:avet/ui/best_bolt.dart';
 import 'package:avet/ui/dock_sheets.dart';
 import 'package:avet/ui/motion.dart';
@@ -108,15 +109,20 @@ class AtlasHome extends ConsumerWidget {
         children: [
           Expanded(
             // (all of them in one line: the line grows smaller to fit, the last one was cut off with "…")
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text.rich(
-                TextSpan(
-                  // every subscription on: its name and the days left; under a week left, in red
-                  children: subs.isEmpty
-                      ? [const TextSpan(text: 'Нет подписки')]
-                      : [
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: subs.isEmpty
+                  ? () => unawaited(showAddSubscription(context, ref))
+                  : null,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text.rich(
+                  TextSpan(
+                    // every subscription on: its name and the days left; under a week left, in red
+                    children: subs.isEmpty
+                        ? [const TextSpan(text: 'Нет подписки · добавить')]
+                        : [
                           for (final (i, x) in subs.indexed) ...[
                             if (i > 0)
                               TextSpan(
@@ -154,9 +160,10 @@ class AtlasHome extends ConsumerWidget {
                   context,
                   14,
                   weight: FontWeight.w800,
-                  colour: ink,
+                  colour: subs.isEmpty ? Palette.mark(dark) : ink,
                   spacing: 0,
                 ),
+              ),
               ),
             ),
           ),
@@ -2511,7 +2518,11 @@ class _DeckState extends ConsumerState<_Deck> with TickerProviderStateMixin {
 
           final pressed = GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => unawaited(showNetworkServers(context)),
+            onTap: () => unawaited(
+              s.servers.isEmpty && s.subs.isEmpty
+                  ? showAddSubscription(context, ref)
+                  : showNetworkServers(context),
+            ),
             onVerticalDragStart: (_) => _move.stop(),
             onVerticalDragUpdate: s.on && !going
                 ? (d) => setState(() {

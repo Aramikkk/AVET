@@ -36,7 +36,12 @@ abstract final class Clash {
 
   /// The outbounds of the `proxies` list; entries of a type this app doesn't read are skipped.
   static List<Map<String, Object?>> parse(String body) {
-    final doc = loadYaml(_quoteShortIds(body));
+    final Object? doc;
+    try {
+      doc = loadYaml(_quoteShortIds(body));
+    } on YamlException {
+      return const [];
+    }
     if (doc is! YamlMap) return const [];
     final proxies = doc['proxies'];
     if (proxies is! YamlList) return const [];

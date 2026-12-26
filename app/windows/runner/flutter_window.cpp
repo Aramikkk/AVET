@@ -60,19 +60,22 @@ bool ShowAtKeptPlace(HWND window) {
   MONITORINFO mi = {};
   mi.cbSize = sizeof(mi);
   if (GetMonitorInfoW(monitor, &mi)) {
+    // Allow invisible Win10/11 resize borders (~7-12px) on snapped windows and multi-monitor edges;
+    // only clamp or recenter when the window exceeds the monitor or its titlebar is genuinely off-screen.
+    constexpr LONG kFrameSlack = 16;
     const LONG workW = mi.rcWork.right - mi.rcWork.left;
     const LONG workH = mi.rcWork.bottom - mi.rcWork.top;
     LONG w = place.rcNormalPosition.right - place.rcNormalPosition.left;
     LONG h = place.rcNormalPosition.bottom - place.rcNormalPosition.top;
-    if (w > workW - 16) w = std::max<LONG>(400, workW - 16);
-    if (h > workH - 16) h = std::max<LONG>(400, workH - 16);
-    if (place.rcNormalPosition.left < mi.rcWork.left ||
-        place.rcNormalPosition.left + w > mi.rcWork.right) {
+    if (w > workW + kFrameSlack * 2) w = std::max<LONG>(400, workW - 16);
+    if (h > workH + kFrameSlack * 2) h = std::max<LONG>(400, workH - 16);
+    if (place.rcNormalPosition.left + w < mi.rcWork.left + 80 ||
+        place.rcNormalPosition.left > mi.rcWork.right - 80) {
       place.rcNormalPosition.left =
           mi.rcWork.left + std::max<LONG>(0, (workW - w) / 2);
     }
-    if (place.rcNormalPosition.top < mi.rcWork.top ||
-        place.rcNormalPosition.top + h > mi.rcWork.bottom) {
+    if (place.rcNormalPosition.top < mi.rcWork.top - kFrameSlack ||
+        place.rcNormalPosition.top > mi.rcWork.bottom - 60) {
       place.rcNormalPosition.top =
           mi.rcWork.top + std::max<LONG>(0, (workH - h) / 2);
     }
@@ -147,6 +150,9 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+  // Allow non-elevated shortcut launches to wake our elevated tray window across UIPI.
+  ::ChangeWindowMessageFilterEx(GetHandle(), kShowMessage, MSGFLT_ALLOW,
+                                nullptr);
 
   RECT frame = GetClientArea();
 
@@ -200,6 +206,22 @@ bool FlutterWindow::OnCreate() {
       }
       const std::wstring path_w = Utf16FromUtf8(path_utf8);
       const std::wstring args_w = Utf16FromUtf8(params_utf8);
+      // Break the installer out of our KILL_ON_JOB_CLOSE Job Object so it survives when AVET exits 600ms later.
+      std::wstring cmd_line = L"\"" + path_w + L"\"";
+      if (!args_w.empty()) {
+        cmd_line += L" " + args_w;
+      }
+      STARTUPINFOW si = {};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi = {};
+      if (::CreateProcessW(path_w.c_str(), cmd_line.data(), nullptr, nullptr,
+                           FALSE, CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr,
+                           &si, &pi)) {
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(pi.hProcess);
+        result->Success(flutter::EncodableValue(std::string("ok")));
+        return;
+      }
       SHELLEXECUTEINFOW sei = {};
       sei.cbSize = sizeof(sei);
       sei.hwnd = GetHandle();
@@ -346,7 +368,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
         Reveal();
       } else if (lparam == WM_RBUTTONUP) {
-        const TrayResult chosen = ShowTrayMenu(hwnd, tray_state_);
+        const TrayState menu_state = tray_state_;
+        const TrayResult chosen = ShowTrayMenu(hwnd, menu_state);
         if (chosen.choice == TrayChoice::kExit) {
           KeepPlace(hwnd);
           DestroyWindow(hwnd);

@@ -51,8 +51,13 @@ class _DnsPageState extends ConsumerState<DnsPage> {
             if (own)
               Address(
                 value: r.dnsCustom,
-                hint: 'Адрес DNS over HTTPS',
-                onDone: (v) => engine.setRules(r.copyWith(dnsCustom: v)),
+                hint: 'Например 1.1.1.1',
+                onDone: (v) {
+                  final clean = v.trim();
+                  if (clean.isEmpty || Engine.isValidDnsIp(clean)) {
+                    engine.setRules(r.copyWith(dnsCustom: clean));
+                  }
+                },
               ),
           ],
         ),
@@ -78,7 +83,12 @@ class _DnsPageState extends ConsumerState<DnsPage> {
               Address(
                 value: r.directDns,
                 hint: 'Например 77.88.8.8',
-                onDone: (v) => engine.setRules(r.copyWith(directDns: v)),
+                onDone: (v) {
+                  final clean = v.trim();
+                  if (clean.isEmpty || Engine.isValidDnsIp(clean)) {
+                    engine.setRules(r.copyWith(directDns: clean));
+                  }
+                },
               ),
           ],
         ),

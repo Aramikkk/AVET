@@ -3836,6 +3836,9 @@ class Engine extends Notifier<EngineState> {
       ),
       list: !away && !shut && rules.routingList && !rules.global,
       blockedOnly: !away && !shut && rules.blockedOnly && !rules.global,
+      testHost: Uri.parse(pingTarget(rules)).host,
+      off: rules.groupsOff.toSet(),
+      restDirect: rules.restDirect,
     );
     {
       // the services the home screen asks where the traffic leaves from always go through the VPN: with "only the
@@ -3932,8 +3935,12 @@ class Engine extends Notifier<EngineState> {
       // the user's apps: listed ones go direct (1), or only listed ones go through the VPN, the rest direct (2)
       final route = built['route']! as Map<String, Object?>;
       final list = List<Object?>.of(route['rules']! as List);
-      final at = list.indexWhere((r) => (r as Map)['action'] == 'route');
-      list.insert(at < 0 ? list.length : at, {
+      final privAt = list.indexWhere((r) => (r as Map)['ip_is_private'] == true);
+      final firstRoute = list.indexWhere((r) => (r as Map)['action'] == 'route');
+      final at = rules.appMode == 2 && privAt >= 0
+          ? privAt + 1
+          : (firstRoute < 0 ? list.length : firstRoute);
+      list.insert(at, {
         'package_name': rules.apps,
         'action': 'route',
         'outbound': rules.appMode == 1
@@ -3948,27 +3955,31 @@ class Engine extends Notifier<EngineState> {
         : const <Map<String, Object?>>[];
     if (homes.isNotEmpty) {
       // the Server mode: the own WireGuard carries its address ranges (before the rule that sends private ranges
-      // direct: a home network is private), the provider carries nothing, the rest goes direct
+      // direct: a home network is private); in closed countries (`shut`) or `away + global` the outer VPN remains `final`.
       built['endpoints'] = homes;
-      final route = built['route']! as Map<String, Object?>;
-      final list = List<Object?>.of(route['rules']! as List);
-      final at = list.indexWhere((r) => (r as Map)['ip_is_private'] == true);
-      var k = at < 0 ? list.length : at;
-      for (final h in homes) {
-        final cidrs = <String>[
-          for (final p in (h['peers'] as List? ?? const []))
-            for (final a in ((p as Map)['allowed_ips'] as List? ?? const []))
-              '$a',
-        ];
-        if (cidrs.isEmpty) continue;
-        list.insert(k++, {
-          'ip_cidr': cidrs,
-          'action': 'route',
-          'outbound': h['tag'],
-        });
+      if (!shut) {
+        final route = built['route']! as Map<String, Object?>;
+        final list = List<Object?>.of(route['rules']! as List);
+        final at = list.indexWhere((r) => (r as Map)['ip_is_private'] == true);
+        var k = at < 0 ? list.length : at;
+        for (final h in homes) {
+          final cidrs = <String>[
+            for (final p in (h['peers'] as List? ?? const []))
+              for (final a in ((p as Map)['allowed_ips'] as List? ?? const []))
+                '$a',
+          ];
+          if (cidrs.isEmpty) continue;
+          list.insert(k++, {
+            'ip_cidr': cidrs,
+            'action': 'route',
+            'outbound': h['tag'],
+          });
+        }
+        route['rules'] = list;
+        if (!(away && rules.global)) {
+          route['final'] = ConfigBuilder.directTag;
+        }
       }
-      route['rules'] = list;
-      route['final'] = ConfigBuilder.directTag;
     }
     if (away && !rules.global) {
       if (awayOut == ConfigBuilder.directTag) {
@@ -4423,6 +4434,14 @@ class Engine extends Notifier<EngineState> {
     _carry?.cancel();
     _carry = null;
     _sites?.cancel();
+    _speedTimer?.cancel();
+    _speedTimer = null;
+    _ipTimer?.cancel();
+    _ipTimer = null;
+    if (speed.value.running) {
+      _speedCancelled = true;
+      _speedClient?.close(force: true);
+    }
     homeShown.removeListener(_seenHome);
     unawaited(_traffic?.cancel());
     _poll = _probe = _conn = _sites = null;
@@ -4476,6 +4495,9 @@ class Engine extends Notifier<EngineState> {
       if (network != state.network) {
         _networkChangedAt = DateTime.now();
         _speedBase = null;
+        _probeClient?.close(force: true);
+        _probeClient = null;
+        _slowAuto.reset();
         unawaited(_loadHomeCountry());
         if (!state.rules.superLight) unawaited(_relocate());
         // another kind of network: its speed (once the servers have moved to it)
@@ -4496,6 +4518,10 @@ class Engine extends Notifier<EngineState> {
       );
       // another server now (chosen by hand, or Auto moved): where the traffic leaves from has changed too
       if (before != null && state.current != null && before != state.current) {
+        // Reset kept HTTP probe socket so subsequent pings measure the newly chosen server rather than the old connection.
+        _probeClient?.close(force: true);
+        _probeClient = null;
+        _slowAuto.reset();
         // another country: its speed, ten seconds after (a minute was too long to wait for it)
         if (countryOfTag(before) != countryOfTag(state.current!)) {
           _speedLater(const Duration(seconds: 10));
@@ -5186,9 +5212,15 @@ class Engine extends Notifier<EngineState> {
   }
 
   Future<void> _leaveSilent(String silent) async {
+    final netBefore = state.network;
     _bad[silent] = DateTime.now();
     markBroken(_dir, silent);
     await testAll();
+    if (!state.on ||
+        state.network != netBefore ||
+        (state.current != null && state.current != silent)) {
+      return;
+    }
     final pick = _fastest(except: silent);
     if (pick == null || !state.on) {
       diag('ping: $silent carries nothing, no other server answers');
@@ -5614,8 +5646,9 @@ class Engine extends Notifier<EngineState> {
               .toUpperCase();
           if (lat == null || lon == null) continue;
           final home = state.homeCountry.toUpperCase();
-          if (home.isNotEmpty && country.isNotEmpty && country != home)
+          if (home.isNotEmpty && country.isNotEmpty && country != home) {
             continue;
+          }
           place.value = (lat: lat, lon: lon, city: '${j['city'] ?? ''}');
           _placeFresh = true;
           try {

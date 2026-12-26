@@ -27,7 +27,7 @@ bash ./build-android.sh
 cp bin/avcore.aar ../app/android/app/libs/avcore.aar
 ```
 
-> Скрипт `core/patch-singbox.sh` автоматически загрузит `github.com/sagernet/sing-box@v1.14.4` в `GOMODCACHE` (если его ещё нет), создаст `core/patched/sing-box` и применит все патчи.
+> Скрипт `core/patch-singbox.sh` автоматически загрузит `github.com/sagernet/sing-box@v1.14.10` в `GOMODCACHE` (если его ещё нет), создаст `core/patched/sing-box` и применит все патчи.
 
 ## 2. Тестирование и сборка APK
 

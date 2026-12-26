@@ -179,11 +179,15 @@ class MainActivity : FlutterActivity() {
                             val d = packageManager.getApplicationIcon(pkg)
                             val size = 96
                             val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-                            d.setBounds(0, 0, size, size)
-                            d.draw(android.graphics.Canvas(bmp))
-                            val bytes = java.io.ByteArrayOutputStream()
-                            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
-                            out[uid.toString()] = bytes.toByteArray()
+                            try {
+                                d.setBounds(0, 0, size, size)
+                                d.draw(android.graphics.Canvas(bmp))
+                                val bytes = java.io.ByteArrayOutputStream()
+                                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+                                out[uid.toString()] = bytes.toByteArray()
+                            } finally {
+                                bmp.recycle()
+                            }
                         } catch (e: Exception) {
                         }
                     }
@@ -201,11 +205,16 @@ class MainActivity : FlutterActivity() {
                                 val d = info.loadIcon(packageManager)
                                 val size = 72
                                 val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-                                d.setBounds(0, 0, size, size)
-                                d.draw(android.graphics.Canvas(bmp))
-                                val bytes = java.io.ByteArrayOutputStream()
-                                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
-                                list.add(hashMapOf("pkg" to pkg, "label" to info.loadLabel(packageManager).toString(), "icon" to bytes.toByteArray()))
+                                val iconBytes = try {
+                                    d.setBounds(0, 0, size, size)
+                                    d.draw(android.graphics.Canvas(bmp))
+                                    val bytes = java.io.ByteArrayOutputStream()
+                                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+                                    bytes.toByteArray()
+                                } finally {
+                                    bmp.recycle()
+                                }
+                                list.add(hashMapOf("pkg" to pkg, "label" to info.loadLabel(packageManager).toString(), "icon" to iconBytes))
                             } catch (e: Exception) {
                             }
                         }

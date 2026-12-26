@@ -473,9 +473,9 @@ abstract final class Rules {
       bool wifiOn = true,
       bool mobileOn = true,
     }) {
-      for (final (network, found, type) in [
-        ('wifi', abroad(wifi), 'wifi'),
-        ('mobile', abroad(mobile), 'cellular'),
+      for (final (network, found, types) in [
+        ('wifi', abroad(wifi), const ['wifi', 'ethernet', 'other']),
+        ('mobile', abroad(mobile), const ['cellular']),
       ]) {
         // the AI group takes its servers in the order of the countries chosen (the group keeps the first that answers)
         final servers = tagPrefix == 'ai'
@@ -491,14 +491,14 @@ abstract final class Rules {
           if (s.packages.isNotEmpty)
             {
               'package_name': s.packages,
-              'network_type': [type],
+              'network_type': types,
               'outbound': tag,
             },
           if (s.domains.isNotEmpty || s.cidrs.isNotEmpty)
             {
               if (s.domains.isNotEmpty) 'domain_suffix': s.domains,
               if (s.cidrs.isNotEmpty) 'ip_cidr': s.cidrs,
-              'network_type': [type],
+              'network_type': types,
               'outbound': tag,
             },
         ]);

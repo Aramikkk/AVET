@@ -14,10 +14,25 @@ import org.json.JSONObject
 /** After the phone has started: connects with the last config when the setting is on and the VPN permission is already given. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+        val replaced = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (!replaced &&
+            intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != "android.intent.action.QUICKBOOT_POWERON"
         ) return
         try {
+            if (replaced) {
+                // Resume only if VPN was active before the package update (resume.json exists).
+                if (!File(context.filesDir, "resume.json").exists()) return
+                if (VpnService.prepare(context) != null) return
+                Log.i(TAG, "update: resuming active VPN after package update")
+                note(context, "INFO", "resuming active VPN after package update")
+                context.startForegroundService(
+                    Intent(context, AvetService::class.java)
+                        .setAction(AvetService.ACTION_START)
+                        .putExtra(AvetService.EXTRA_CONFIG_FILE, "resume.json"),
+                )
+                return
+            }
             val rules = JSONObject(File(context.filesDir, "rules.json").readText())
             if (!rules.optBoolean("boot", false)) {
                 Log.i(TAG, "boot: the setting is off")
