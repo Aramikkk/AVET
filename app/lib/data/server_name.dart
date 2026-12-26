@@ -80,6 +80,16 @@ class ServerName {
         final rest = name.replaceFirst(flag, '').trim();
         final country = countryNamesRu[String.fromCharCodes([a + 65, b + 65])];
         if (country != null) {
+          // the Antarctic flag: providers put it on their own automatic choice (a balancer of their servers,
+          // "🇦🇶 Автовыбор Белый Список"); it is shown simply as Antarctica, with its flag
+          if (a == 0 && b == 16) {
+            return ServerName(
+              flag: flag,
+              title: 'Антарктида',
+              whitelist: whitelist,
+              country: 'Антарктида',
+            );
+          }
           // a whitelist server under the Russian flag (where it is let in) that does not say it is in Russia leads to
           // Europe: the European Union, by the name the subscription gives it
           // (one that names where it leads, "→ 🇩🇪", is told by that, see below)

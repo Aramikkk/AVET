@@ -7,16 +7,51 @@ import 'package:flutter/services.dart';
 /// On Windows the title bar and the frame of the window take the app's own colour: the system's accent (a bright blue
 /// bar and line around a dark app) did not go with it. Told to the runner when the colour changes, not at every build.
 const _channel = MethodChannel('avet/window');
-int? _told;
+int? _toldColor;
+bool? _toldDark;
+int _paintGen = 0;
 
 void paintWindow(Color ground, bool dark) {
   if (defaultTargetPlatform != TargetPlatform.windows) return;
   final colour = ground.toARGB32();
-  if (colour == _told) return;
-  _told = colour;
-  _channel
-      .invokeMethod<void>('chrome', {'color': colour, 'dark': dark})
-      .catchError((_) {});
+  if (colour == _toldColor && dark == _toldDark) return;
+  final gen = ++_paintGen;
+  unawaited(_sendChrome(colour, dark, gen));
+}
+
+Future<void> _sendChrome(int colour, bool dark, int gen) async {
+  for (var attempt = 0; attempt < 6; attempt++) {
+    if (gen != _paintGen) return;
+    try {
+      await _channel.invokeMethod<void>('chrome', {
+        'color': colour,
+        'dark': dark,
+      });
+      if (gen == _paintGen) {
+        _toldColor = colour;
+        _toldDark = dark;
+      }
+      return;
+    } catch (_) {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+  }
+}
+
+/// Launches a Windows installer with UAC elevation (`ShellExecuteExW` + `runas`).
+Future<String> runWindowsInstaller(String path, String args) async {
+  if (defaultTargetPlatform != TargetPlatform.windows) return 'error:platform';
+  try {
+    return (await _channel.invokeMethod<String>('runInstaller', {
+          'path': path,
+          'args': args,
+        })) ??
+        'error';
+  } on MissingPluginException {
+    return 'missing';
+  } catch (e) {
+    return 'error:$e';
+  }
 }
 
 /// The window of Windows for picking a program; null when none was picked.

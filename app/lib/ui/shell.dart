@@ -119,6 +119,14 @@ class _ShellState extends ConsumerState<Shell>
     unawaited(Updates.installed().then((_) {}, onError: (_) {}));
     // once a day the app looks for a newer build by itself (a little after the start: the connection first)
     Future<void>.delayed(const Duration(seconds: 8), _offerUpdate);
+    // (a computer's AVET lives in the tray for days without a start or a resume: it looks again every few hours;
+    // the daily check itself still asks GitHub at most once a day)
+    if (onComputer) {
+      _updateTimer = Timer.periodic(
+        const Duration(hours: 3),
+        (_) => unawaited(_offerUpdate()),
+      );
+    }
     if (onComputer) {
       setTrayActionHandler((action, tag) async {
         if (!mounted) return;
@@ -140,6 +148,7 @@ class _ShellState extends ConsumerState<Shell>
     if (onComputer) setTrayActionHandler(null);
     swapMotion = null;
     _swap.dispose();
+    _updateTimer?.cancel();
     _hold.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _tabNotifier.dispose();
@@ -171,6 +180,7 @@ class _ShellState extends ConsumerState<Shell>
   }
 
   bool _lookingForUpdate = false;
+  Timer? _updateTimer;
 
   /// The daily look for a newer build: when there is one, a sheet offers to download it.
   Future<void> _offerUpdate() async {
@@ -253,7 +263,13 @@ class _ShellState extends ConsumerState<Shell>
   @override
   Widget build(BuildContext context) {
     ref.listen(engineProvider.select((e) => e.phase), (prev, next) {
-      if (next == Phase.on && prev != Phase.on) unawaited(_maybeAskBattery());
+      if (next == Phase.on && prev != Phase.on) {
+        unawaited(_maybeAskBattery());
+        // Retry daily update check once VPN is connected (in case GitHub was unreachable before connect).
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 3), _offerUpdate),
+        );
+      }
     });
     // Superlight: the main page and the settings only
     final light = ref.watch(engineProvider.select((e) => e.rules.superLight));
@@ -737,13 +753,12 @@ class _SoftDockState extends State<_SoftDock> {
     final ink = SoftTokens.ink(dark);
     final muted = SoftTokens.muted(dark);
     final accent = Palette.mark(dark);
-    final isWin = defaultTargetPlatform == TargetPlatform.windows;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(14, 4, 14, 10 + bottom),
       child: LayoutBuilder(
         builder: (context, outerBox) {
-          final named = isWin || outerBox.maxWidth >= 560.0;
+          final named = outerBox.maxWidth >= 560.0;
           final barH = named ? 68.0 : 64.0;
           final pillH = named ? 48.0 : 44.0;
           return SoftRaised(

@@ -33,6 +33,24 @@ class RouteGroup {
   final bool quic;
 }
 
+/// Google Firebase Cloud Messaging (FCM) push endpoints: kept direct on Wi-Fi so the VPN server's
+/// connIdle timeout (typically 2–5 min) does not drop the 15–28 min idle push socket. On cellular/LTE
+/// they remain routed through the VPN so mobile whitelist (БС) networks keep working.
+const fcmDomains = [
+  'mtalk.google.com',
+  'mtalk4.google.com',
+  'mtalk-staging.google.com',
+  'mtalk-dev.google.com',
+  'alt1-mtalk.google.com',
+  'alt2-mtalk.google.com',
+  'alt3-mtalk.google.com',
+  'alt4-mtalk.google.com',
+  'alt5-mtalk.google.com',
+  'alt6-mtalk.google.com',
+  'alt7-mtalk.google.com',
+  'alt8-mtalk.google.com',
+];
+
 /// The routing list, in its order: the first group that matches decides. What is blocked in Russia first (no app
 /// reaches it direct), then the Russian apps whole, then the groups that take the VPN for everyone else.
 final routeGroups = <RouteGroup>[
@@ -178,6 +196,23 @@ abstract final class Routing {
           'outbound': ConfigBuilder.selectTag,
         });
       }
+      // FCM push endpoints go direct on Wi-Fi/Ethernet so idle push sockets aren't dropped by the VPN server's
+      // connIdle timeout; on cellular they stay on VPN for mobile whitelist compatibility.
+      rules.addAll([
+        {
+          'network_type': ['wifi', 'ethernet', 'other'],
+          'domain': fcmDomains,
+          'action': 'route',
+          'outbound': ConfigBuilder.directTag,
+        },
+        {
+          'network_type': ['wifi', 'ethernet', 'other'],
+          'package_name': ['com.google.android.gms'],
+          'port': [5228, 5229, 5230],
+          'action': 'route',
+          'outbound': ConfigBuilder.directTag,
+        },
+      ]);
       for (final g in routeGroups.skip(1)) {
         if (off.contains(g.key)) continue;
         rules.addAll(rulesOf(g));

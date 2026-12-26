@@ -132,6 +132,7 @@ class _Collector {
   /// The screen went off (the rounds are made rarely) or came on (at their usual pace, the first ping at once).
   void screen(bool on) {
     _pace.screen(on);
+    _slowAuto.reset();
     if (!on) return;
     // (the connection kept from before the sleep may be dead: a ping over it would count a loss that was none)
     _probeClient?.close(force: true);
@@ -278,7 +279,7 @@ class _Collector {
       if (d != null) _answered = true;
       if (!_answered) return;
       final c = _control;
-      if (c != null && !_stopped) {
+      if (c != null && !_stopped && _pace.lit) {
         // Resolve the active server tag only on slow/lost probes: zero extra control calls while healthy.
         final source = (d == null || d >= 500)
             ? (_lastSlowSource = await _activeServer(c))
@@ -291,6 +292,11 @@ class _Collector {
             source: source,
             log: _say,
             active: () => !_stopped && _control == c,
+            temp: () {
+              final t = _readTemp();
+              if (t == null || DateTime.now().isAfter(t.until)) return null;
+              return (tag: t.tag, group: t.auto);
+            },
             avoid: (tag) =>
                 _bad[tag] != null &&
                 DateTime.now().difference(_bad[tag]!) <

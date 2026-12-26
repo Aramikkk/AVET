@@ -44,6 +44,32 @@ abstract final class ConfigBuilder {
     }
   }
 
+  static const _nonProxyTypes = {
+    'selector',
+    'urltest',
+    'direct',
+    'block',
+    'dns',
+  };
+
+  /// Sets TCP keepalive parameters on proxy outbounds so idle long-lived push connections (MTProto, WhatsApp,
+  /// FCM on LTE) aren't silently dropped by VPN servers' connIdle timeouts or carrier NAT.
+  static void addTcpKeepAlive(
+    Map<String, Object?> config, {
+    String idle = '90s',
+    String interval = '30s',
+  }) {
+    final outbounds = config['outbounds'];
+    if (outbounds is! List) return;
+    for (final o in outbounds) {
+      if (o is! Map) continue;
+      if (_nonProxyTypes.contains('${o['type']}')) continue;
+      if (o['disable_tcp_keep_alive'] == true) continue;
+      o.putIfAbsent('tcp_keep_alive', () => idle);
+      o.putIfAbsent('tcp_keep_alive_interval', () => interval);
+    }
+  }
+
   /// What the latency of every server is measured on.
   static const testUrl = 'https://www.gstatic.com/generate_204';
 

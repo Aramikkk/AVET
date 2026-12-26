@@ -29,6 +29,9 @@ void main() {
     ('landscape 915x411', const Size(915, 411)),
     ('wide car screen 960x360', const Size(960, 360)),
     ('wide car screen 1280x600', const Size(1280, 600)),
+    ('pc compact 400x580', const Size(400, 580)),
+    ('pc laptop 720x620', const Size(720, 620)),
+    ('pc desktop 860x740', const Size(860, 740)),
   ];
   final pages = <(String, Widget)>[
     ('home', const HomePage()),

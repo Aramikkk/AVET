@@ -629,6 +629,98 @@ void main() {
       expect(problems, isEmpty, reason: problems.join('\n---\n'));
     },
   );
+
+  testWidgets(
+    'SoftHome Variant B keeps modes track above SoftDial and measured speeds overflow-free across all layouts',
+    (tester) async {
+      final oldStyle = Palette.style;
+      final oldSpeed = Engine.speed.value;
+      Palette.style = 4;
+      addTearDown(() {
+        Palette.style = oldStyle;
+        Engine.speed.value = oldSpeed;
+      });
+
+      final problems = <String>[];
+      final oldErr = FlutterError.onError;
+      FlutterError.onError = (d) => problems.add(d.toString());
+      addTearDown(tester.view.reset);
+
+      try {
+        const sizes = [
+          Size(320, 480), // compact scrollable (expandCard == false)
+          Size(360, 780), // portrait phone (expandCard == true)
+          Size(400, 580), // PC compact
+          Size(720, 620), // PC laptop (wide)
+          Size(800, 610), // tight panoramic height
+          Size(960, 360), // short landscape (!sideFits)
+          Size(1280, 600), // car cockpit
+          Size(1091, 984), // unfolded foldable panoramic
+        ];
+
+        final speedStates = [
+          (down: null, up: null, direct: null, at: null, running: false),
+          (down: null, up: null, direct: null, at: null, running: true),
+          (
+            down: 212.4,
+            up: 67.1,
+            direct: 267.9,
+            at: DateTime.now(),
+            running: false,
+          ),
+        ];
+
+        for (final spd in speedStates) {
+          Engine.speed.value = spd;
+          for (final size in sizes) {
+            for (final scale in [1.0, 1.4]) {
+              tester.view.physicalSize = size;
+              tester.view.devicePixelRatio = 1;
+              await tester.pumpWidget(
+                ProviderScope(
+                  overrides: [
+                    engineProvider.overrideWith(
+                      () => _PanoramicFakeEngine(onChoose: (_) {}),
+                    ),
+                  ],
+                  child: MaterialApp(
+                    theme: ThemeData(
+                      brightness: Brightness.dark,
+                      useMaterial3: true,
+                      fontFamily: 'Manrope',
+                    ),
+                    builder: (context, child) => MediaQuery(
+                      data: MediaQuery.of(context).copyWith(
+                        textScaler: TextScaler.linear(scale),
+                      ),
+                      child: child!,
+                    ),
+                    home: const Scaffold(body: SoftHome()),
+                  ),
+                ),
+              );
+              await tester.pump(const Duration(milliseconds: 350));
+
+              final modeY = tester.getCenter(find.text('Суперлайт')).dy;
+              final dialY = tester.getCenter(find.byType(SoftDial)).dy;
+              expect(
+                modeY,
+                lessThan(dialY),
+                reason:
+                    'Modes track must sit above SoftDial at $size x$scale (spd=$spd)',
+              );
+              expect(find.text('ЧЕРЕЗ VPN'), findsOneWidget);
+              expect(find.text('НАПРЯМУЮ'), findsOneWidget);
+            }
+          }
+        }
+      } finally {
+        FlutterError.onError = oldErr;
+      }
+
+      expect(problems, isEmpty, reason: problems.join('\n---\n'));
+    },
+  );
 }
 
 class _PanoramicFakeEngine extends Engine {

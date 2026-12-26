@@ -7,6 +7,11 @@ class SlowAuto {
   bool _busy = false;
   final _cooldown = Stopwatch();
 
+  void reset() {
+    _slow = _verySlow = 0;
+    _source = null;
+  }
+
   bool due(int? ms, String? source) {
     if (source != _source) {
       _source = source;
@@ -42,6 +47,9 @@ class SlowAuto {
     required bool Function(String) avoid,
     required void Function(String) log,
     required void Function(String, String, DateTime) save,
+    // the server Auto was left for a while (temp_pick) and its Auto: a temporary pick that turns slow too is compared
+    // again within the same Auto instead of waiting out its ten minutes
+    ({String tag, String group})? Function()? temp,
   }) async {
     if (!due(ms, source) || _busy || !active()) return;
     if (_cooldown.isRunning && _cooldown.elapsed.inSeconds < 30) return;
@@ -55,13 +63,27 @@ class SlowAuto {
     try {
       Future<String?> selected() async =>
           ((await c.call('GET', '/proxies/select')) as Map)['now'] as String?;
-      final group = await selected();
-      if (group != 'auto' && group != 'auto-mobile' && group != 'auto-wifi') {
+      final group0 = await selected();
+      final t = temp?.call();
+      final String group;
+      final String? current;
+      final Map info;
+      final onTemp =
+          t != null && t.tag == group0 && t.group.startsWith('auto');
+      if (group0 == 'auto' ||
+          group0 == 'auto-mobile' ||
+          group0 == 'auto-wifi') {
+        group = group0!;
+        info = await c.call('GET', '/proxies/$group') as Map;
+        current = info['now'] as String?;
+      } else if (onTemp) {
+        group = t.group;
+        info = await c.call('GET', '/proxies/$group') as Map;
+        current = t.tag;
+      } else {
         return note('keep manual or temporary selection');
       }
       final path = '/proxies/$group';
-      final info = await c.call('GET', path) as Map;
-      final current = info['now'] as String?;
       if (current == null ||
           current.isEmpty ||
           (source != null && source != current)) {
@@ -76,7 +98,7 @@ class SlowAuto {
       if (!active()) return note('session changed');
       if (others.length > 6) {
         final delays = {
-          for (final s in (await c.state(auto: group!)).servers)
+          for (final s in (await c.state(auto: group)).servers)
             s.tag: s.delay ?? 65535,
         };
         others.sort(
@@ -106,16 +128,21 @@ class SlowAuto {
       }
       final pick = tags[best];
       final latest = await c.call('GET', path) as Map;
-      if (latest['now'] != current ||
+      final nowSelected = await selected();
+      final unchanged = onTemp
+          ? nowSelected == current
+          : latest['now'] == current && nowSelected == group;
+      if (!unchanged ||
           !(latest['all'] as List).contains(pick) ||
-          await selected() != group ||
           !active() ||
           avoid(pick)) {
         return note('selection or network changed');
       }
       await c.choose(pick);
-      save(pick, group!, DateTime.now().add(const Duration(minutes: 10)));
-      note('$group $current ($old) -> $pick (${next}ms) for 10min');
+      save(pick, group, DateTime.now().add(const Duration(minutes: 10)));
+      note(
+        '$group ${onTemp ? '(temporary) ' : ''}$current ($old) -> $pick (${next}ms) for 10min',
+      );
       _slow = _verySlow = 0;
     } catch (e) {
       note('comparison failed ${e.runtimeType}');

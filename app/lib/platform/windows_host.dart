@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/platform/windows_config.dart';
 import 'package:avet/platform/windows_system.dart';
 
@@ -123,16 +124,24 @@ class WindowsHost {
     }
   }
 
-  /// Starts the downloaded installer and makes way for it: the core is stopped and the program closed.
+  /// Launches the downloaded installer and, only once it has started, stops the core and closes the program (a failed
+  /// launch leaves the VPN as it was).
   Future<String> _install(String path) async {
-    try {
-      await Process.start(path, [
-        '/SILENT',
-        '/NORESTART',
-      ], mode: ProcessStartMode.detached);
-    } catch (e) {
-      return 'error:$e';
+    const args = '/SILENT /NORESTART /CLOSEAPPLICATIONS';
+    var res = await runWindowsInstaller(path, args);
+    if (res == 'missing') {
+      try {
+        await Process.start(path, [
+          '/SILENT',
+          '/NORESTART',
+          '/CLOSEAPPLICATIONS',
+        ], mode: ProcessStartMode.detached);
+        res = 'ok';
+      } catch (e) {
+        return 'error:$e';
+      }
     }
+    if (res != 'ok') return res;
     await _stop();
     Timer(const Duration(milliseconds: 600), () => exit(0));
     return 'ok';

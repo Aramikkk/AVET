@@ -1141,7 +1141,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                     // 12dp caption + 7dp gap (matching SoftPacketScale's 7dp gap!) + 44dp toggle = 63dp base
                     final leftH = !showStats && expandCard
                         ? (availH != null
-                                  ? (availH * 0.25).clamp(64.0, 74.0).toDouble()
+                                  ? (availH * 0.25).clamp(66.0, 76.0).toDouble()
                                   : 68.0) +
                               math.max(0.0, (scale - 1.0) * 14.0)
                         : spacious && availH != null
@@ -1176,20 +1176,22 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                       ? MainAxisAlignment.center
                                       : MainAxisAlignment.spaceBetween,
                                   children: [
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.topCenter,
-                                        child: Text(
-                                          'РЕЖИМ СЕРВЕРА',
-                                          textHeightBehavior: _evenBox,
-                                          style: _softText(
-                                            spacious ? 11.5 : 10.5,
-                                            muted,
-                                            weight: FontWeight.w700,
-                                            letterSpacing: 0.9,
-                                            height: 1.0,
+                                    Flexible(
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.topCenter,
+                                          child: Text(
+                                            'РЕЖИМ СЕРВЕРА',
+                                            textHeightBehavior: _evenBox,
+                                            style: _softText(
+                                              spacious ? 11.5 : 10.5,
+                                              muted,
+                                              weight: FontWeight.w700,
+                                              letterSpacing: 0.9,
+                                              height: 1.0,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1529,181 +1531,164 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       bool panoramic = false,
       BorderRadius? cardRadius,
     }) {
-      // Atlas-style dual speed measurement mini-blocks:
-      // Top-left = ЧЕРЕЗ VPN (spd.down Mbit/s), Top-right = НАПРЯМУЮ (spd.direct Mbit/s).
-      // Tapping either mini-block runs a full speed measurement (engine.measureSpeed(manual: true)).
-      Widget speedTestMiniBlock({
-        required bool isVpn,
-        double? width,
-        double height = 44.0,
-        bool wingCard = false,
-      }) => ValueListenableBuilder(
+      // Variant B: a speed beside the button — caption, a large figure, the unit, and a vertical meter on the outer side
+      // (the faster of the two speeds fills its meter). Tapping it measures again, as the capsules did.
+      Widget sideSpeed({required bool isVpn}) => ValueListenableBuilder(
         valueListenable: Engine.speed,
         builder: (context, spd, _) {
-          final isTall = height >= 54.0;
-          final valSz = wingCard ? 18.0 : (isTall ? 15.5 : 13.0);
-          final capSz = wingCard ? 10.5 : (isTall ? 10.5 : 9.5);
-          final mbitVal = isVpn ? spd.down : spd.direct;
+          final val = isVpn ? spd.down : spd.direct;
+          final other = isVpn ? spd.direct : spd.down;
+          final top = math.max(val ?? 0, other ?? 0);
+          final share = !s.on || val == null || top <= 0
+              ? 0.0
+              : (val / top).clamp(0.06, 1.0).toDouble();
           final unmeasured =
               !spd.running && spd.down == null && spd.direct == null;
-          final formatted = mbitVal == null
-              ? '—'
-              : '${mbitVal.toStringAsFixed(mbitVal < 10 ? 1 : 0)} Мбит/с';
-          final showRefreshHint =
-              wingCard && s.on && !spd.running && !unmeasured && height >= 74.0;
+          final dotCol = !s.on
+              ? muted.withValues(alpha: .5)
+              : (isVpn
+                    ? accent
+                    : (dark ? const Color(0xFF8C8882) : const Color(0xFF6E6B65)));
+          final align = isVpn
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.end;
 
-          Widget bottomContent;
-          if (!s.on) {
-            bottomContent = Text(
-              '—',
-              maxLines: 1,
-              textHeightBehavior: _evenBox,
-              strutStyle: _softStrut(valSz, height: 1.08),
-              style: _softText(
-                valSz,
-                muted,
-                weight: FontWeight.w700,
-                letterSpacing: -0.2,
-                height: 1.08,
-              ),
-            );
-          } else if (spd.running) {
-            bottomContent = _SoftSpeedMeasureWave(
-              color: isVpn ? accent : muted,
-            );
-          } else if (unmeasured) {
-            final promptCol = isVpn ? accent : ink;
-            bottomContent = Row(
+          Widget figure;
+          if (s.on && spd.running) {
+            figure = _SoftSpeedMeasureWave(color: isVpn ? accent : muted);
+          } else if (s.on && unmeasured) {
+            figure = Row(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(
                   'замерить',
                   maxLines: 1,
                   textHeightBehavior: _evenBox,
-                  strutStyle: _softStrut(isTall ? 13.5 : 12.0, height: 1.08),
                   style: _softText(
-                    isTall ? 13.5 : 12.0,
-                    promptCol,
+                    14,
+                    isVpn ? accent : ink,
                     weight: FontWeight.w700,
                     letterSpacing: -0.15,
-                    height: 1.08,
                   ),
                 ),
-                const SizedBox(width: 3.5),
+                const SizedBox(width: 3),
                 Icon(
                   Icons.refresh_rounded,
-                  size: isTall ? 14.0 : 12.5,
+                  size: 15,
                   color: isVpn ? accent : muted,
                 ),
               ],
             );
           } else {
-            bottomContent = Text(
-              formatted,
+            figure = Text(
+              !s.on || val == null
+                  ? '—'
+                  : val.toStringAsFixed(val < 10 ? 1 : 0),
               maxLines: 1,
               textHeightBehavior: _evenBox,
-              strutStyle: _softStrut(valSz, height: 1.08),
+              strutStyle: _softStrut(34, height: 1.0),
               style: _softText(
-                valSz,
-                mbitVal != null ? ink : muted,
+                34,
+                s.on && val != null ? ink : muted,
                 weight: FontWeight.w800,
-                letterSpacing: -0.25,
-                height: 1.08,
+                letterSpacing: -1.0,
+                height: 1.0,
               ),
             );
           }
+
+          final meter = SoftRecessed(
+            width: 9,
+            radius: 4.5,
+            color: SoftTokens.well(dark),
+            padding: const EdgeInsets.all(2),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: AnimatedFractionallySizedBox(
+                duration: reduceMotionNow
+                    ? Duration.zero
+                    : const Duration(milliseconds: 520),
+                curve: Curves.easeOutCubic,
+                heightFactor: share,
+                widthFactor: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: dotCol,
+                    borderRadius: BorderRadius.circular(2.5),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          final texts = Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: align,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      isVpn ? 'ЧЕРЕЗ VPN' : 'НАПРЯМУЮ',
+                      maxLines: 1,
+                      textHeightBehavior: _evenBox,
+                      style: _softText(
+                        10,
+                        muted,
+                        weight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Flexible(
+                  flex: 2,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 38),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: isVpn
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      child: figure,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                // (the unit only under a figure: under «замерить» or a dash it said nothing)
+                Flexible(
+                  child: Opacity(
+                    opacity: s.on && !spd.running && val != null ? 1 : 0,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Мбит/с',
+                        maxLines: 1,
+                        textHeightBehavior: _evenBox,
+                        style: _softText(11, muted, weight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
 
           return Semantics(
             button: s.on && !spd.running,
             label: isVpn ? 'Скорость через VPN' : 'Скорость напрямую',
             child: SoftPress(
-              pressedScale: 0.95,
+              pressedScale: 0.96,
               onTap: s.on && !spd.running
                   ? () => unawaited(engine.measureSpeed(manual: true))
                   : null,
-              child: SoftRecessed(
-                width: width,
-                height: height,
-                radius: wingCard ? 26 : (isTall ? 24 : 22),
-                color: SoftTokens.well(dark),
-                padding: EdgeInsets.symmetric(
-                  horizontal: wingCard ? 14 : (isTall ? 12 : 10),
-                  vertical: wingCard ? 8 : (isTall ? 7 : 5),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: wingCard ? 6.0 : (isTall ? 5.5 : 5),
-                              height: wingCard ? 6.0 : (isTall ? 5.5 : 5),
-                              decoration: BoxDecoration(
-                                color: !s.on
-                                    ? muted.withValues(alpha: .5)
-                                    : (isVpn
-                                          ? accent
-                                          : (dark
-                                                ? const Color(0xFF8C8882)
-                                                : const Color(0xFF6E6B65))),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            SizedBox(width: wingCard ? 5.5 : 4.5),
-                            Text(
-                              isVpn ? 'ЧЕРЕЗ VPN' : 'НАПРЯМУЮ',
-                              maxLines: 1,
-                              textHeightBehavior: _evenBox,
-                              strutStyle: _softStrut(capSz, height: 1.05),
-                              style: _softText(
-                                capSz,
-                                muted,
-                                weight: FontWeight.w700,
-                                letterSpacing: wingCard ? 0.75 : 0.7,
-                                height: 1.05,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: wingCard ? 5.0 : (isTall ? 4.0 : 2.5)),
-                    Flexible(
-                      flex: 2,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: bottomContent,
-                      ),
-                    ),
-                    if (showRefreshHint) ...[
-                      const SizedBox(height: 2),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'обновить',
-                            maxLines: 1,
-                            textHeightBehavior: _evenBox,
-                            strutStyle: _softStrut(10.0, height: 1.05),
-                            style: _softText(
-                              10.0,
-                              muted.withValues(alpha: .72),
-                              weight: FontWeight.w600,
-                              letterSpacing: -0.05,
-                              height: 1.05,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: isVpn
+                    ? [meter, const SizedBox(width: 10), texts]
+                    : [texts, const SizedBox(width: 10), meter],
               ),
             ),
           );
@@ -1833,191 +1818,168 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // as on the phone: the modes on top, the button with the speeds beside it centred below
+                      modesTrack,
+                      const SizedBox(height: 16),
                       shareAnimated,
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, stageBox) {
-                            final wingW = (stageBox.maxWidth * 0.255)
-                                .clamp(146.0, 196.0)
-                                .toDouble();
-                            final wingH = (stageBox.maxHeight * 0.56)
-                                .clamp(66.0, 84.0)
+                            final sideW = (stageBox.maxWidth * 0.255)
+                                .clamp(120.0, 196.0)
                                 .toDouble();
                             final finalDial = math
                                 .min(
                                   stageBox.maxHeight * 0.94,
                                   math.max(
                                     108.0,
-                                    stageBox.maxWidth - wingW * 2 - 24.0,
+                                    stageBox.maxWidth - sideW * 2 - 24.0,
                                   ),
                                 )
-                                .clamp(112.0, 178.0)
+                                .clamp(112.0, 190.0)
+                                .toDouble();
+                            final sideH = math
+                                .min(stageBox.maxHeight, finalDial * 0.72)
+                                .clamp(80.0, 124.0)
                                 .toDouble();
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                speedTestMiniBlock(
-                                  isVpn: true,
-                                  width: wingW,
-                                  height: wingH,
-                                  wingCard: true,
+                                SizedBox(
+                                  width: sideW,
+                                  height: sideH,
+                                  child: sideSpeed(isVpn: true),
                                 ),
                                 Expanded(
                                   child: Center(child: buildDial(finalDial)),
                                 ),
-                                speedTestMiniBlock(
-                                  isVpn: false,
-                                  width: wingW,
-                                  height: wingH,
-                                  wingCard: true,
+                                SizedBox(
+                                  width: sideW,
+                                  height: sideH,
+                                  child: sideSpeed(isVpn: false),
                                 ),
                               ],
                             );
                           },
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      modesTrack,
-                    ],
-                  )
-                : expandCard && spacious
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      shareAnimated,
-                      Row(
-                        children: [
-                          Expanded(
-                            child: speedTestMiniBlock(
-                              isVpn: true,
-                              height: 58,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: speedTestMiniBlock(
-                              isVpn: false,
-                              height: 58,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, stageBox) {
-                            final finalDial = math
-                                .min(
-                                  stageBox.maxWidth * 0.82,
-                                  stageBox.maxHeight * 0.78,
-                                )
-                                .clamp(164.0, 286.0)
-                                .toDouble();
-                            return Center(child: buildDial(finalDial));
-                          },
-                        ),
-                      ),
-                      modesTrack,
                     ],
                   )
                 : expandCard
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // the modes on top, the button with the speeds below, centred in what is left: the gap above the
+                      // button and the one under it are equal (the gap after the track matches the block's padding)
+                      modesTrack,
+                      const SizedBox(height: 18),
                       shareAnimated,
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, stageBox) {
+                            // the speeds beside the button (variant B): a column on each side at the button's height,
+                            // with a vertical meter of the speed (the faster of the two fills it)
                             final sw = stageBox.maxWidth;
                             final sh = stageBox.maxHeight;
-                            final badgeW = (sw * 0.34).clamp(96.0, 122.0);
-                            const badgeH = 44.0;
-                            const badgeR = 22.0;
-                            // Symmetrical clearance both to the r=22 upper speed capsules AND to modesTrack below!
-                            final arcCx = badgeW - badgeR;
-                            const arcCy = badgeH - badgeR;
-                            final maxVertDial = math.max(104.0, sh - 24.0);
-                            final desiredR =
-                                math.min(dialSize, maxVertDial) / 2.0;
-                            final cy = ((sh + badgeH * 0.38) / 2.0).clamp(
-                              desiredR + 6.0,
-                              math.max(desiredR + 6.0, sh - desiredR - 12.0),
-                            );
-                            final dxArc = math.max(0.0, sw / 2.0 - arcCx);
-                            final dyArc = math.max(0.0, cy - arcCy);
-                            final trueDistToCapsule =
-                                math.sqrt(dxArc * dxArc + dyArc * dyArc) -
-                                badgeR;
-                            final safeDiameter =
-                                ((trueDistToCapsule - 12.0) * 2.0).clamp(
-                                  108.0,
-                                  dialSize,
-                                );
+                            const minSide = 76.0;
                             final finalDial = math
                                 .min(
                                   dialSize,
-                                  math.min(maxVertDial, safeDiameter),
+                                  math.min(sh - 12.0, sw - minSide * 2 - 16.0),
                                 )
                                 .clamp(108.0, dialSize)
                                 .toDouble();
-                            final dialTop = (cy - finalDial / 2.0)
-                                .clamp(0.0, math.max(0.0, sh - finalDial - 8.0))
+                            final sideW = math
+                                .max(minSide, (sw - finalDial) / 2.0 - 8.0)
+                                .clamp(minSide, 120.0)
                                 .toDouble();
+                            final sideH = (finalDial * 0.66)
+                                .clamp(86.0, 124.0)
+                                .toDouble();
+                            final cy = sh / 2.0;
                             return Stack(
                               clipBehavior: Clip.none,
                               children: [
                                 Positioned(
-                                  top: 0,
-                                  left: 0,
-                                  child: speedTestMiniBlock(
-                                    isVpn: true,
-                                    width: badgeW,
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 0,
-                                  right: 0,
-                                  child: speedTestMiniBlock(
-                                    isVpn: false,
-                                    width: badgeW,
-                                  ),
-                                ),
-                                Positioned(
-                                  top: dialTop,
+                                  top: cy - finalDial / 2.0,
                                   left: (sw - finalDial) / 2.0,
                                   width: finalDial,
                                   height: finalDial,
                                   child: buildDial(finalDial),
+                                ),
+                                Positioned(
+                                  top: cy - sideH / 2.0,
+                                  left: 0,
+                                  width: sideW,
+                                  height: sideH,
+                                  child: sideSpeed(isVpn: true),
+                                ),
+                                Positioned(
+                                  top: cy - sideH / 2.0,
+                                  right: 0,
+                                  width: sideW,
+                                  height: sideH,
+                                  child: sideSpeed(isVpn: false),
                                 ),
                               ],
                             );
                           },
                         ),
                       ),
-                      modesTrack,
                     ],
                   )
                 : LayoutBuilder(
                     builder: (context, colBox) {
-                      final badgeW = (colBox.maxWidth * 0.36).clamp(
-                        96.0,
-                        122.0,
-                      );
+                      const minSide = 74.0;
+                      final sw = colBox.maxWidth;
+                      final finalDial = math
+                          .min(dialSize, math.max(108.0, sw - minSide * 2 - 16.0))
+                          .clamp(108.0, dialSize)
+                          .toDouble();
+                      final sideW = math
+                          .max(minSide, (sw - finalDial) / 2.0 - 8.0)
+                          .clamp(minSide, 120.0)
+                          .toDouble();
+                      final sideH = (finalDial * 0.68)
+                          .clamp(84.0, 118.0)
+                          .toDouble();
+                      final cy = finalDial / 2.0;
                       return Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          shareAnimated,
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              speedTestMiniBlock(isVpn: true, width: badgeW),
-                              speedTestMiniBlock(isVpn: false, width: badgeW),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Center(child: buildDial(dialSize)),
-                          const SizedBox(height: 14),
                           modesTrack,
+                          const SizedBox(height: 14),
+                          shareAnimated,
+                          SizedBox(
+                            height: finalDial,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Positioned(
+                                  top: 0,
+                                  left: (sw - finalDial) / 2.0,
+                                  width: finalDial,
+                                  height: finalDial,
+                                  child: buildDial(finalDial),
+                                ),
+                                Positioned(
+                                  top: cy - sideH / 2.0,
+                                  left: 0,
+                                  width: sideW,
+                                  height: sideH,
+                                  child: sideSpeed(isVpn: true),
+                                ),
+                                Positioned(
+                                  top: cy - sideH / 2.0,
+                                  right: 0,
+                                  width: sideW,
+                                  height: sideH,
+                                  child: sideSpeed(isVpn: false),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       );
                     },
@@ -2266,14 +2228,18 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
           final effectiveAvailH = math.min(availH, 820.0);
           final sideTags = _resolveSideTags(s, frontTag);
           final delays = {for (final e in s.states) e.tag: e.delay};
-          final statsBandH = (effectiveAvailH * 0.14)
-              .clamp(84.0, 98.0)
+          final statsBandH = (effectiveAvailH * 0.135)
+              .clamp(72.0, 96.0)
               .toDouble();
           final bodyH = math.max(
             0.0,
             effectiveAvailH - statsBandH - blockGap * 2,
           );
           final topBandH = bodyH * 44 / 85;
+          final bottomBandH = bodyH * 41 / 85;
+          final panoramicDial = (bottomBandH * 0.56)
+              .clamp(112.0, 164.0)
+              .toDouble();
           final packetBarH = (topBandH * 0.155).clamp(34.0, 44.0).toDouble();
           final sideColW = (innerW * 0.215).clamp(138.0, 184.0).toDouble();
           final half = (sideTags.length + 1) ~/ 2;
@@ -2363,7 +2329,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                             Expanded(
                               flex: 41,
                               child: buildBottomBlock(
-                                dialSize: 164,
+                                dialSize: panoramicDial,
                                 expandCard: true,
                                 panoramic: true,
                               ),

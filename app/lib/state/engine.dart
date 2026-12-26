@@ -4061,6 +4061,7 @@ class Engine extends Notifier<EngineState> {
       }
     }
     applyNetOptions(built, rules);
+    ConfigBuilder.addTcpKeepAlive(built);
     ConfigBuilder.addTcpPing(built);
     if (rules.fragment) {
       for (final o in built['outbounds']! as List) {
@@ -4839,7 +4840,13 @@ class Engine extends Notifier<EngineState> {
               c == _control &&
               state.network == net &&
               state.current == tag &&
-              (state.selected?.startsWith('auto') ?? false),
+              ((state.selected?.startsWith('auto') ?? false) ||
+                  (_temp != null && state.selected == _temp!.tag)),
+          temp: () {
+            final t = _temp;
+            if (t == null || DateTime.now().isAfter(t.until)) return null;
+            return (tag: t.tag, group: ConfigBuilder.autoFor(net));
+          },
           save: (pick, group, until) {
             _temp = (tag: pick, until: until);
             _writeTemp();

@@ -2,7 +2,9 @@
 
 #include <commdlg.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 
+#include <algorithm>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -27,11 +29,14 @@ void PaintFrame(HWND window, int64_t argb, bool dark) {
   DwmSetWindowAttribute(window, kCaptionColor, &ground, sizeof(ground));
   DwmSetWindowAttribute(window, kBorderColor, &ground, sizeof(ground));
   DwmSetWindowAttribute(window, kTextColor, &text, sizeof(text));
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
 }
 
 // Where the window was left and how large, kept for the next start.
 constexpr wchar_t kKey[] = L"Software\\AVET";
-constexpr wchar_t kPlace[] = L"Window";
+constexpr wchar_t kPlace[] = L"WindowV2";
 
 void KeepPlace(HWND window) {
   WINDOWPLACEMENT place = {};
@@ -49,6 +54,30 @@ bool ShowAtKeptPlace(HWND window) {
                    &place, &size) != ERROR_SUCCESS ||
       size != sizeof(place) || place.length != sizeof(place)) {
     return false;
+  }
+  HMONITOR monitor =
+      MonitorFromRect(&place.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi = {};
+  mi.cbSize = sizeof(mi);
+  if (GetMonitorInfoW(monitor, &mi)) {
+    const LONG workW = mi.rcWork.right - mi.rcWork.left;
+    const LONG workH = mi.rcWork.bottom - mi.rcWork.top;
+    LONG w = place.rcNormalPosition.right - place.rcNormalPosition.left;
+    LONG h = place.rcNormalPosition.bottom - place.rcNormalPosition.top;
+    if (w > workW - 16) w = std::max<LONG>(400, workW - 16);
+    if (h > workH - 16) h = std::max<LONG>(400, workH - 16);
+    if (place.rcNormalPosition.left < mi.rcWork.left ||
+        place.rcNormalPosition.left + w > mi.rcWork.right) {
+      place.rcNormalPosition.left =
+          mi.rcWork.left + std::max<LONG>(0, (workW - w) / 2);
+    }
+    if (place.rcNormalPosition.top < mi.rcWork.top ||
+        place.rcNormalPosition.top + h > mi.rcWork.bottom) {
+      place.rcNormalPosition.top =
+          mi.rcWork.top + std::max<LONG>(0, (workH - h) / 2);
+    }
+    place.rcNormalPosition.right = place.rcNormalPosition.left + w;
+    place.rcNormalPosition.bottom = place.rcNormalPosition.top + h;
   }
   // (left minimised: opened as it was before that)
   place.showCmd = place.showCmd == SW_SHOWMAXIMIZED ||
@@ -160,6 +189,34 @@ bool FlutterWindow::OnCreate() {
       result->Success(flutter::EncodableValue(PickBackupFile(GetHandle())));
       return;
     }
+    if (call.method_name() == "runInstaller") {
+      const auto* rargs =
+          std::get_if<flutter::EncodableMap>(call.arguments());
+      const std::string path_utf8 = rargs ? MapString(*rargs, "path") : "";
+      const std::string params_utf8 = rargs ? MapString(*rargs, "args") : "";
+      if (path_utf8.empty()) {
+        result->Success(flutter::EncodableValue(std::string("error:empty")));
+        return;
+      }
+      const std::wstring path_w = Utf16FromUtf8(path_utf8);
+      const std::wstring args_w = Utf16FromUtf8(params_utf8);
+      SHELLEXECUTEINFOW sei = {};
+      sei.cbSize = sizeof(sei);
+      sei.hwnd = GetHandle();
+      sei.lpVerb = L"runas";
+      sei.lpFile = path_w.c_str();
+      sei.lpParameters = args_w.empty() ? nullptr : args_w.c_str();
+      sei.nShow = SW_SHOWNORMAL;
+      sei.fMask = SEE_MASK_NOASYNC;
+      if (ShellExecuteExW(&sei)) {
+        result->Success(flutter::EncodableValue(std::string("ok")));
+      } else {
+        const DWORD err = GetLastError();
+        result->Success(
+            flutter::EncodableValue("error:" + std::to_string(err)));
+      }
+      return;
+    }
     if (call.method_name() == "trayState") {
       const auto* targs =
           std::get_if<flutter::EncodableMap>(call.arguments());
@@ -205,8 +262,9 @@ bool FlutterWindow::OnCreate() {
     const auto color = args->find(flutter::EncodableValue("color"));
     const auto dark = args->find(flutter::EncodableValue("dark"));
     if (color != args->end() && dark != args->end()) {
-      PaintFrame(GetHandle(), color->second.LongValue(),
-                 std::get<bool>(dark->second));
+      frame_color_ = color->second.LongValue();
+      frame_dark_ = std::get<bool>(dark->second);
+      ApplyFrameColor();
     }
     result->Success();
   });
@@ -216,6 +274,7 @@ bool FlutterWindow::OnCreate() {
     if (hidden_ || shown_) return;
     shown_ = true;
     if (!ShowAtKeptPlace(GetHandle())) this->Show();
+    ApplyFrameColor();
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -227,6 +286,12 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::ApplyFrameColor() {
+  if (frame_color_.has_value() && GetHandle()) {
+    PaintFrame(GetHandle(), *frame_color_, frame_dark_);
+  }
+}
+
 void FlutterWindow::Reveal() {
   HWND window = GetHandle();
   if (!shown_) {
@@ -235,6 +300,7 @@ void FlutterWindow::Reveal() {
   } else {
     ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
   }
+  ApplyFrameColor();
   SetForegroundWindow(window);
 }
 
@@ -306,12 +372,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         }
       }
       return 0;
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+      if (frame_color_.has_value()) {
+        ApplyFrameColor();
+        return 0;
+      }
+      break;
+    case WM_SHOWWINDOW:
+      if (wparam != FALSE && frame_color_.has_value()) {
+        ApplyFrameColor();
+      }
+      break;
     case WM_GETMINMAXINFO: {
-      // smaller than this the home screen cannot be read
+      // allow shrinking down to a compact phone-sized panel or expanding to panoramic desktop
       const double scale = GetDpiForWindow(hwnd) / 96.0;
       auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-      info->ptMinTrackSize.x = static_cast<LONG>(760 * scale);
-      info->ptMinTrackSize.y = static_cast<LONG>(640 * scale);
+      info->ptMinTrackSize.x = static_cast<LONG>(400 * scale);
+      info->ptMinTrackSize.y = static_cast<LONG>(580 * scale);
       return 0;
     }
   }

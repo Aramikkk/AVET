@@ -32,11 +32,16 @@ class FlutterWindow : public Win32Window {
   // The window brought to the front (from the icon by the clock).
   void Reveal();
 
+  // Re-applies the custom DWM title bar and frame colours if already set.
+  void ApplyFrameColor();
+
   bool hidden_ = false;
   // The window was shown at least once (so that it has its place).
   bool shown_ = false;
   // The system is ending the session (or an installer asks): closing closes.
   bool ending_ = false;
+  std::optional<int64_t> frame_color_;
+  bool frame_dark_ = false;
 
   // The project to run.
   flutter::DartProject project_;

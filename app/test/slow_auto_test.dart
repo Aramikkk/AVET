@@ -52,7 +52,81 @@ class FakeCore extends Control {
       );
 }
 
+class _TempCore extends FakeCore {
+  _TempCore() {
+    selected = 'DE';
+  }
+
+  @override
+  Future<Object?> call(
+    String method,
+    String path, [
+    Object? body,
+    Duration answer = const Duration(seconds: 15),
+  ]) async {
+    calls++;
+    if (path == '/proxies/select') return {'now': selected};
+    if (path == '/proxies/auto-mobile') {
+      return {
+        'now': 'FI',
+        'all': ['FI', 'DE', 'SE'],
+      };
+    }
+    if (path.contains('/delay?')) {
+      if (path.startsWith('/proxies/DE/')) return {'delay': 2500};
+      if (path.startsWith('/proxies/FI/')) return {'delay': 120};
+      return {'delay': 300};
+    }
+    throw StateError(path);
+  }
+}
+
 void main() {
+  test('a temporary pick that turns slow is compared again in its Auto', () async {
+    final c = _TempCore();
+    final s = SlowAuto();
+    Future<void> run(({String tag, String group})? temp) => s.check(
+      c,
+      3500,
+      url: 'https://example.org/',
+      source: 'DE',
+      active: () => true,
+      avoid: (_) => false,
+      log: (_) {},
+      save: (tag, group, until) => c.saved = '$group/$tag',
+      temp: () => temp,
+    );
+    // no temporary pick known: a server chosen by hand is left alone
+    await run(null);
+    expect(c.pick, isNull);
+    // a temporary pick of another server: left alone too
+    await SlowAuto().check(
+      c,
+      3500,
+      url: 'https://example.org/',
+      source: 'DE',
+      active: () => true,
+      avoid: (_) => false,
+      log: (_) {},
+      save: (tag, group, until) {},
+      temp: () => (tag: 'SE', group: 'auto-mobile'),
+    );
+    expect(c.pick, isNull);
+    // the slow server is the temporary pick: the fastest other one of its Auto is taken
+    await SlowAuto().check(
+      c,
+      3500,
+      url: 'https://example.org/',
+      source: 'DE',
+      active: () => true,
+      avoid: (_) => false,
+      log: (_) {},
+      save: (tag, group, until) => c.saved = '$group/$tag',
+      temp: () => (tag: 'DE', group: 'auto-mobile'),
+    );
+    expect(c.pick, 'FI');
+    expect(c.saved, 'auto-mobile/FI');
+  });
   test('thresholds reset on recovery, loss and change of server', () {
     final s = SlowAuto();
     expect(

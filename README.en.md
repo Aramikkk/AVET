@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=2378" alt="AVET: Android (all 5 styles), Windows and AVET Mini" width="100%">
+<img src="docs/showcase/hero.jpg?v=2381-2" alt="AVET: Android (all 5 styles), Windows and AVET Mini" width="100%">
 
 # AVET
 
@@ -57,10 +57,10 @@
 
 ### Sand Style
 
-A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card holds the power dial, speed tests, and mode switches.
+A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card places mode switches on top and centers the power dial flanked by speed tests with vertical comparison meters.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2381" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+  <img src="docs/showcase/sand_home.jpg?v=2381-2" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
 </p>
 
 ### Home Screen Widgets (Android)
@@ -134,7 +134,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 </details>
 
 <p align="center">
-  <img src="docs/showcase/styles.jpg?v=2378" width="95%" alt="All 5 AVET styles: Glass, Mosaic, Studio, Atlas and Sand">
+  <img src="docs/showcase/styles.jpg?v=2381-2" width="95%" alt="All 5 AVET styles: Glass, Mosaic, Studio, Atlas and Sand">
 </p>
 
 ---

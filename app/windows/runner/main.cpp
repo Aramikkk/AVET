@@ -1,6 +1,9 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter_windows.h>
 #include <windows.h>
+
+#include <algorithm>
 
 #include "flutter_window.h"
 #include "tray.h"
@@ -63,19 +66,29 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   project.set_ui_thread_policy(flutter::UIThreadPolicy::RunOnSeparateThread);
   FlutterWindow window(project);
   if (hidden) window.StartHidden();
-  Win32Window::Point origin(10, 10);
-  // (the first start; later the window opens as it was left)
-  Win32Window::Size size(1000, 952);
-  // (not larger than a small screen has room for: its own size is given at 96 dots to the inch, Create enlarges it)
-  RECT work;
-  if (::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
-    const double scale = ::GetDpiForSystem() / 96.0;
-    const auto wide =
-        static_cast<unsigned int>((work.right - work.left) / scale) - 20;
-    const auto tall =
-        static_cast<unsigned int>((work.bottom - work.top) / scale) - 20;
-    if (wide < size.width) size.width = wide;
-    if (tall < size.height) size.height = tall;
+  Win32Window::Point origin(40, 40);
+  // (the first start: sized proportionally to the primary monitor's work area and centered;
+  // later the window opens as it was left, clamped to the current monitor)
+  Win32Window::Size size(820, 720);
+  HMONITOR monitor =
+      ::MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO mi = {};
+  mi.cbSize = sizeof(mi);
+  if (::GetMonitorInfoW(monitor, &mi)) {
+    UINT dpi = ::FlutterDesktopGetDpiForMonitor(monitor);
+    const double scale = (dpi > 0 ? dpi : ::GetDpiForSystem()) / 96.0;
+    const double workW = (mi.rcWork.right - mi.rcWork.left) / scale;
+    const double workH = (mi.rcWork.bottom - mi.rcWork.top) / scale;
+    const int maxW = std::max(400, static_cast<int>(workW) - 40);
+    const int maxH = std::max(560, static_cast<int>(workH) - 40);
+    const int w = std::min(maxW, std::clamp(static_cast<int>(workW * 0.45), 720, 860));
+    const int h = std::min(maxH, std::clamp(static_cast<int>(workH * 0.72), 620, 780));
+    size.width = static_cast<unsigned int>(w);
+    size.height = static_cast<unsigned int>(h);
+    origin.x = static_cast<unsigned int>(
+        std::max(0.0, mi.rcWork.left / scale + (workW - w) / 2.0));
+    origin.y = static_cast<unsigned int>(
+        std::max(0.0, mi.rcWork.top / scale + (workH - h) / 2.0));
   }
   if (!window.Create(L"AVET", origin, size)) {
     return EXIT_FAILURE;
