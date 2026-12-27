@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=2381-2" alt="AVET: Android (all 5 styles), Windows and AVET Mini" width="100%">
+<img src="docs/showcase/hero.jpg?v=2383-2" alt="AVET: Android (all 5 styles), Windows and AVET Mini" width="100%">
 
 # AVET
 
@@ -60,7 +60,7 @@
 A tactile look built around two symmetrical matte sculpted blocks — defaulting to a pure neutral monochrome **Material 3** mode (with the classic warm Sand relief available as a toggle). Picking any colored accent keeps the background and cards neutral and tints only active controls. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card places mode switches on top and centers the round power dial flanked by speed tests with vertical comparison meters.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2383" width="85%" alt="Sand + Material 3 style: dark and light themes">
+  <img src="docs/showcase/sand_home.jpg?v=2383-2" width="85%" alt="Sand + Material 3 style: dark and light themes">
 </p>
 
 ### Home Screen Widgets (Android)
@@ -114,7 +114,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 <br>
 <p align="center">
   <img src="docs/showcase/sand_topology.jpg?v=2381" width="85%" alt="Redesigned calm-flow Topology: dark and light themes"><br><br>
-  <img src="docs/showcase/atlas_2_stats.jpg?v=2383" width="85%" alt="Statistics"><br><br>
+  <img src="docs/showcase/atlas_2_stats.jpg?v=2383-2" width="85%" alt="Statistics"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>
 </details>
@@ -134,7 +134,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 </details>
 
 <p align="center">
-  <img src="docs/showcase/styles.jpg?v=2381-2" width="95%" alt="All 5 AVET styles: Glass, Mosaic, Studio, Atlas and Sand">
+  <img src="docs/showcase/styles.jpg?v=2383-2" width="95%" alt="All 5 AVET styles: Glass, Mosaic, Studio, Atlas and Sand">
 </p>
 
 ---
@@ -152,7 +152,7 @@ The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit
 - **In-app updates** with checksum verification.
 
 <p align="center">
-  <img src="docs/showcase/pc_home.jpg?v=2383" width="92%" alt="AVET for Windows: home">
+  <img src="docs/showcase/pc_home.jpg?v=2383-2" width="92%" alt="AVET for Windows: home">
 </p>
 <details>
 <summary>Show Windows statistics, connections, topology and traffic screenshots</summary>

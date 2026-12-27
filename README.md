@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/showcase/hero.jpg?v=2381-2" alt="AVET: Android (все 5 стилей), Windows и AVET Mini" width="100%">
+<img src="docs/showcase/hero.jpg?v=2383-2" alt="AVET: Android (все 5 стилей), Windows и AVET Mini" width="100%">
 
 # AVET
 
@@ -64,7 +64,7 @@
 Новый стиль оформления: симметричный дуэт двух матовых скульптурных блоков — по умолчанию в чистом монохромном режиме **Material 3** (с опцией классического тёплого объёма Sand: песочный камень днём и матовый базальт ночью). При выборе любого цветного акцента фон и карточки остаются нейтральными, а цвет мягко проявляется только в активных элементах. Сверху страна, шкала доставки и потерь пакетов с плавной синхронной анимацией пинга и статистика; снизу переключатель режимов и круглая кнопка питания по центру с замерами скорости и вертикальными шкалами по бокам.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2383" width="85%" alt="Стиль Sand + Material 3: тёмная и светлая темы">
+  <img src="docs/showcase/sand_home.jpg?v=2383-2" width="85%" alt="Стиль Sand + Material 3: тёмная и светлая темы">
 </p>
 
 ### Виджеты на рабочем столе (Android)
@@ -132,7 +132,7 @@
 <br>
 <p align="center">
   <img src="docs/showcase/sand_topology.jpg?v=2381" width="85%" alt="Новая топология потоков: тёмная и светлая темы"><br><br>
-  <img src="docs/showcase/atlas_2_stats.jpg?v=2383" width="85%" alt="Статистика"><br><br>
+  <img src="docs/showcase/atlas_2_stats.jpg?v=2383-2" width="85%" alt="Статистика"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Карта трафика по приложениям">
 </p>
 </details>
@@ -160,7 +160,7 @@
 Помимо **Sand** и **Atlas** доступны **Glass** (прозрачные блоки), **Mosaic** (крупные плитки и яркий пинг) и **Studio** (наклонные линии и кольцевая кнопка питания), по умолчанию с объёмом **Liquid**. В этих стилях блоки подсвечивают события цветом (высокий пинг, смена страны, переход Wi-Fi/LTE).
 
 <p align="center">
-  <img src="docs/showcase/styles.jpg?v=2381-2" width="95%" alt="Все 5 стилей AVET: Glass, Mosaic, Studio, Atlas и Sand">
+  <img src="docs/showcase/styles.jpg?v=2383-2" width="95%" alt="Все 5 стилей AVET: Glass, Mosaic, Studio, Atlas и Sand">
 </p>
 
 ---
@@ -178,7 +178,7 @@
 - **Обновления из программы** с проверкой контрольной суммы.
 
 <p align="center">
-  <img src="docs/showcase/pc_home.jpg?v=2383" width="92%" alt="AVET для Windows: главная">
+  <img src="docs/showcase/pc_home.jpg?v=2383-2" width="92%" alt="AVET для Windows: главная">
 </p>
 <details>
 <summary>Показать скриншоты статистики, соединений, топологии и трафика на Windows</summary>
