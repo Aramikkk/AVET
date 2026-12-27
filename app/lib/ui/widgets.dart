@@ -168,7 +168,7 @@ abstract final class Palette {
   /// The accent the settings ask for: [index] of the palette, or (-1) the style's own (red; blue in the flat looks).
   static Color accentFor(int index, int style, bool dark, {bool mobile = false}) {
     final i = index < 0
-        ? (style == 4 ? terracottaAccent : (style >= 1 ? 18 : 0))
+        ? (style == 4 ? monoAccent : (style >= 1 ? 18 : 0))
         : index;
     var c = accentOn(i, dark);
     if (!dark &&
@@ -452,7 +452,7 @@ abstract final class Palette {
   }
 
   static Color paper(bool dark) => style == 4
-      ? (dark ? const Color(0xFF171615) : const Color(0xFFDBD8D3))
+      ? SoftTokens.bg(dark)
       : style == 3
       ? (dark ? const Color(0xFF0F1115) : const Color(0xFFF3F5FA))
       : style == 2
@@ -492,17 +492,17 @@ abstract final class Palette {
   }
 
   static Color plate(bool dark) => style == 4
-      ? (dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2))
+      ? SoftTokens.slab(dark)
       : switch (tone) {
     1 => dark ? const Color(0xFF1D1A17) : const Color(0xFFFAF7F1),
     2 => dark ? const Color(0xFF181B20) : const Color(0xFFF3F7FB),
     _ => dark ? const Color(0xFF1B1B1B) : const Color(0xFFF7F9FA),
   };
   static Color ink(bool dark) => dark
-      ? (style == 4 && !neutralMono ? const Color(0xFFF4F3F0) : nightInk)
+      ? (style == 4 && !neutralMono ? SoftTokens.ink(true) : nightInk)
       : (neutralMono
             ? monoBlack
-            : (style == 4 ? const Color(0xFF191816) : const Color(0xFF111111)));
+            : (style == 4 ? SoftTokens.ink(false) : const Color(0xFF111111)));
   static Color soft(bool dark) {
     if (neutralMono) {
       return depth >= 2
@@ -510,7 +510,7 @@ abstract final class Palette {
           : (dark ? const Color(0xFF9E9E9E) : const Color(0xFF686868));
     }
     if (style == 4) {
-      return dark ? const Color(0xFFA29F9A) : const Color(0xFF5E5B56);
+      return SoftTokens.muted(dark);
     }
     return depth >= 2
       // over glass the secondary text is clearer (grey on a translucent plate gets lost in what shows through)

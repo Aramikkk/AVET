@@ -693,6 +693,14 @@ class _SoftDockState extends State<_SoftDock> {
     (4, NavIcons.traffic, 'Трафик'),
   ];
 
+  static const _shortTabs = [
+    'Статист.',
+    'Связи',
+    'Главная',
+    'Карта',
+    'Трафик',
+  ];
+
   double? _scrubPos;
   int? _scrubIndex;
   double _downX = 0;
@@ -760,6 +768,222 @@ class _SoftDockState extends State<_SoftDock> {
     final muted = SoftTokens.muted(dark);
     final accent = Palette.mark(dark);
 
+    if (SoftTokens.m3) {
+      final tonalBg = SoftTokens.tonalContainer(dark, accent);
+      final onTonal = SoftTokens.onTonalContainer(dark, accent);
+      final dockBg = SoftTokens.dockBg(dark);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(14, 4, 14, 10 + bottom),
+        child: LayoutBuilder(
+          builder: (context, outerBox) {
+            final named = outerBox.maxWidth >= 560.0;
+            final dockW = (outerBox.maxWidth > 560.0 && outerBox.maxWidth < 660.0)
+                ? 520.0
+                : outerBox.maxWidth;
+            final barH = named ? 68.0 : 66.0;
+            final pillH = barH - 12.0;
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: dockW),
+                child: Container(
+              height: barH,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: ShapeDecoration(
+                color: dockBg,
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(barH / 2),
+                ),
+                shadows: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: dark ? .35 : .10),
+                    offset: const Offset(0, 4),
+                    blurRadius: 16,
+                  ),
+                ],
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final totalW = math.max(120.0, box.maxWidth);
+                        final slotW = totalW / _tabs.length;
+
+                        return ValueListenableBuilder<double>(
+                          valueListenable: widget.position,
+                          builder: (context, pagePos, _) {
+                            final pos = (_scrubPos ?? pagePos)
+                                .clamp(0.0, (_tabs.length - 1).toDouble());
+                            final track = Stack(
+                              children: [
+                                Positioned(
+                                  left: 0,
+                                  top: (barH - pillH) / 2,
+                                  child: Transform.translate(
+                                    offset: Offset(pos * slotW, 0),
+                                    child: Container(
+                                      width: slotW,
+                                      height: pillH,
+                                      decoration: ShapeDecoration(
+                                        color: tonalBg,
+                                        shape: RoundedSuperellipseBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            pillH / 2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    for (final (i, paths, name) in _tabs)
+                                      Builder(
+                                        builder: (context) {
+                                          final a = (1.0 - (pos - i).abs())
+                                              .clamp(0.0, 1.0);
+                                          final idleCol = SoftTokens.muted(dark);
+                                          final fg = Color.lerp(
+                                            idleCol,
+                                            onTonal,
+                                            a,
+                                          )!;
+                                          if (named) {
+                                            return MouseRegion(
+                                              cursor: SystemMouseCursors.click,
+                                              child: SizedBox(
+                                                width: slotW,
+                                                height: barH,
+                                                child: Center(
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                        ),
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          IconTheme(
+                                                            data: IconThemeData(
+                                                              size: 18,
+                                                              color: fg,
+                                                            ),
+                                                            child: NavIcon(
+                                                              paths,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 7,
+                                                          ),
+                                                          Text(
+                                                            name,
+                                                            maxLines: 1,
+                                                            style: TextStyle(
+                                                              fontFamily:
+                                                                  'Manrope',
+                                                              fontSize: 13.5,
+                                                              fontWeight: a > 0.5
+                                                                  ? FontWeight
+                                                                        .w700
+                                                                  : FontWeight
+                                                                        .w500,
+                                                              letterSpacing:
+                                                                  -0.1,
+                                                              color: fg,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                          return SizedBox(
+                                            width: slotW,
+                                            height: barH,
+                                            child: Center(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                    ),
+                                                child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    IconTheme(
+                                                      data: IconThemeData(
+                                                        size: 20,
+                                                        color: fg,
+                                                      ),
+                                                      child: NavIcon(paths),
+                                                    ),
+                                                    const SizedBox(height: 2.5),
+                                                    FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        _shortTabs[i],
+                                                        maxLines: 1,
+                                                        style: TextStyle(
+                                                          fontFamily: 'Manrope',
+                                                          fontSize: 10.5,
+                                                          fontWeight: a > 0.5
+                                                              ? FontWeight.w700
+                                                              : FontWeight.w500,
+                                                          letterSpacing: -0.1,
+                                                          height: 1.05,
+                                                          color: fg,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+
+                            return MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Listener(
+                                behavior: HitTestBehavior.opaque,
+                                onPointerDown: (e) => _onDown(e, pos, slotW, 0),
+                                onPointerMove: (e) => _onMove(e, totalW, slotW),
+                                onPointerUp: (_) => _onUp(),
+                                onPointerCancel: (_) => _onCancel(),
+                                child: track,
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  const Positioned.fill(child: _SoftDockNotice()),
+                ],
+              ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.fromLTRB(14, 4, 14, 10 + bottom),
       child: LayoutBuilder(
@@ -782,8 +1006,8 @@ class _SoftDockState extends State<_SoftDock> {
                 final wActive = named
                     ? totalW / _tabs.length
                     : math.min(
-                        (totalW * 0.43).clamp(108.0, 154.0),
-                        math.max(84.0, totalW - 128.0),
+                        (totalW * 0.30).clamp(84.0, 112.0),
+                        math.max(76.0, totalW - 180.0),
                       );
                 final wIdle = named
                     ? totalW / _tabs.length
@@ -869,22 +1093,6 @@ class _SoftDockState extends State<_SoftDock> {
                                                       ),
                                                     ),
                                                   ),
-                                                  if (a > 0.08) ...[
-                                                    SizedBox(width: 6 * a),
-                                                    Transform.scale(
-                                                      scale: a,
-                                                      child: Container(
-                                                        width: 6.5,
-                                                        height: 6.5,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                              color: accent,
-                                                              shape: BoxShape
-                                                                  .circle,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ],
                                                 ],
                                               ),
                                             ),
@@ -926,70 +1134,43 @@ class _SoftDockState extends State<_SoftDock> {
                                               child: Padding(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                      horizontal: 12,
+                                                      horizontal: 10,
                                                     ),
                                                 child: FittedBox(
                                                   fit: BoxFit.scaleDown,
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Text(
-                                                        name,
-                                                        maxLines: 1,
-                                                        textAlign:
-                                                            TextAlign.center,
-                                                        textHeightBehavior:
-                                                            const TextHeightBehavior(
-                                                              applyHeightToFirstAscent:
-                                                                  false,
-                                                              applyHeightToLastDescent:
-                                                                  false,
-                                                              leadingDistribution:
-                                                                  TextLeadingDistribution
-                                                                      .even,
-                                                            ),
-                                                        strutStyle:
-                                                            const StrutStyle(
-                                                              fontFamily:
-                                                                  'Manrope',
-                                                              fontSize: 13,
-                                                              height: 1.15,
-                                                              forceStrutHeight:
-                                                                  true,
-                                                            ),
-                                                        style: TextStyle(
-                                                          fontFamily: 'Manrope',
-                                                          fontSize: 13,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          letterSpacing: -0.15,
-                                                          height: 1.15,
-                                                          color: ink,
+                                                  child: Text(
+                                                    name,
+                                                    maxLines: 1,
+                                                    textAlign:
+                                                        TextAlign.center,
+                                                    textHeightBehavior:
+                                                        const TextHeightBehavior(
+                                                          applyHeightToFirstAscent:
+                                                              false,
+                                                          applyHeightToLastDescent:
+                                                              false,
+                                                          leadingDistribution:
+                                                              TextLeadingDistribution
+                                                                  .even,
                                                         ),
-                                                      ),
-                                                      const SizedBox(width: 7),
-                                                      Container(
-                                                        width: 6.5,
-                                                        height: 6.5,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                              color: accent,
-                                                              shape: BoxShape
-                                                                  .circle,
-                                                              boxShadow: [
-                                                                BoxShadow(
-                                                                  color: accent
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            .42,
-                                                                      ),
-                                                                  blurRadius: 5,
-                                                                ),
-                                                              ],
-                                                            ),
-                                                      ),
-                                                    ],
+                                                    strutStyle:
+                                                        const StrutStyle(
+                                                          fontFamily:
+                                                              'Manrope',
+                                                          fontSize: 13,
+                                                          height: 1.15,
+                                                          forceStrutHeight:
+                                                              true,
+                                                        ),
+                                                    style: TextStyle(
+                                                      fontFamily: 'Manrope',
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      letterSpacing: -0.15,
+                                                      height: 1.15,
+                                                      color: ink,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -1037,7 +1218,10 @@ class _SoftDockNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = isDark(context);
     final ink = SoftTokens.ink(dark);
-    final accent = Palette.mark(dark);
+    final rawAccent = Palette.mark(dark);
+    final accent = SoftTokens.m3
+        ? SoftTokens.accentTint(dark, rawAccent)
+        : rawAccent;
     return ValueListenableBuilder<Notice?>(
       valueListenable: homeNotice,
       builder: (context, n, _) => IgnorePointer(

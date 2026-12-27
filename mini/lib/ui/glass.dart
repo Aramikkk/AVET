@@ -54,6 +54,47 @@ class MiniLook {
       (Color(0xFFE23A44), -1, -.8, 1),
       (Color(0xFFFF7A59), 1, .5, .9),
     ], 'rings'),
+    // Main AVET themes (lightweight, zero blur / zero animation overhead)
+    MiniLook(
+      'Mosaic',
+      Color(0xFF2F7BFF),
+      Color(0xFFF2F2F5),
+      Color(0xFF0E0E10),
+      [],
+      'mosaic',
+    ),
+    MiniLook(
+      'Studio',
+      Color(0xFFE23A44),
+      Color(0xFFF1EFEA),
+      Color(0xFF1A1A1D),
+      [],
+      'studio',
+    ),
+    MiniLook(
+      'Atlas',
+      Color(0xFF2D6BFF),
+      Color(0xFFEEF1F7),
+      Color(0xFF0D1016),
+      [(Color(0xFF2D6BFF), 0.0, -1.0, 1.05)],
+      'atlas',
+    ),
+    MiniLook(
+      'Sand',
+      Color(0xFFE25B3C),
+      Color(0xFFDBD8D3),
+      Color(0xFF171615),
+      [],
+      'sand',
+    ),
+    MiniLook(
+      'Material 3',
+      Color(0xFF8D93A0),
+      Color(0xFFEEEEEE),
+      Color(0xFF131313),
+      [],
+      'm3',
+    ),
   ];
 
   /// the look in use (set where the app is built)
@@ -64,11 +105,27 @@ class MiniLook {
 /// The accent of the look in use.
 Color get accent => MiniLook.now.accent;
 
+/// Contrast-safe accent color for small icons, checkmarks, radio dots, and labels.
+Color accentInk(BuildContext c) {
+  final dark = _dark(c);
+  final look = MiniLook.now;
+  if (look.kind == 'm3') return Theme.of(c).colorScheme.primary;
+  if (look.kind == 'sand' && !dark) return const Color(0xFFC44123);
+  if (look.name == 'Графит' && !dark) return const Color(0xFF3E4450);
+  return accent;
+}
+
 bool _dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
 /// The second line's colour: clearer than the usual grey, which is lost on a see-through block.
-Color soft(BuildContext c) =>
-    _dark(c) ? const Color(0xFFC4C8D0) : const Color(0xFF4A515C);
+Color soft(BuildContext c) {
+  final dark = _dark(c);
+  final k = MiniLook.now.kind;
+  if (k == 'sand' || k == 'm3' || k == 'studio') {
+    return dark ? const Color(0xFFA29F9A) : const Color(0xFF5E5B56);
+  }
+  return dark ? const Color(0xFFC4C8D0) : const Color(0xFF4A515C);
+}
 
 class GlassBackground extends StatelessWidget {
   const GlassBackground({super.key, required this.child});
@@ -111,6 +168,53 @@ class _Sheet extends CustomPainter {
       );
     }
     switch (look.kind) {
+      case 'sand':
+        canvas.drawRect(
+          all,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: dark
+                  ? const [
+                      Color(0xFF1C1B1A),
+                      Color(0xFF171615),
+                      Color(0xFF131211),
+                    ]
+                  : const [
+                      Color(0xFFDFDCD7),
+                      Color(0xFFDBD8D3),
+                      Color(0xFFD6D3CE),
+                    ],
+            ).createShader(all),
+        );
+      case 'mosaic':
+        const step = 28.0;
+        final line = Paint()
+          ..strokeWidth = 1
+          ..color = (dark ? Colors.white : Colors.black).withValues(
+            alpha: dark ? .04 : .045,
+          );
+        final tile = Paint()
+          ..color = (dark ? Colors.white : Colors.black).withValues(
+            alpha: .025,
+          );
+        for (var x = 0.0; x < w; x += step) {
+          canvas.drawLine(Offset(x, 0), Offset(x, h), line);
+        }
+        for (var y = 0.0; y < h; y += step) {
+          canvas.drawLine(Offset(0, y), Offset(w, y), line);
+        }
+        for (var row = 0; row * step < h; row++) {
+          for (var col = 0; col * step < w; col++) {
+            if ((row * 3 + col * 5) % 7 == 0) {
+              canvas.drawRect(
+                Rect.fromLTWH(col * step, row * step, step, step),
+                tile,
+              );
+            }
+          }
+        }
       case 'hills':
         for (final (i, hill) in const [
           (.66, .16),
@@ -175,6 +279,20 @@ class _Sheet extends CustomPainter {
               ).withValues(alpha: (dark ? .3 : .26) - i * .03),
           );
         }
+      case 'studio':
+        final p = Paint()
+          ..strokeWidth = 1
+          ..color = (dark ? Colors.white : Colors.black).withValues(
+            alpha: dark ? .05 : .06,
+          );
+        for (var x = -h; x < w + h; x += 18) {
+          canvas.drawLine(Offset(x, 0), Offset(x + h, h), p);
+        }
+        final guide = Paint()
+          ..strokeWidth = 1
+          ..color = (dark ? Colors.white : Colors.black).withValues(alpha: .05);
+        canvas.drawLine(const Offset(16, 0), Offset(16, h), guide);
+        canvas.drawLine(Offset(w - 16, 0), Offset(w - 16, h), guide);
     }
   }
 
@@ -190,29 +308,155 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = _dark(context);
-    final line = Colors.white.withValues(alpha: dark ? .12 : .8);
+    final kind = MiniLook.now.kind;
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (i, c) in children.indexed) ...[
+          if (i > 0)
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: soft(context).withValues(alpha: .16),
+            ),
+          c,
+        ],
+      ],
+    );
+
+    if (kind == 'sand') {
+      return Container(
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: dark ? .06 : .72),
+            width: 1,
+          ),
+          boxShadow: dark
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF030303).withValues(alpha: .48),
+                    offset: const Offset(0, 3),
+                    blurRadius: 18,
+                  ),
+                ]
+              : [
+                  BoxShadow(
+                    color: Colors.white.withValues(alpha: .72),
+                    offset: const Offset(0, -3),
+                    blurRadius: 10,
+                  ),
+                  BoxShadow(
+                    color: const Color(0xFF706B63).withValues(alpha: .28),
+                    offset: const Offset(0, 5),
+                    blurRadius: 16,
+                  ),
+                ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(23),
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
+      );
+    }
+    if (kind == 'm3') {
+      return Container(
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xFF1F1F1F) : Colors.white,
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: dark
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .05),
+                    offset: const Offset(0, 2),
+                    blurRadius: 10,
+                  ),
+                ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
+      );
+    }
+    if (kind == 'atlas') {
+      return Container(
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xFF161A22) : Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: dark
+                ? Colors.white.withValues(alpha: .10)
+                : const Color(0xFF1A2438).withValues(alpha: .08),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? .32 : .06),
+              offset: const Offset(0, 4),
+              blurRadius: 16,
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(21),
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
+      );
+    }
+    if (kind == 'studio') {
+      return Container(
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xFF222226) : const Color(0xFFFAF9F6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: (dark ? Colors.white : Colors.black).withValues(alpha: .22),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? .28 : .06),
+              offset: const Offset(0, 2),
+              blurRadius: 8,
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
+      );
+    }
+    if (kind == 'mosaic') {
+      return Container(
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xFF16161A) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: (dark ? Colors.white : Colors.black).withValues(
+              alpha: dark ? .13 : .10,
+            ),
+            width: 1.2,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15),
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
+      );
+    }
+
     return Material(
       color: Colors.white.withValues(alpha: dark ? .07 : .55),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: line),
+        side: BorderSide(color: Colors.white.withValues(alpha: dark ? .12 : .8)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (i, c) in children.indexed) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                indent: 16,
-                endIndent: 16,
-                color: soft(context).withValues(alpha: .16),
-              ),
-            c,
-          ],
-        ],
-      ),
+      child: body,
     );
   }
 }

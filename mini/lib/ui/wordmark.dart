@@ -10,6 +10,19 @@ class Wordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final isM3 = MiniLook.now.kind == 'm3';
+    final isGraphite = MiniLook.now.name == 'Графит';
+    final aColor = isM3
+        ? (dark ? Colors.white : const Color(0xFF141414))
+        : (isGraphite && !dark ? const Color(0xFF4E5460) : accent);
+    final badgeFill = isM3
+        ? (dark ? const Color(0xFFE2E2E2) : const Color(0xFF2B2B2B))
+        : (isGraphite
+              ? (dark ? const Color(0xFF8D93A0) : const Color(0xFF4E5460))
+              : accent);
+    final badgeText = isM3
+        ? (dark ? const Color(0xFF141414) : Colors.white)
+        : (isGraphite && dark ? const Color(0xFF141414) : Colors.white);
     return Semantics(
       label: 'AVET Mini',
       child: Row(
@@ -20,12 +33,12 @@ class Wordmark extends StatelessWidget {
         children: [
           CustomPaint(
             size: Size(height * 103.23 / 28, height),
-            painter: _Name(dark ? Colors.white : const Color(0xFF111111)),
+            painter: _Name(dark ? Colors.white : const Color(0xFF111111), aColor),
           ),
           Container(
             margin: EdgeInsets.only(bottom: height / 28),
             decoration: BoxDecoration(
-              color: accent,
+              color: badgeFill,
               borderRadius: BorderRadius.circular(height),
             ),
             child: Padding(
@@ -34,7 +47,7 @@ class Wordmark extends StatelessWidget {
                 'mini',
                 textScaler: TextScaler.noScaling,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: badgeText,
                   fontSize: height * .34,
                   height: 1.35,
                   fontWeight: FontWeight.w800,
@@ -49,9 +62,10 @@ class Wordmark extends StatelessWidget {
 }
 
 class _Name extends CustomPainter {
-  const _Name(this.ink);
+  const _Name(this.ink, this.accentColor);
 
   final Color ink;
+  final Color accentColor;
 
   // E and T, slanted: corners as x, y
   static const _letters = <List<double>>[
@@ -83,9 +97,13 @@ class _Name extends CustomPainter {
     canvas.drawPath(stroke, line);
     // the A's left leg and its point in the accent
     canvas.clipRect(const Rect.fromLTRB(-50, 0, 16.82, 20));
-    canvas.drawPath(stroke, line..color = accent);
+    canvas.drawPath(stroke, line..color = accentColor);
     canvas.restore();
-    canvas.drawCircle(const Offset(16.82, 14), 1.5, Paint()..color = accent);
+    canvas.drawCircle(
+      const Offset(16.82, 14),
+      1.5,
+      Paint()..color = accentColor,
+    );
     final fill = Paint()..color = ink;
     for (final p in _letters) {
       canvas.drawPath(
@@ -98,5 +116,6 @@ class _Name extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Name old) => old.ink != ink;
+  bool shouldRepaint(_Name old) =>
+      old.ink != ink || old.accentColor != accentColor;
 }

@@ -1063,7 +1063,10 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun stopCore() {
-        Diag.log("I service: core goes down (userStop=$userStop)")
+        val wasActive = running || connecting || server != null || tun != null || networkCallback != null
+        if (wasActive) {
+            Diag.log("I service: core goes down (userStop=$userStop)")
+        }
         main.removeCallbacks(sampler)
         stopCollector()
         main.removeCallbacks(watch)

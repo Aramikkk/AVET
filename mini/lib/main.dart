@@ -31,11 +31,75 @@ void main() {
   runApp(const ProviderScope(child: MiniApp()));
 }
 
+class MiniLookTheme extends ThemeExtension<MiniLookTheme> {
+  const MiniLookTheme(this.lookIndex);
+
+  final int lookIndex;
+
+  @override
+  MiniLookTheme copyWith({int? lookIndex}) =>
+      MiniLookTheme(lookIndex ?? this.lookIndex);
+
+  @override
+  MiniLookTheme lerp(ThemeExtension<MiniLookTheme>? other, double t) =>
+      other is MiniLookTheme && t >= 0.5 ? other : this;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MiniLookTheme && other.lookIndex == lookIndex;
+
+  @override
+  int get hashCode => lookIndex.hashCode;
+}
+
 class MiniApp extends ConsumerWidget {
   const MiniApp({super.key});
 
-  static ThemeData _theme(Brightness b) =>
-      ThemeData(brightness: b, colorSchemeSeed: accent, useMaterial3: true);
+  static ThemeData themeFor(Brightness b) {
+    final kind = MiniLook.now.kind;
+    final ext = MiniLookTheme(MiniLook.index);
+    if (kind == 'm3' || kind == 'sand') {
+      final dark = b == Brightness.dark;
+      final base = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF777777),
+        brightness: b,
+        dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+      );
+      final scheme = kind == 'm3'
+          ? base.copyWith(
+              primary: dark ? const Color(0xFFE2E2E2) : const Color(0xFF2B2B2B),
+              onPrimary: dark ? const Color(0xFF141414) : Colors.white,
+              secondaryContainer: dark
+                  ? const Color(0xFF343434)
+                  : const Color(0xFFDFDFDF),
+              onSecondaryContainer: dark
+                  ? Colors.white
+                  : const Color(0xFF141414),
+            )
+          : base.copyWith(
+              primary: accent,
+              onPrimary: Colors.white,
+              secondaryContainer: dark
+                  ? const Color(0xFF42221B)
+                  : const Color(0xFFF3CFC4),
+              onSecondaryContainer: dark
+                  ? const Color(0xFFFFD8CC)
+                  : const Color(0xFF5A1D0E),
+            );
+      return ThemeData(
+        brightness: b,
+        colorScheme: scheme,
+        useMaterial3: true,
+        extensions: [ext],
+      );
+    }
+    return ThemeData(
+      brightness: b,
+      colorSchemeSeed: accent,
+      useMaterial3: true,
+      extensions: [ext],
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,8 +109,8 @@ class MiniApp extends ConsumerWidget {
       title: 'AVET Mini',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: messengerKey,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      theme: themeFor(Brightness.light),
+      darkTheme: themeFor(Brightness.dark),
       themeMode: switch (theme) {
         1 => ThemeMode.light,
         2 => ThemeMode.dark,

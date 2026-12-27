@@ -29,8 +29,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     for (final e in find.byType(Paper).evaluate()) {
       final box = tester.getRect(find.byWidget(e.widget));
-
-      print("${box.top} .. ${box.bottom}");
       expect(box.bottom, lessThanOrEqualTo(700));
     }
   });

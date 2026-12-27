@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:avet/data/app_names.dart';
 import 'package:avet/data/flows.dart';
 import 'package:flutter/services.dart';

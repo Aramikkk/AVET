@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:avet/core/control.dart';
+import 'package:avet/main.dart' show MiniApp, MiniLookTheme;
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/glass.dart';
 import 'package:avet/ui/home.dart';
@@ -420,4 +421,91 @@ ss://b''';
       await t.pumpWidget(const SizedBox());
     }
   });
+
+  testWidgets(
+    'all MiniLook themes render cleanly across states, small screens, and same-accent switches',
+    (t) async {
+      final prevLook = MiniLook.index;
+      final dir = Directory.systemTemp.createTempSync('mini_themes');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('avet/vpn'),
+        (call) async => call.method == 'dir' ? dir.path : null,
+      );
+      final problems = <String>[];
+      final old = FlutterError.onError;
+      FlutterError.onError = (d) => problems.add(
+        '${MiniLook.now.name}: ${d.exceptionAsString().split('\n').first}',
+      );
+      addTearDown(() {
+        t.view.reset();
+        MiniLook.index = prevLook;
+        FlutterError.onError = old;
+      });
+
+      for (var i = 0; i < MiniLook.all.length; i++) {
+        MiniLook.index = i;
+        for (final (size, scale) in const [
+          (Size(400, 840), 1.0),
+          (Size(320, 568), 1.3),
+        ]) {
+          t.view.physicalSize = size;
+          t.view.devicePixelRatio = 1;
+          for (final brightness in [Brightness.dark, Brightness.light]) {
+            for (final s in [
+              _on(),
+              _on().copyWith(phase: Phase.connecting),
+              _on().copyWith(phase: Phase.off, states: const []),
+            ]) {
+              await t.pumpWidget(
+                ProviderScope(
+                  overrides: [engineProvider.overrideWith(() => _Fake(s))],
+                  child: MaterialApp(
+                    theme: MiniApp.themeFor(brightness),
+                    builder: (context, child) => MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(textScaler: TextScaler.linear(scale)),
+                      child: child!,
+                    ),
+                    home: const Home(look: _noBuild),
+                  ),
+                ),
+              );
+              await t.pump();
+              await t.pumpWidget(const SizedBox());
+            }
+          }
+        }
+      }
+
+      // Same-accent theme pairs must still produce distinct ThemeExtension values so all routes rebuild.
+      expect(
+        MiniApp.themeFor(Brightness.dark).extension<MiniLookTheme>(),
+        isNot(equals(() {
+          MiniLook.index = 0;
+          return MiniApp.themeFor(Brightness.dark).extension<MiniLookTheme>();
+        }())),
+      );
+      MiniLook.index = 0;
+      final glassExt = MiniApp.themeFor(
+        Brightness.dark,
+      ).extension<MiniLookTheme>();
+      MiniLook.index = 5;
+      final mosaicExt = MiniApp.themeFor(
+        Brightness.dark,
+      ).extension<MiniLookTheme>();
+      expect(glassExt, isNot(equals(mosaicExt)));
+      MiniLook.index = 4;
+      final rubyExt = MiniApp.themeFor(
+        Brightness.dark,
+      ).extension<MiniLookTheme>();
+      MiniLook.index = 6;
+      final studioExt = MiniApp.themeFor(
+        Brightness.dark,
+      ).extension<MiniLookTheme>();
+      expect(rubyExt, isNot(equals(studioExt)));
+
+      expect(problems, isEmpty, reason: problems.join('\n'));
+    },
+  );
 }

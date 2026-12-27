@@ -8,45 +8,209 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Warm Pebble (Day #EAE7E2 on #DBD8D3) & Warm Basalt (Night #242322 on #171615)
-/// tokens for the «Фарфор» (Soft UI) look.
+/// tokens for the «Фарфор» (Soft UI) look, with an optional Material 3 Dynamic Tonal mode ([m3]).
 abstract final class SoftTokens {
-  static Color bg(bool dark) =>
-      dark ? const Color(0xFF171615) : const Color(0xFFDBD8D3);
+  static bool m3 = false;
+  static bool _m3Mono = true;
+  static bool get m3Mono => _m3Mono;
+  static ColorScheme? _m3Dark;
+  static ColorScheme? _m3Light;
+  static final Map<int, Color> _m3Cache = {};
 
-  static Color bgTop(bool dark) =>
-      dark ? const Color(0xFF1C1B1A) : const Color(0xFFDFDCD7);
+  static void syncM3({
+    required bool enabled,
+    required Color seed,
+    bool mono = false,
+  }) {
+    if (m3 != enabled || _m3Mono != mono) _m3Cache.clear();
+    m3 = enabled;
+    _m3Mono = mono;
+    if (!enabled) return;
+    _m3Dark ??= ColorScheme.fromSeed(
+      seedColor: const Color(0xFF777777),
+      brightness: Brightness.dark,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    );
+    _m3Light ??= ColorScheme.fromSeed(
+      seedColor: const Color(0xFF777777),
+      brightness: Brightness.light,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    );
+  }
 
-  static Color bgBottom(bool dark) =>
-      dark ? const Color(0xFF131211) : const Color(0xFFD6D3CE);
+  static ColorScheme _scheme(bool dark) {
+    final cached = dark ? _m3Dark : _m3Light;
+    if (cached != null) return cached;
+    final built = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF777777),
+      brightness: dark ? Brightness.dark : Brightness.light,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    );
+    if (dark) {
+      _m3Dark = built;
+    } else {
+      _m3Light = built;
+    }
+    return built;
+  }
 
-  static Color slab(bool dark) =>
-      dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2);
+  static ColorScheme scheme(bool dark) => _scheme(dark);
 
-  static Color slabTop(bool dark) =>
-      dark ? const Color(0xFF282725) : const Color(0xFFEFEDE8);
+  static Color _calmAccent(
+    Color c, {
+    required double targetL,
+    double maxS = 0.62,
+  }) {
+    final hsl = HSLColor.fromColor(c);
+    if (hsl.saturation < 0.04) return c;
+    return hsl
+        .withSaturation(math.min(hsl.saturation, maxS))
+        .withLightness(
+          ui.lerpDouble(hsl.lightness, targetL, 0.55)!.clamp(0.18, 0.78),
+        )
+        .toColor();
+  }
 
-  static Color slabBottom(bool dark) =>
-      dark ? const Color(0xFF201F1E) : const Color(0xFFE4E1DC);
+  static Color _cachedM3(int tag, bool dark, Color accent, Color Function() build) {
+    if (_m3Cache.length > 128) _m3Cache.clear();
+    final key = Object.hash(tag, dark, _m3Mono, accent.toARGB32());
+    return _m3Cache.putIfAbsent(key, build);
+  }
 
-  static Color well(bool dark) =>
-      dark ? const Color(0xFF151413) : const Color(0xFFC8C4BE);
+  static Color accentTint(bool dark, Color accent) {
+    if (!m3) return accent;
+    if (_m3Mono) return ink(dark);
+    return _cachedM3(1, dark, accent, () {
+      var hsl = HSLColor.fromColor(accent);
+      if (hsl.saturation < 0.04) return accent;
+      hsl = hsl.withSaturation(math.min(hsl.saturation, 0.60));
+      if (dark) {
+        var l = hsl.lightness.clamp(0.62, 0.78);
+        final bgLum = const Color(0xFF1F1F1F).computeLuminance();
+        var col = hsl.withLightness(l).toColor();
+        while (l < 0.86 &&
+            (col.computeLuminance() + 0.05) / (bgLum + 0.05) < 4.6) {
+          l = (l + 0.03).clamp(0.0, 0.86);
+          col = hsl.withLightness(l).toColor();
+        }
+        return col;
+      } else {
+        var l = hsl.lightness.clamp(0.18, 0.44);
+        final bgLum = Colors.white.computeLuminance();
+        var col = hsl.withLightness(l).toColor();
+        while (l > 0.14 &&
+            (bgLum + 0.05) / (col.computeLuminance() + 0.05) < 4.6) {
+          l = (l - 0.03).clamp(0.14, 1.0);
+          col = hsl.withLightness(l).toColor();
+        }
+        return col;
+      }
+    });
+  }
 
-  static Color pillOn(bool dark) =>
-      dark ? const Color(0xFF31302E) : const Color(0xFFF6F4F0);
+  static Color tonalContainer(bool dark, Color accent) {
+    if (!m3) {
+      return dark
+          ? Color.lerp(const Color(0xFF1F1E1C), accent, 0.24)!
+          : Color.lerp(const Color(0xFFFAF8F4), accent, 0.16)!;
+    }
+    return _cachedM3(2, dark, accent, () {
+      final base = _scheme(dark).primaryContainer;
+      if (_m3Mono) return base;
+      return dark
+          ? Color.lerp(
+              base,
+              _calmAccent(accent, targetL: 0.56, maxS: 0.64),
+              0.28,
+            )!
+          : Color.lerp(
+              base,
+              _calmAccent(accent, targetL: 0.36, maxS: 0.64),
+              0.34,
+            )!;
+    });
+  }
 
-  static Color ink(bool dark) =>
-      dark ? const Color(0xFFF4F3F0) : const Color(0xFF191816);
+  static Color onTonalContainer(bool dark, Color accent) {
+    if (!m3) {
+      return dark
+          ? Color.lerp(Colors.white, accent, 0.42)!
+          : Color.lerp(const Color(0xFF1B1A18), accent, 0.72)!;
+    }
+    return _cachedM3(3, dark, accent, () {
+      final base = _scheme(dark).onPrimaryContainer;
+      if (_m3Mono) return base;
+      return dark
+          ? Color.lerp(
+              base,
+              _calmAccent(accent, targetL: 0.20, maxS: 0.58),
+              0.30,
+            )!
+          : Colors.white;
+    });
+  }
 
-  static Color muted(bool dark) =>
-      dark ? const Color(0xFFA29F9A) : const Color(0xFF5E5B56);
+  static Color dockBg(bool dark) {
+    if (!m3) return slab(dark);
+    final s = _scheme(dark);
+    return dark ? s.surfaceContainerHigh : s.surfaceContainerLow;
+  }
+
+  static Color bg(bool dark) {
+    if (!m3) return dark ? const Color(0xFF171615) : const Color(0xFFDBD8D3);
+    final s = _scheme(dark);
+    return dark ? s.surface : s.surfaceContainer;
+  }
+
+  static Color bgTop(bool dark) => m3
+      ? bg(dark)
+      : (dark ? const Color(0xFF1C1B1A) : const Color(0xFFDFDCD7));
+
+  static Color bgBottom(bool dark) => m3
+      ? bg(dark)
+      : (dark ? const Color(0xFF131211) : const Color(0xFFD6D3CE));
+
+  static Color slab(bool dark) {
+    if (!m3) return dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2);
+    final s = _scheme(dark);
+    return dark ? s.surfaceContainer : s.surfaceContainerLowest;
+  }
+
+  static Color slabTop(bool dark) => m3
+      ? slab(dark)
+      : (dark ? const Color(0xFF282725) : const Color(0xFFEFEDE8));
+
+  static Color slabBottom(bool dark) => m3
+      ? slab(dark)
+      : (dark ? const Color(0xFF201F1E) : const Color(0xFFE4E1DC));
+
+  static Color well(bool dark) {
+    if (!m3) return dark ? const Color(0xFF151413) : const Color(0xFFC8C4BE);
+    return _scheme(dark).surfaceContainerHigh;
+  }
+
+  static Color pillOn(bool dark) {
+    if (!m3) return dark ? const Color(0xFF31302E) : const Color(0xFFF6F4F0);
+    final s = _scheme(dark);
+    return dark ? s.surfaceContainerHighest : s.surfaceContainerLowest;
+  }
+
+  static Color ink(bool dark) => m3
+      ? _scheme(dark).onSurface
+      : (dark ? const Color(0xFFF4F3F0) : const Color(0xFF191816));
+
+  static Color muted(bool dark) => m3
+      ? _scheme(dark).onSurfaceVariant
+      : (dark ? const Color(0xFFA29F9A) : const Color(0xFF5E5B56));
 
   static Color _dayShadowBase() => const Color(0xFF706B63);
 
   static Color okDot(bool dark) =>
       dark ? const Color(0xFF38C97B) : const Color(0xFF26A662);
 
-  static Color divider(bool dark) =>
-      dark ? const Color(0x18FFFFFF) : const Color(0x17191816);
+  static Color divider(bool dark) => m3
+      ? _scheme(dark).outlineVariant.withValues(alpha: dark ? .45 : .60)
+      : (dark ? const Color(0x18FFFFFF) : const Color(0x17191816));
 
   static Color hi(bool dark) => dark
       ? const Color(0xFFF5F2EC).withValues(alpha: .045)
@@ -91,7 +255,21 @@ abstract final class SoftTokens {
   );
 
   /// Plush non-faceted 3D cushion shadows: wide 360° velvet on Night, and rich dual light-bounce + deep neutral shadow on Day!
-  static List<BoxShadow> raisedShadows(bool dark, {bool strong = false}) => dark
+  static List<BoxShadow> raisedShadows(bool dark, {bool strong = false}) {
+    if (m3) {
+      return dark
+          ? const []
+          : [
+              BoxShadow(
+                color: _scheme(false).shadow.withValues(
+                  alpha: strong ? .10 : .05,
+                ),
+                offset: const Offset(0, 2),
+                blurRadius: strong ? 12 : 7,
+              ),
+            ];
+    }
+    return dark
       ? (strong
             ? [
                 BoxShadow(
@@ -142,6 +320,7 @@ abstract final class SoftTokens {
                   spreadRadius: 0.5,
                 ),
               ]);
+  }
 
   static ShapeDecoration raisedDeco(
     bool dark, {
@@ -167,7 +346,9 @@ abstract final class SoftTokens {
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(radius),
         ),
-        shadows: [
+        shadows: m3
+            ? const []
+            : [
           BoxShadow(
             color: shSoft(dark),
             offset: const Offset(0, 3),
@@ -356,6 +537,22 @@ class SoftPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    if (SoftTokens.m3) {
+      return Container(
+        width: width,
+        height: height,
+        padding: padding,
+        alignment: alignment,
+        decoration: ShapeDecoration(
+          color: color ?? SoftTokens.pillOn(dark),
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          shadows: dark ? const [] : SoftTokens.raisedShadows(false),
+        ),
+        child: child,
+      );
+    }
     return CustomPaint(
       foregroundPainter: _RimHighlightPainter(
         radius: radius,
@@ -475,6 +672,22 @@ class SoftRecessed extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final fill = color ?? SoftTokens.well(dark);
+    if (SoftTokens.m3) {
+      return Container(
+        width: width,
+        height: height,
+        padding: padding,
+        decoration: ShapeDecoration(
+          color: fill,
+          shape: circle
+              ? const CircleBorder()
+              : RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(radius),
+                ),
+        ),
+        child: child,
+      );
+    }
     return CustomPaint(
       painter: _InnerShadowPainter(
         color: fill,
@@ -1551,8 +1764,11 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
       _breathe.value = 1.0;
     } else if (widget.on) {
       _spin.stop();
-      // One-shot warm glow swell on connect or quality shift, then rests at 0 FPS so LTPO & GPU sleep between probes!
-      if (stateChanged || (arcMoved && !_breathe.isAnimating)) {
+      // One-shot warm glow swell on connect or quality shift (skipped in M3 where glow is off so GPU sleeps at 0 FPS).
+      if (SoftTokens.m3) {
+        _breathe.stop();
+        _breathe.value = 1.0;
+      } else if (stateChanged || (arcMoved && !_breathe.isAnimating)) {
         _breathe.forward(from: 0);
       }
     } else {
@@ -1600,170 +1816,220 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
     final ink = SoftTokens.ink(dark);
     final muted = SoftTokens.muted(dark);
     final wellColor = SoftTokens.well(dark);
-    final slabColor = SoftTokens.slab(dark);
+    final slabColor = SoftTokens.m3
+        ? SoftTokens.pillOn(dark)
+        : SoftTokens.slab(dark);
+
+    final dialCore = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTapUp: (_) {
+        setState(() => _pressed = false);
+        if (!reduceMotionNow) HapticFeedback.lightImpact();
+        widget.onTap();
+      },
+      child: AnimatedScale(
+        scale: _pressed && !reduceMotionNow ? 0.93 : 1.0,
+        duration: reduceMotionNow
+            ? Duration.zero
+            : const Duration(milliseconds: 115),
+        curve: Curves.easeOutCubic,
+        child: AnimatedBuilder(
+          animation: _elev,
+          builder: (context, _) {
+            final e = _elev.value.clamp(0.0, 1.0);
+            final liftScale = 0.965 + 0.035 * e;
+            final coreFill = Color.lerp(wellColor, slabColor, e)!;
+            final iconCol = Color.lerp(muted, ink, e)!;
+            if (SoftTokens.m3) {
+              final tonalBg = SoftTokens.tonalContainer(dark, widget.accent);
+              final onTonal = SoftTokens.onTonalContainer(dark, widget.accent);
+              final m3CoreFill = Color.lerp(
+                SoftTokens.slab(dark),
+                tonalBg,
+                e,
+              )!;
+              final m3IconCol = Color.lerp(muted, onTonal, e)!;
+              return Transform.scale(
+                scale: liftScale,
+                child: Container(
+                  width: coreSize,
+                  height: coreSize,
+                  decoration: BoxDecoration(
+                    color: m3CoreFill,
+                    shape: BoxShape.circle,
+                  ),
+                  child: _coreContent(
+                    m3IconCol,
+                    muted,
+                    wellSize,
+                    labelColor: widget.on ? onTonal : null,
+                  ),
+                ),
+              );
+            }
+            return Transform.scale(
+              scale: liftScale,
+              child: CustomPaint(
+                painter: e < 0.99
+                    ? _InnerShadowPainter(
+                        color: Colors.transparent,
+                        radius: coreSize / 2,
+                        circle: true,
+                        depth: 1.1 * (1.0 - e),
+                        darkShadow: SoftTokens.insetSh(
+                          dark,
+                        ).withValues(
+                          alpha: SoftTokens.insetSh(dark).a * (1.0 - e),
+                        ),
+                        lightHighlight: SoftTokens.insetHi(
+                          dark,
+                        ).withValues(
+                          alpha: SoftTokens.insetHi(dark).a * (1.0 - e),
+                        ),
+                      )
+                    : null,
+                foregroundPainter: e > 0.04
+                    ? _RimHighlightPainter(
+                        radius: coreSize / 2,
+                        circle: true,
+                        color: SoftTokens.rim(dark).withValues(
+                          alpha: SoftTokens.rim(dark).a * e,
+                        ),
+                      )
+                    : null,
+                child: Container(
+                  width: coreSize,
+                  height: coreSize,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: coreFill,
+                    boxShadow: e > 0.04
+                        ? [
+                            for (final s in SoftTokens.raisedShadows(
+                              dark,
+                              strong: true,
+                            ))
+                              BoxShadow(
+                                color: s.color.withValues(
+                                  alpha: s.color.a * e,
+                                ),
+                                offset: s.offset * e,
+                                blurRadius: s.blurRadius * e,
+                                spreadRadius: s.spreadRadius * e,
+                              ),
+                          ]
+                        : null,
+                  ),
+                  child: _coreContent(iconCol, muted, wellSize),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    final dialStack = Stack(
+      alignment: Alignment.center,
+      children: [
+        SoftRecessed(
+          circle: true,
+          depth: 1.55,
+          color: wellColor,
+          width: wellSize,
+          height: wellSize,
+          child: const SizedBox.expand(),
+        ),
+        // Soft expanding tactile pressure ripple when toggling or completing connection
+        AnimatedBuilder(
+          animation: _wave,
+          builder: (context, _) {
+            if (!_wave.isAnimating) return const SizedBox.shrink();
+            final wt = Curves.easeOutCubic.transform(_wave.value);
+            final r =
+                coreSize * 0.50 + (wellSize * 0.48 - coreSize * 0.50) * wt;
+            return IgnorePointer(
+              child: Container(
+                width: r * 2,
+                height: r * 2,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: SoftTokens.accentTint(dark, widget.accent).withValues(
+                      alpha: 0.34 * (1.0 - wt),
+                    ),
+                    width: 2.2 * (1.0 - 0.45 * wt),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_arc, _spin, _breathe]),
+            builder: (context, _) {
+              final showGlow = widget.on && !widget.connecting && !SoftTokens.m3;
+              final glow = showGlow && !reduceMotionNow && _breathe.isAnimating
+                  ? 0.56 + 0.44 * math.sin(math.pi * _breathe.value)
+                  : 0.56;
+              return CustomPaint(
+                size: Size.square(wellSize),
+                painter: _DialArcPainter(
+                  accent: SoftTokens.accentTint(dark, widget.accent),
+                  track: dark
+                      ? Colors.white.withValues(alpha: .06)
+                      : const Color(0xFF16181C).withValues(alpha: .065),
+                  progress: _arc.value,
+                  rotation: widget.connecting
+                      ? _spin.value * math.pi * 2
+                      : -math.pi * 0.25,
+                  strokeWidth: wellSize * (dark ? 0.036 : 0.040),
+                  showGlow: showGlow,
+                  glowIntensity: glow,
+                  dark: dark,
+                ),
+              );
+            },
+          ),
+        ),
+        dialCore,
+      ],
+    );
 
     return Semantics(
       button: true,
       label: widget.on ? 'Выключить VPN' : 'Включить VPN',
-      child: SoftRaised(
-        circle: true,
-        width: widget.size,
-        height: widget.size,
-        padding: EdgeInsets.all(lipPad),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            SoftRecessed(
+      child: SoftTokens.m3
+          ? Container(
+              width: widget.size,
+              height: widget.size,
+              padding: EdgeInsets.all(lipPad),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: wellColor,
+              ),
+              child: dialStack,
+            )
+          : SoftRaised(
               circle: true,
-              depth: 1.55,
-              color: wellColor,
-              width: wellSize,
-              height: wellSize,
-              child: const SizedBox.expand(),
+              width: widget.size,
+              height: widget.size,
+              padding: EdgeInsets.all(lipPad),
+              child: dialStack,
             ),
-            // Soft expanding tactile pressure ripple when toggling or completing connection
-            AnimatedBuilder(
-              animation: _wave,
-              builder: (context, _) {
-                if (!_wave.isAnimating) return const SizedBox.shrink();
-                final wt = Curves.easeOutCubic.transform(_wave.value);
-                final r =
-                    coreSize * 0.50 + (wellSize * 0.48 - coreSize * 0.50) * wt;
-                return IgnorePointer(
-                  child: Container(
-                    width: r * 2,
-                    height: r * 2,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: widget.accent.withValues(
-                          alpha: 0.34 * (1.0 - wt),
-                        ),
-                        width: 2.2 * (1.0 - 0.45 * wt),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: Listenable.merge([_arc, _spin, _breathe]),
-                builder: (context, _) {
-                  final showGlow = widget.on && !widget.connecting;
-                  final glow = showGlow && !reduceMotionNow && _breathe.isAnimating
-                      ? 0.56 + 0.44 * math.sin(math.pi * _breathe.value)
-                      : 0.56;
-                  return CustomPaint(
-                    size: Size.square(wellSize),
-                    painter: _DialArcPainter(
-                      accent: widget.accent,
-                      track: dark
-                          ? Colors.white.withValues(alpha: .06)
-                          : const Color(0xFF16181C).withValues(alpha: .065),
-                      progress: _arc.value,
-                      rotation: widget.connecting
-                          ? _spin.value * math.pi * 2
-                          : -math.pi * 0.25,
-                      strokeWidth: wellSize * (dark ? 0.036 : 0.040),
-                      showGlow: showGlow,
-                      glowIntensity: glow,
-                      dark: dark,
-                    ),
-                  );
-                },
-              ),
-            ),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapCancel: () => setState(() => _pressed = false),
-              onTapUp: (_) {
-                setState(() => _pressed = false);
-                if (!reduceMotionNow) HapticFeedback.lightImpact();
-                widget.onTap();
-              },
-              child: AnimatedScale(
-                scale: _pressed && !reduceMotionNow ? 0.93 : 1.0,
-                duration: reduceMotionNow
-                    ? Duration.zero
-                    : const Duration(milliseconds: 115),
-                curve: Curves.easeOutCubic,
-                child: AnimatedBuilder(
-                  animation: _elev,
-                  builder: (context, _) {
-                    final e = _elev.value.clamp(0.0, 1.0);
-                    final liftScale = 0.965 + 0.035 * e;
-                    final coreFill = Color.lerp(wellColor, slabColor, e)!;
-                    final iconCol = Color.lerp(muted, ink, e)!;
-                    return Transform.scale(
-                      scale: liftScale,
-                      child: CustomPaint(
-                        painter: e < 0.99
-                            ? _InnerShadowPainter(
-                                color: Colors.transparent,
-                                radius: coreSize / 2,
-                                circle: true,
-                                depth: 1.1 * (1.0 - e),
-                                darkShadow: SoftTokens.insetSh(
-                                  dark,
-                                ).withValues(
-                                  alpha: SoftTokens.insetSh(dark).a * (1.0 - e),
-                                ),
-                                lightHighlight: SoftTokens.insetHi(
-                                  dark,
-                                ).withValues(
-                                  alpha: SoftTokens.insetHi(dark).a * (1.0 - e),
-                                ),
-                              )
-                            : null,
-                        foregroundPainter: e > 0.04
-                            ? _RimHighlightPainter(
-                                radius: coreSize / 2,
-                                circle: true,
-                                color: SoftTokens.rim(dark).withValues(
-                                  alpha: SoftTokens.rim(dark).a * e,
-                                ),
-                              )
-                            : null,
-                        child: Container(
-                          width: coreSize,
-                          height: coreSize,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: coreFill,
-                            boxShadow: e > 0.04
-                                ? [
-                                    for (final s in SoftTokens.raisedShadows(
-                                      dark,
-                                      strong: true,
-                                    ))
-                                      BoxShadow(
-                                        color: s.color.withValues(
-                                          alpha: s.color.a * e,
-                                        ),
-                                        offset: s.offset * e,
-                                        blurRadius: s.blurRadius * e,
-                                        spreadRadius: s.spreadRadius * e,
-                                      ),
-                                  ]
-                                : null,
-                          ),
-                          child: _coreContent(iconCol, muted, wellSize),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
-  Widget _coreContent(Color iconColor, Color muted, double wellSize) {
+  Widget _coreContent(
+    Color iconColor,
+    Color muted,
+    double wellSize, {
+    Color? labelColor,
+  }) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final stateKey = widget.connecting
         ? 'connecting'
         : (widget.on ? 'on' : 'off');
@@ -1789,7 +2055,10 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
                       strokeCap: StrokeCap.round,
-                      color: widget.accent,
+                      color: SoftTokens.m3
+                          ? (labelColor ??
+                                SoftTokens.accentTint(dark, widget.accent))
+                          : widget.accent,
                     ),
                   )
                 : Icon(
@@ -1825,7 +2094,13 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
                   fontSize: (wellSize * 0.068).clamp(10.5, 13.5),
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.15,
-                  color: widget.on || widget.connecting ? widget.accent : muted,
+                  color:
+                      labelColor ??
+                      (widget.on || widget.connecting
+                          ? (SoftTokens.m3
+                                ? SoftTokens.accentTint(dark, widget.accent)
+                                : widget.accent)
+                          : muted),
                 ),
               ),
             ),
@@ -2173,9 +2448,9 @@ class _SoftPingDisplayState extends State<SoftPingDisplay>
         final shiftY = topPad - digitInkTop;
         final baselineY = shiftY + _digitBase;
 
-        final graphitePulse = dark
-            ? const Color(0xFF98948E)
-            : const Color(0xFF6E6B65);
+        final graphitePulse = SoftTokens.m3
+            ? SoftTokens.muted(dark)
+            : (dark ? const Color(0xFF98948E) : const Color(0xFF6E6B65));
         final pulseColor = widget.slow ? widget.accent : graphitePulse;
 
         final sideW = math.max(_unitW + 2.0, 14.0);
@@ -2614,19 +2889,21 @@ class _SoftPacketScaleState extends State<SoftPacketScale>
         : widget.pings;
 
     // Refined satin graphite when ping is OK, and theme accent when ping is high or packets drop
-    final okGraphite = dark
-        ? const Color(0xFF787570)
-        : const Color(0xFF6E6B65);
-    final okGraphiteFresh = dark
-        ? const Color(0xFF9E9A94)
-        : const Color(0xFF4F4C47);
-    final okTextGraphite = dark
-        ? const Color(0xFFBEBAB3)
-        : const Color(0xFF524F4A);
+    final okGraphite = SoftTokens.m3
+        ? (dark ? const Color(0xFF767676) : const Color(0xFF6A6A6A))
+        : (dark ? const Color(0xFF787570) : const Color(0xFF6E6B65));
+    final okGraphiteFresh = SoftTokens.m3
+        ? (dark ? const Color(0xFFA0A0A0) : const Color(0xFF4A4A4A))
+        : (dark ? const Color(0xFF9E9A94) : const Color(0xFF4F4C47));
+    final okTextGraphite = SoftTokens.m3
+        ? SoftTokens.muted(dark)
+        : (dark ? const Color(0xFFBEBAB3) : const Color(0xFF524F4A));
     final highCol = widget.accent;
-    final emptySlotCol = dark
-        ? const Color(0xFFF4F3F0).withValues(alpha: .15)
-        : const Color(0xFF191816).withValues(alpha: .11);
+    final emptySlotCol = SoftTokens.m3
+        ? SoftTokens.ink(dark).withValues(alpha: dark ? .14 : .11)
+        : (dark
+              ? const Color(0xFFF4F3F0).withValues(alpha: .15)
+              : const Color(0xFF191816).withValues(alpha: .11));
     final grooveCol = SoftTokens.well(dark);
 
     final fastCut = math.min(125, (widget.slowAt * 0.42).round());

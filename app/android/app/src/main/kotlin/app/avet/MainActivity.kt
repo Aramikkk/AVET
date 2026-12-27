@@ -11,6 +11,8 @@ import io.flutter.plugin.common.MethodChannel
 /** The app's screen; the Dart side asks the VPN service to start and stop through the "avet/vpn" channel. */
 class MainActivity : FlutterActivity() {
     private var pendingPermission: MethodChannel.Result? = null
+    private var prepareAskedAt = 0L
+    private var lastPrepareAutoRejected = false
     private var pendingBackupPick: MethodChannel.Result? = null
 
     /** the tile (or a shortcut) asked to connect: the Dart side takes it once */
@@ -549,15 +551,18 @@ class MainActivity : FlutterActivity() {
                     result.success(gw)
                 }
                 "prepare" -> {
+                    lastPrepareAutoRejected = false
                     val ask = VpnService.prepare(this)
                     if (ask == null) {
                         result.success(true)
                     } else {
                         pendingPermission = result
+                        prepareAskedAt = android.os.SystemClock.elapsedRealtime()
                         @Suppress("DEPRECATION")
                         startActivityForResult(ask, 1)
                     }
                 }
+                "prepareBlockedByAlwaysOn" -> result.success(lastPrepareAutoRejected)
                 "start" -> {
                     // The config goes to the service in a file, not in the intent: a subscription of thousands of servers makes
                     // a config of megabytes, and an intent over about a megabyte fails with TransactionTooLargeException
@@ -605,6 +610,15 @@ class MainActivity : FlutterActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 1) {
+            if (resultCode != RESULT_OK) {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - prepareAskedAt
+                val alwaysOn = try {
+                    android.provider.Settings.Secure.getString(contentResolver, "always_on_vpn_app")
+                } catch (_: Exception) {
+                    null
+                }
+                lastPrepareAutoRejected = (!alwaysOn.isNullOrEmpty() && alwaysOn != packageName) || elapsed < 450L
+            }
             pendingPermission?.success(resultCode == RESULT_OK)
             pendingPermission = null
         } else if (requestCode == 3) {
@@ -704,7 +718,11 @@ class MainActivity : FlutterActivity() {
     }
     /** The launcher entry is an alias of this activity; exactly one of them is enabled. Returns whether the icon was changed. */
     private fun setLauncherIcon(index: Int): Boolean {
-        val want = if (index < 0) "IconDefault" else "IconA$index"
+        val want = if (index < 0 || (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O && index >= 36)) {
+            "IconDefault"
+        } else {
+            "IconA$index"
+        }
         val names = listOf("IconDefault") + (0 until 49).map { "IconA$it" }
         if (want !in names) return false
         val pm = packageManager

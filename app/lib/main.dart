@@ -11,6 +11,7 @@ import 'package:avet/ui/figures.dart';
 import 'package:avet/ui/launch_screen.dart';
 import 'package:avet/ui/motion.dart' show Frozen, RouteLog;
 import 'package:avet/ui/shell.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/toast.dart';
 import 'package:flutter/foundation.dart';
@@ -134,8 +135,26 @@ class AvetApp extends ConsumerWidget {
   ThemeData _theme(Brightness brightness, int accent) {
     final dark = brightness == Brightness.dark;
     final softStyle = Palette.style == 4;
+    final m3On = softStyle && SoftTokens.m3;
     final face = softStyle ? 'Manrope' : Palette.textFonts[Palette.textFont].$1;
     final accentColor = Palette.accentFor(accent, Palette.style, dark);
+    final onAccent = accentColor.computeLuminance() > 0.5
+        ? const Color(0xFF151515)
+        : Colors.white;
+    final m3Primary = SoftTokens.accentTint(dark, accentColor);
+    final m3OnPrimary = SoftTokens.m3Mono
+        ? SoftTokens.scheme(dark).onPrimary
+        : (m3Primary.computeLuminance() > 0.45
+              ? const Color(0xFF141414)
+              : Colors.white);
+    final m3Scheme = m3On
+        ? SoftTokens.scheme(dark).copyWith(
+            primary: m3Primary,
+            onPrimary: m3OnPrimary,
+            primaryContainer: SoftTokens.tonalContainer(dark, accentColor),
+            onPrimaryContainer: SoftTokens.onTonalContainer(dark, accentColor),
+          )
+        : null;
     return ThemeData(
       brightness: brightness,
       useMaterial3: true,
@@ -150,7 +169,7 @@ class AvetApp extends ConsumerWidget {
       dialogTheme: DialogThemeData(
         backgroundColor: Palette.plate(dark),
         surfaceTintColor: Colors.transparent,
-        elevation: softStyle ? 8 : 0,
+        elevation: (softStyle && !m3On) ? 8 : 0,
         shadowColor: Colors.black.withValues(alpha: dark ? .5 : .18),
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(softStyle ? 28 : 24),
@@ -205,9 +224,9 @@ class AvetApp extends ConsumerWidget {
       inputDecorationTheme: softStyle
           ? InputDecorationTheme(
               filled: true,
-              fillColor: dark
-                  ? const Color(0xFF151413)
-                  : const Color(0xFFC8C4BE),
+              fillColor: m3On
+                  ? SoftTokens.well(dark)
+                  : (dark ? const Color(0xFF151413) : const Color(0xFFC8C4BE)),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: 13,
@@ -218,7 +237,10 @@ class AvetApp extends ConsumerWidget {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(18),
-                borderSide: BorderSide(color: accentColor, width: 1.4),
+                borderSide: BorderSide(
+                  color: m3On ? m3Primary : accentColor,
+                  width: 1.4,
+                ),
               ),
               hintStyle: TextStyle(color: Palette.soft(dark)),
             )
@@ -239,41 +261,63 @@ class AvetApp extends ConsumerWidget {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? (softStyle && !dark ? const Color(0xFFF8F6F2) : Colors.white)
-              : (softStyle
-                    ? (dark ? const Color(0xFF504E4A) : const Color(0xFFF6F4F0))
-                    : Palette.soft(dark)),
+          (states) => m3On
+              ? (states.contains(WidgetState.selected)
+                    ? m3Scheme!.onPrimary
+                    : m3Scheme!.outline)
+              : (states.contains(WidgetState.selected)
+                    ? (softStyle && !dark && accentColor.computeLuminance() <= 0.5
+                          ? const Color(0xFFF8F6F2)
+                          : onAccent)
+                    : (softStyle
+                          ? (dark
+                                ? const Color(0xFF504E4A)
+                                : const Color(0xFFF6F4F0))
+                          : Palette.soft(dark))),
         ),
         trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? accentColor
-              : (softStyle
-                    ? (dark ? const Color(0xFF151413) : const Color(0xFFC2BEB7))
-                    : Colors.transparent),
+          (states) => m3On
+              ? (states.contains(WidgetState.selected)
+                    ? m3Scheme!.primary
+                    : m3Scheme!.surfaceContainerHighest)
+              : (states.contains(WidgetState.selected)
+                    ? accentColor
+                    : (softStyle
+                          ? (dark
+                                ? const Color(0xFF151413)
+                                : const Color(0xFFC2BEB7))
+                          : Colors.transparent)),
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? accentColor
-              : (softStyle
-                    ? (dark
-                          ? Colors.white.withValues(alpha: .08)
-                          : Colors.black.withValues(alpha: .06))
-                    : Palette.soft(dark)),
+          (states) => m3On
+              ? (states.contains(WidgetState.selected)
+                    ? Colors.transparent
+                    : m3Scheme!.outline)
+              : (states.contains(WidgetState.selected)
+                    ? accentColor
+                    : (softStyle
+                          ? (dark
+                                ? Colors.white.withValues(alpha: .08)
+                                : Colors.black.withValues(alpha: .06))
+                          : Palette.soft(dark))),
         ),
         thumbIcon: WidgetStateProperty.resolveWith(
-          (states) => Icon(
-            states.contains(WidgetState.selected)
-                ? Icons.check_rounded
-                : Icons.remove_rounded,
-            color: states.contains(WidgetState.selected)
-                ? accentColor
-                : (softStyle
-                      ? (dark
-                            ? const Color(0xFFBEB9B2)
-                            : const Color(0xFF6E6A63))
-                      : Palette.paper(dark)),
-          ),
+          (states) => m3On
+              ? (states.contains(WidgetState.selected)
+                    ? Icon(Icons.check_rounded, color: m3Scheme!.primary)
+                    : null)
+              : Icon(
+                  states.contains(WidgetState.selected)
+                      ? Icons.check_rounded
+                      : Icons.remove_rounded,
+                  color: states.contains(WidgetState.selected)
+                      ? accentColor
+                      : (softStyle
+                            ? (dark
+                                  ? const Color(0xFFBEB9B2)
+                                  : const Color(0xFF6E6A63))
+                            : Palette.paper(dark)),
+                ),
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -303,10 +347,12 @@ class AvetApp extends ConsumerWidget {
           ),
         ),
       ),
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: accentColor,
-        brightness: brightness,
-      ).copyWith(primary: accentColor),
+      colorScheme:
+          m3Scheme ??
+          ColorScheme.fromSeed(
+            seedColor: accentColor,
+            brightness: brightness,
+          ).copyWith(primary: accentColor),
     );
   }
 
@@ -329,6 +375,7 @@ class AvetApp extends ConsumerWidget {
           // (on mobile data the accent is a lighter shade of itself: the network shows at a glance)
           e.network == 'mobile' && e.on,
           e.rules.softAccent,
+          e.rules.sandM3,
         ),
       ),
     );
@@ -338,6 +385,12 @@ class AvetApp extends ConsumerWidget {
     Palette.tone = look.$3;
     Palette.style = look.$6;
     Palette.softAccent = look.$13;
+    final m3Idx = look.$2 < 0 ? Palette.monoAccent : look.$2;
+    final m3Mono = m3Idx == Palette.monoAccent || m3Idx == Palette.inkAccent;
+    final m3Seed = m3Mono
+        ? const Color(0xFF777777)
+        : Palette.accents[m3Idx.clamp(0, Palette.accents.length - 1)];
+    SoftTokens.syncM3(enabled: look.$14, seed: m3Seed, mono: m3Mono);
     // (the light look: flat blocks, no glass)
     Palette.depth = look.$9 ? 0 : look.$7;
     Palette.bg = look.$8;
@@ -375,6 +428,7 @@ class AvetApp extends ConsumerWidget {
           look.$8,
           look.$12,
           look.$13,
+          look.$14,
         );
         if (_lastVisualKey != null && _lastVisualKey != visualKey) {
           Frozen.invalidate();

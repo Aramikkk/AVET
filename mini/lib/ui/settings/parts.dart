@@ -64,12 +64,14 @@ class Chips<T> extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.avatar,
   });
 
   final List<T> values;
   final String Function(T) label;
   final T value;
   final ValueChanged<T> onChanged;
+  final Widget? Function(T)? avatar;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -82,6 +84,7 @@ class Chips<T> extends StatelessWidget {
         children: [
           for (final v in values)
             ChoiceChip(
+              avatar: avatar?.call(v),
               label: Text(label(v)),
               selected: v == value,
               onSelected: (_) => onChanged(v),
@@ -113,7 +116,7 @@ class Pick extends StatelessWidget {
       chosen
           ? Icons.radio_button_checked_rounded
           : Icons.radio_button_off_rounded,
-      color: chosen ? accent : soft(context),
+      color: chosen ? accentInk(context) : soft(context),
     ),
     title: Text(title),
     subtitle: note == null ? null : Text(note!),

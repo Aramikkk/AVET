@@ -237,7 +237,10 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
     final top = MediaQuery.viewPaddingOf(context).top;
     final ink = SoftTokens.ink(dark);
     final muted = SoftTokens.muted(dark);
-    final accent = Palette.mark(dark);
+    final rawAccent = Palette.mark(dark);
+    final accent = SoftTokens.m3
+        ? SoftTokens.accentTint(dark, rawAccent)
+        : rawAccent;
     final scale = MediaQuery.textScalerOf(context).scale(1);
 
     ref.listen(engineProvider.select((e) => e.error), (_, e) {
@@ -259,7 +262,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
     final frontName = frontTag == null ? null : ServerName.of(frontTag);
     final frontKey = frontTag == null ? null : _cardKey(frontTag);
     final subs = s.subs.where((x) => x.enabled).toList();
-    final auto = (s.selected?.startsWith('auto') ?? true) && _taken == null;
+    final auto =
+        ((s.selected?.startsWith('auto') ?? true) ||
+            (Engine.tempPick.value != null &&
+                Engine.tempPick.value == s.selected)) &&
+        _taken == null;
     final proto = frontTag == null
         ? null
         : s.servers
@@ -530,6 +537,202 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 .clamp(minLeft, math.max(minLeft, maxRight - pillW))
                 .toDouble();
 
+            final m3 = SoftTokens.m3;
+            final logoWidget = Semantics(
+              button: true,
+              label: 'О программе',
+              child: m3
+                  ? SoftPress(
+                      onTap: () => openAbout(context),
+                      child: Container(
+                        width: sideW,
+                        height: btnSize,
+                        decoration: ShapeDecoration(
+                          color: SoftTokens.well(dark),
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(btnSize / 2),
+                          ),
+                        ),
+                        child: Center(child: AppWordmark(height: logoH)),
+                      ),
+                    )
+                  : SoftRaised(
+                      width: sideW,
+                      height: btnSize,
+                      radius: btnSize / 2,
+                      onTap: () => openAbout(context),
+                      child: Center(child: AppWordmark(height: logoH)),
+                    ),
+            );
+            final subLabelWidget = FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text.rich(
+                chosenSpan,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                textHeightBehavior: _evenBox,
+                strutStyle: _softStrut(12.5),
+              ),
+            );
+            final rightButtons = m3
+                ? SizedBox(
+                    width: sideW,
+                    height: btnSize,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            label: 'Обновить подписки',
+                            child: SoftPress(
+                              pressedScale: 0.92,
+                              onTap: s.updating.isNotEmpty
+                                  ? null
+                                  : () => unawaited(engine.refreshAll()),
+                              child: Container(
+                                height: btnSize,
+                                decoration: BoxDecoration(
+                                  color: SoftTokens.well(dark),
+                                  borderRadius: BorderRadius.horizontal(
+                                    left: Radius.circular(btnSize / 2),
+                                    right: const Radius.circular(8),
+                                  ),
+                                ),
+                                child: Center(
+                                  child: s.updating.isNotEmpty
+                                      ? SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.1,
+                                            color: ink,
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.sync_rounded,
+                                          size: wideHeader
+                                              ? 22.0
+                                              : (narrow ? 18.5 : 20.5),
+                                          color: ink,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            label: 'Настройки',
+                            child: SoftPress(
+                              pressedScale: 0.92,
+                              onTap: () => unawaited(
+                                openPage(context, const SettingsPage()),
+                              ),
+                              child: Container(
+                                height: btnSize,
+                                decoration: BoxDecoration(
+                                  color: SoftTokens.well(dark),
+                                  borderRadius: BorderRadius.horizontal(
+                                    left: const Radius.circular(8),
+                                    right: Radius.circular(btnSize / 2),
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Icon(
+                                    Icons.settings_rounded,
+                                    size: wideHeader
+                                        ? 22.0
+                                        : (narrow ? 18.5 : 20.5),
+                                    color: ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : SoftRaised(
+                    width: sideW,
+                    height: btnSize,
+                    radius: btnSize / 2,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            label: 'Обновить подписки',
+                            child: SoftPress(
+                              pressedScale: 0.90,
+                              onTap: s.updating.isNotEmpty
+                                  ? null
+                                  : () => unawaited(engine.refreshAll()),
+                              child: SizedBox(
+                                height: btnSize,
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 2),
+                                    child: s.updating.isNotEmpty
+                                        ? SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.1,
+                                              color: ink,
+                                            ),
+                                          )
+                                        : Icon(
+                                            Icons.sync_rounded,
+                                            size: wideHeader
+                                                ? 22.0
+                                                : (narrow ? 18.5 : 20.5),
+                                            color: ink,
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: narrow ? 18 : 21,
+                          color: SoftTokens.divider(dark),
+                        ),
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            label: 'Настройки',
+                            child: SoftPress(
+                              pressedScale: 0.90,
+                              onTap: () => unawaited(
+                                openPage(context, const SettingsPage()),
+                              ),
+                              child: SizedBox(
+                                height: btnSize,
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 2),
+                                    child: Icon(
+                                      Icons.settings_rounded,
+                                      size: wideHeader
+                                          ? 22.0
+                                          : (narrow ? 18.5 : 20.5),
+                                      color: ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+
             return SizedBox(
               height: btnSize,
               child: Stack(
@@ -537,19 +740,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 children: [
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Semantics(
-                      button: true,
-                      label: 'О программе',
-                      child: SoftRaised(
-                        width: sideW,
-                        height: btnSize,
-                        radius: btnSize / 2,
-                        onTap: () => openAbout(context),
-                        child: Center(
-                          child: AppWordmark(height: logoH),
-                        ),
-                      ),
-                    ),
+                    child: logoWidget,
                   ),
                   Positioned(
                     left: clampedLeft,
@@ -558,106 +749,31 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                       child: SoftPress(
                         onTap: () =>
                             unawaited(openPage(context, subscriptionsPage())),
-                        child: SoftRaised(
-                          width: pillW,
-                          height: btnSize,
-                          radius: btnSize / 2,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text.rich(
-                                chosenSpan,
-                                maxLines: 1,
-                                textAlign: TextAlign.center,
-                                textHeightBehavior: _evenBox,
-                                strutStyle: _softStrut(12.5),
+                        child: m3
+                            ? Container(
+                                width: pillW,
+                                height: btnSize,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                color: Colors.transparent,
+                                child: Center(child: subLabelWidget),
+                              )
+                            : SoftRaised(
+                                width: pillW,
+                                height: btnSize,
+                                radius: btnSize / 2,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                child: Center(child: subLabelWidget),
                               ),
-                            ),
-                          ),
-                        ),
                       ),
                     ),
                   ),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: SoftRaised(
-                      width: sideW,
-                      height: btnSize,
-                      radius: btnSize / 2,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              button: true,
-                              label: 'Обновить подписки',
-                              child: SoftPress(
-                                pressedScale: 0.90,
-                                onTap: s.updating.isNotEmpty
-                                    ? null
-                                    : () => unawaited(engine.refreshAll()),
-                                child: SizedBox(
-                                  height: btnSize,
-                                  child: Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(left: 2),
-                                      child: s.updating.isNotEmpty
-                                          ? SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2.1,
-                                                color: ink,
-                                              ),
-                                            )
-                                          : Icon(
-                                              Icons.sync_rounded,
-                                              size: wideHeader
-                                                  ? 22.0
-                                                  : (narrow ? 18.5 : 20.5),
-                                              color: ink,
-                                            ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: narrow ? 18 : 21,
-                            color: SoftTokens.divider(dark),
-                          ),
-                          Expanded(
-                            child: Semantics(
-                              button: true,
-                              label: 'Настройки',
-                              child: SoftPress(
-                                pressedScale: 0.90,
-                                onTap: () => unawaited(
-                                  openPage(context, const SettingsPage()),
-                                ),
-                                child: SizedBox(
-                                  height: btnSize,
-                                  child: Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(right: 2),
-                                      child: Icon(
-                                        Icons.settings_rounded,
-                                        size: wideHeader
-                                            ? 22.0
-                                            : (narrow ? 18.5 : 20.5),
-                                        color: ink,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: rightButtons,
                   ),
                 ],
               ),
@@ -788,7 +904,123 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       // Reference-inspired 2-segment Soft UI pill switch (Sign in | Join -> Авто | Выбор)
       final modeToggleH = spacious ? 50.0 : 44.0;
       final modeToggleTextSz = spacious ? 13.5 : 12.5;
-      Widget serverModeToggle() => SoftRecessed(
+      Widget serverModeToggle() {
+        if (SoftTokens.m3) {
+          final tonalBg = SoftTokens.tonalContainer(dark, rawAccent);
+          final onTonal = SoftTokens.onTonalContainer(dark, rawAccent);
+          final well = SoftTokens.well(dark);
+          final fullR = modeToggleH / 2;
+          return SizedBox(
+            height: modeToggleH,
+            child: Row(
+              children: [
+                Expanded(
+                  child: SoftPress(
+                    pressedScale: 0.95,
+                    onTap: () {
+                      if (!auto && s.on) {
+                        _history.clear();
+                        setState(() => _taken = null);
+                        unawaited(
+                          engine.choose(ConfigBuilder.autoFor(s.network)),
+                        );
+                        toast('Снова автовыбор сервера');
+                      } else if (!s.on) {
+                        unawaited(showNetworkServers(context));
+                      }
+                    },
+                    child: AnimatedContainer(
+                      duration: reduceMotionNow
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
+                        color: auto ? tonalBg : well,
+                        borderRadius: auto
+                            ? BorderRadius.circular(fullR)
+                            : BorderRadius.horizontal(
+                                left: Radius.circular(fullR),
+                                right: const Radius.circular(8),
+                              ),
+                      ),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              'Авто',
+                              maxLines: 1,
+                              textHeightBehavior: _evenBox,
+                              strutStyle: _softStrut(modeToggleTextSz),
+                              style: _softText(
+                                modeToggleTextSz,
+                                auto ? onTonal : muted,
+                                weight: auto
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                letterSpacing: -0.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: SoftPress(
+                    pressedScale: 0.95,
+                    onTap: () => unawaited(
+                      s.subs.isEmpty
+                          ? openPage(context, subscriptionsPage())
+                          : showNetworkServers(context),
+                    ),
+                    child: AnimatedContainer(
+                      duration: reduceMotionNow
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
+                        color: !auto ? tonalBg : well,
+                        borderRadius: !auto
+                            ? BorderRadius.circular(fullR)
+                            : BorderRadius.horizontal(
+                                left: const Radius.circular(8),
+                                right: Radius.circular(fullR),
+                              ),
+                      ),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              auto ? 'Выбор' : manualBadge,
+                              maxLines: 1,
+                              textHeightBehavior: _evenBox,
+                              strutStyle: _softStrut(modeToggleTextSz),
+                              style: _softText(
+                                modeToggleTextSz,
+                                !auto ? onTonal : muted,
+                                weight: !auto
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                letterSpacing: -0.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return SoftRecessed(
         height: modeToggleH,
         radius: modeToggleH / 2,
         color: SoftTokens.well(dark),
@@ -884,6 +1116,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
           ],
         ),
       );
+      }
 
       final hdrRowH = spacious ? 62.0 : (compact ? 48.0 : 52.0);
       final flagSz = spacious ? 60.0 : (compact ? 46.0 : 52.0);
@@ -1005,13 +1238,17 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                                 color: s.on
                                                     ? (pingSlow
                                                           ? accent
-                                                          : (dark
-                                                                ? const Color(
-                                                                    0xFF98948E,
+                                                          : (SoftTokens.m3
+                                                                ? SoftTokens.muted(
+                                                                    dark,
                                                                   )
-                                                                : const Color(
-                                                                    0xFF6E6B65,
-                                                                  )))
+                                                                : (dark
+                                                                      ? const Color(
+                                                                          0xFF98948E,
+                                                                        )
+                                                                      : const Color(
+                                                                          0xFF6E6B65,
+                                                                        ))))
                                                     : muted,
                                                 size: spacious ? 7.0 : 6.5,
                                               ),
@@ -1080,34 +1317,74 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                 : () => unawaited(
                                     engine.probeSleepingAndFailed(),
                                   ),
-                            child: SoftRecessed(
-                              circle: true,
-                              width: boltOuter,
-                              height: boltOuter,
-                              color: SoftTokens.well(dark),
-                              padding: const EdgeInsets.all(7),
-                              child: SoftRaised(
-                                circle: true,
-                                width: boltInner,
-                                height: boltInner,
-                                child: Center(
-                                  child: running
-                                      ? SizedBox(
-                                          width: spacious ? 19 : 17,
-                                          height: spacious ? 19 : 17,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.2,
-                                            color: accent,
-                                          ),
-                                        )
-                                      : Icon(
-                                          Icons.bolt_rounded,
-                                          size: spacious ? 23 : 21,
-                                          color: s.on ? accent : muted,
-                                        ),
-                                ),
-                              ),
-                            ),
+                            child: SoftTokens.m3
+                                ? Container(
+                                    width: boltOuter,
+                                    height: boltOuter,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: s.on
+                                          ? SoftTokens.tonalContainer(
+                                              dark,
+                                              rawAccent,
+                                            )
+                                          : SoftTokens.well(dark),
+                                    ),
+                                    child: Center(
+                                      child: running
+                                          ? SizedBox(
+                                              width: spacious ? 19 : 17,
+                                              height: spacious ? 19 : 17,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.2,
+                                                color:
+                                                    SoftTokens.onTonalContainer(
+                                                      dark,
+                                                      rawAccent,
+                                                    ),
+                                              ),
+                                            )
+                                          : Icon(
+                                              Icons.bolt_rounded,
+                                              size: spacious ? 24 : 22,
+                                              color: s.on
+                                                  ? SoftTokens.onTonalContainer(
+                                                      dark,
+                                                      rawAccent,
+                                                    )
+                                                  : muted,
+                                            ),
+                                    ),
+                                  )
+                                : SoftRecessed(
+                                    circle: true,
+                                    width: boltOuter,
+                                    height: boltOuter,
+                                    color: SoftTokens.well(dark),
+                                    padding: const EdgeInsets.all(7),
+                                    child: SoftRaised(
+                                      circle: true,
+                                      width: boltInner,
+                                      height: boltInner,
+                                      child: Center(
+                                        child: running
+                                            ? SizedBox(
+                                                width: spacious ? 19 : 17,
+                                                height: spacious ? 19 : 17,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2.2,
+                                                      color: accent,
+                                                    ),
+                                              )
+                                            : Icon(
+                                                Icons.bolt_rounded,
+                                                size: spacious ? 23 : 21,
+                                                color: s.on ? accent : muted,
+                                              ),
+                                      ),
+                                    ),
+                                  ),
                           ),
                         ),
                       ),
@@ -1198,7 +1475,10 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                     ),
                                     if (centerToggleStack)
                                       const SizedBox(height: 7),
-                                    serverModeToggle(),
+                                    ValueListenableBuilder<String?>(
+                                      valueListenable: Engine.tempPick,
+                                      builder: (_, _, _) => serverModeToggle(),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1447,78 +1727,134 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       VoidCallback onTap, {
       bool spacious = false,
     }) {
-      final pillH = spacious ? 48.0 : 42.0;
       final labelSz = spacious ? 13.5 : 12.5;
-      final inner = FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedContainer(
-                duration: reduceMotionNow
-                    ? Duration.zero
-                    : const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                child: Icon(
-                  icon,
-                  size: spacious ? 16.0 : 14.5,
-                  color: active ? accent : muted.withValues(alpha: .78),
-                ),
-              ),
-              const SizedBox(width: 5.5),
-              AnimatedDefaultTextStyle(
-                duration: reduceMotionNow
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                style: _softText(
-                  labelSz,
-                  active ? ink : muted,
-                  weight: active ? FontWeight.w700 : FontWeight.w600,
-                  letterSpacing: -0.1,
-                ),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  textHeightBehavior: _evenBox,
-                  strutStyle: _softStrut(labelSz),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      return Expanded(
-        child: SoftPress(
-          pressedScale: 0.95,
-          onTap: onTap,
-          child: AnimatedSwitcher(
-            duration: reduceMotionNow
-                ? Duration.zero
-                : const Duration(milliseconds: 260),
-            switchInCurve: const Cubic(0.26, 1.12, 0.36, 1.0),
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.90, end: 1.0).animate(anim),
-                child: child,
+      final iconSz = spacious ? 21.0 : 19.0;
+      if (SoftTokens.m3) {
+        final onTonal = SoftTokens.onTonalContainer(dark, rawAccent);
+        return Expanded(
+          child: SoftPress(
+            pressedScale: 0.94,
+            onTap: onTap,
+            child: Container(
+              color: Colors.transparent,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: reduceMotionNow
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: active
+                        ? (spacious ? 60.0 : 54.0)
+                        : (spacious ? 42.0 : 38.0),
+                    height: spacious ? 30.0 : 28.0,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? SoftTokens.tonalContainer(dark, rawAccent)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        icon,
+                        size: spacious ? 19.0 : 17.5,
+                        color: active ? onTonal : muted.withValues(alpha: .82),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: spacious ? 5.0 : 4.0),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: AnimatedDefaultTextStyle(
+                      duration: reduceMotionNow
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      style: _softText(
+                        labelSz,
+                        active ? ink : muted,
+                        weight: active ? FontWeight.w700 : FontWeight.w500,
+                        letterSpacing: -0.1,
+                      ),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        textHeightBehavior: _evenBox,
+                        strutStyle: _softStrut(labelSz),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: active
-                ? SoftPill(
-                    key: const ValueKey('mode-on'),
-                    height: pillH,
-                    radius: pillH / 2,
-                    child: inner,
-                  )
-                : SizedBox(
-                    key: const ValueKey('mode-off'),
-                    height: pillH,
-                    child: Center(child: inner),
+          ),
+        );
+      }
+      return Expanded(
+        child: SoftPress(
+          pressedScale: 0.94,
+          onTap: onTap,
+          child: Container(
+            color: Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TweenAnimationBuilder<Color?>(
+                  duration: reduceMotionNow
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  tween: ColorTween(
+                    end: active ? accent : muted.withValues(alpha: .82),
                   ),
+                  builder: (context, color, _) => Icon(
+                    icon,
+                    size: iconSz,
+                    color: color,
+                  ),
+                ),
+                SizedBox(height: spacious ? 6.0 : 5.0),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AnimatedDefaultTextStyle(
+                    duration: reduceMotionNow
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    style: _softText(
+                      labelSz,
+                      active ? ink : muted,
+                      weight: active ? FontWeight.w700 : FontWeight.w500,
+                      letterSpacing: -0.1,
+                    ),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      textHeightBehavior: _evenBox,
+                      strutStyle: _softStrut(labelSz),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5.0),
+                AnimatedContainer(
+                  duration: reduceMotionNow
+                      ? Duration.zero
+                      : const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  width: active ? (spacious ? 24.0 : 20.0) : 0.0,
+                  height: 3.0,
+                  decoration: BoxDecoration(
+                    color: active ? accent : accent.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1548,7 +1884,13 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
               ? muted.withValues(alpha: .5)
               : (isVpn
                     ? accent
-                    : (dark ? const Color(0xFF8C8882) : const Color(0xFF6E6B65)));
+                    : (SoftTokens.m3
+                          ? (dark
+                                ? const Color(0xFF888888)
+                                : const Color(0xFF6B6B6B))
+                          : (dark
+                                ? const Color(0xFF8C8882)
+                                : const Color(0xFF6E6B65))));
           final align = isVpn
               ? CrossAxisAlignment.start
               : CrossAxisAlignment.end;
@@ -1695,84 +2037,91 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         },
       );
 
-      final trackH = spacious ? 56.0 : 48.0;
-      final modesTrack = SoftRecessed(
-        height: trackH,
-        radius: trackH / 2,
-        color: SoftTokens.well(dark),
-        padding: const EdgeInsets.all(4),
-        child: Row(
-          children: [
-            if (defaultTargetPlatform == TargetPlatform.windows)
+      final hPad = panoramic
+          ? 16.0
+          : (spacious ? 24.0 : (expandCard ? 18.0 : 15.0));
+      final tPad = panoramic
+          ? 12.0
+          : (spacious ? 16.0 : (expandCard ? 14.0 : 12.0));
+      final modesTrack = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (defaultTargetPlatform == TargetPlatform.windows)
+                modeTab(
+                  'Игры',
+                  Icons.sports_esports_rounded,
+                  s.rules.games,
+                  () {
+                    toast(gamesSaid(s.rules));
+                    engine.setRules(s.rules.copyWith(games: !s.rules.games));
+                    unawaited(restartIfOn());
+                  },
+                  spacious: spacious,
+                )
+              else
+                modeTab(
+                  'Раздача',
+                  Icons.wifi_tethering_rounded,
+                  s.rules.sharing,
+                  () {
+                    if (s.rules.sharing) {
+                      toast('Раздача выключена');
+                    } else {
+                      toast(
+                        'Раздача включена',
+                        seconds: 10,
+                        big: '${s.rules.sharePort}',
+                        bigLabel: 'ПОРТ ПРОКСИ',
+                      );
+                    }
+                    engine.setRules(
+                      s.rules.copyWith(sharing: !s.rules.sharing),
+                    );
+                    unawaited(restartIfOn());
+                  },
+                  spacious: spacious,
+                ),
               modeTab(
-                'Игры',
-                Icons.sports_esports_rounded,
-                s.rules.games,
-                () {
-                  toast(gamesSaid(s.rules));
-                  engine.setRules(s.rules.copyWith(games: !s.rules.games));
-                  unawaited(restartIfOn());
+                'Суперлайт',
+                Icons.eco_rounded,
+                s.rules.superLight,
+                () async {
+                  void change() => engine.setRules(
+                    s.rules.copyWith(superLight: !s.rules.superLight),
+                  );
+                  final motion = swapMotion;
+                  if (motion != null) {
+                    await motion(change, work: restartIfOn);
+                  } else {
+                    change();
+                    unawaited(restartIfOn());
+                  }
                 },
                 spacious: spacious,
-              )
-            else
+              ),
               modeTab(
-                'Раздача',
-                Icons.wifi_tethering_rounded,
-                s.rules.sharing,
+                'Глобально',
+                Icons.public_rounded,
+                s.rules.global,
                 () {
-                  if (s.rules.sharing) {
-                    toast('Раздача выключена');
-                  } else {
-                    toast(
-                      'Раздача включена',
-                      seconds: 10,
-                      big: '${s.rules.sharePort}',
-                      bigLabel: 'ПОРТ ПРОКСИ',
-                    );
-                  }
-                  engine.setRules(
-                    s.rules.copyWith(sharing: !s.rules.sharing),
+                  toast(
+                    s.rules.global
+                        ? 'Глобальный режим выключен'
+                        : 'Глобальный режим включён: всё через VPN',
                   );
+                  engine.setRules(s.rules.copyWith(global: !s.rules.global));
                   unawaited(restartIfOn());
                 },
                 spacious: spacious,
               ),
-            modeTab(
-              'Суперлайт',
-              Icons.eco_rounded,
-              s.rules.superLight,
-              () async {
-                void change() => engine.setRules(
-                  s.rules.copyWith(superLight: !s.rules.superLight),
-                );
-                final motion = swapMotion;
-                if (motion != null) {
-                  await motion(change, work: restartIfOn);
-                } else {
-                  change();
-                  unawaited(restartIfOn());
-                }
-              },
-              spacious: spacious,
-            ),
-            modeTab(
-              'Глобально',
-              Icons.public_rounded,
-              s.rules.global,
-              () {
-                toast(
-                  s.rules.global
-                      ? 'Глобальный режим выключен'
-                      : 'Глобальный режим включён: всё через VPN',
-                );
-                engine.setRules(s.rules.copyWith(global: !s.rules.global));
-                unawaited(restartIfOn());
-              },
-              spacious: spacious,
-            ),
-          ],
-        ),
+            ],
+          ),
+          SizedBox(height: spacious ? 8.0 : 6.0),
+          Container(height: 1, color: SoftTokens.divider(dark)),
+        ],
       );
 
       final shareAnimated = AnimatedSize(
@@ -1799,7 +2148,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
         size: sz,
         on: s.on,
         connecting: s.phase == Phase.connecting,
-        accent: accent,
+        accent: SoftTokens.m3 ? rawAccent : accent,
         progress: arcProgress,
         onTap: () => unawaited(engine.toggle()),
       );
@@ -1811,16 +2160,13 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
             radius: 34,
             borderRadius: cardRadius,
             strong: true,
-            padding: EdgeInsets.all(
-              panoramic ? 16 : (spacious ? 24 : (expandCard ? 18 : 15)),
-            ),
+            padding: EdgeInsets.fromLTRB(hPad, tPad, hPad, hPad),
             child: panoramic
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // as on the phone: the modes on top, the button with the speeds beside it centred below
                       modesTrack,
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       shareAnimated,
                       Expanded(
                         child: LayoutBuilder(
@@ -1869,10 +2215,8 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // the modes on top, the button with the speeds below, centred in what is left: the gap above the
-                      // button and the one under it are equal (the gap after the track matches the block's padding)
                       modesTrack,
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 12),
                       shareAnimated,
                       Expanded(
                         child: LayoutBuilder(
@@ -1949,7 +2293,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           modesTrack,
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 12),
                           shareAnimated,
                           SizedBox(
                             height: finalDial,

@@ -74,11 +74,17 @@ class Rescue(private val service: AvetService) {
     /** The while on a server taken is over: the choice goes back to Auto. */
     private fun giveBack() {
         val t = readTemp() ?: return
+        val live = chosen()
+        if (live.isEmpty()) return
+        if (live != t.first) {
+            temp.delete()
+            return
+        }
         if (System.currentTimeMillis() < t.second) return
+        val target = t.third.takeIf { it.startsWith("auto") && it != "auto-" } ?: "auto-wifi"
+        service.choose(target)
         temp.delete()
-        if (chosen() != t.first) return
-        service.choose(t.third)
-        Diag.log("I service: the while on ${t.first} is over, back to ${t.third}")
+        Diag.log("I service: the while on ${t.first} is over, back to $target")
     }
 
     /** The connections through the VPN, without the app's own. */

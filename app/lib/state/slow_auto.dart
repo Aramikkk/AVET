@@ -1,5 +1,48 @@
 import 'package:avet/core/control.dart';
 
+typedef TempPickRecord = ({String tag, DateTime until, String? auto});
+
+/// Reconciles a temporary server pick against the live core selection instead of cached UI state.
+Future<void> reconcileTempPick({
+  required TempPickRecord? Function() read,
+  required Future<String?> Function() liveSelected,
+  required Future<void> Function(String auto) chooseAuto,
+  required void Function() clear,
+  void Function(String live)? onLive,
+  required String Function(String? savedAuto) fallbackAuto,
+  void Function(String)? log,
+  DateTime? now,
+}) async {
+  final t = read();
+  if (t == null) return;
+  final String? live;
+  try {
+    live = await liveSelected();
+  } catch (_) {
+    return;
+  }
+  if (live == null || live.isEmpty) return;
+  final cur = read();
+  if (cur == null || cur.tag != t.tag) return;
+  if (live != cur.tag) {
+    clear();
+    return;
+  }
+  onLive?.call(live);
+  if ((now ?? DateTime.now()).isBefore(cur.until)) return;
+  final target = fallbackAuto(cur.auto);
+  try {
+    await chooseAuto(target);
+  } catch (_) {
+    return;
+  }
+  final after = read();
+  if (after != null && after.tag == cur.tag && after.until == cur.until) {
+    clear();
+  }
+  log?.call('ping: the while on ${cur.tag} is over, back to $target');
+}
+
 /// Compare only live members of the active Auto group. No polling while healthy.
 class SlowAuto {
   int _slow = 0, _verySlow = 0;

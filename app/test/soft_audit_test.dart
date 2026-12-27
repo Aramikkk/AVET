@@ -5,6 +5,7 @@ import 'package:avet/state/engine.dart';
 import 'package:avet/ui/branch_swiper.dart';
 import 'package:avet/ui/home_soft.dart';
 import 'package:avet/ui/soft_ui.dart';
+import 'package:avet/ui/stats_page.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/wordmark.dart';
 import 'package:flutter/material.dart';
@@ -707,7 +708,7 @@ void main() {
                 modeY,
                 lessThan(dialY),
                 reason:
-                    'Modes track must sit above SoftDial at $size x$scale (spd=$spd)',
+                    'Modes strip must sit above SoftDial at $size x$scale (spd=$spd)',
               );
               expect(find.text('ЧЕРЕЗ VPN'), findsOneWidget);
               expect(find.text('НАПРЯМУЮ'), findsOneWidget);
@@ -716,6 +717,189 @@ void main() {
         }
       } finally {
         FlutterError.onError = oldErr;
+      }
+
+      expect(problems, isEmpty, reason: problems.join('\n---\n'));
+    },
+  );
+
+  testWidgets(
+    'RuleSettings.sandM3 persists and SoftHome/StatsPage render cleanly in M3 mode',
+    (tester) async {
+      const fresh = RuleSettings();
+      expect(fresh.sandM3, isTrue);
+      expect(fresh.accent, Palette.monoAccent);
+      expect(RuleSettings.fromJson(fresh.toJson()).sandM3, isTrue);
+      const off = RuleSettings(style: 4, sandM3: false);
+      expect(RuleSettings.fromJson(off.toJson()).sandM3, isFalse);
+
+      final prevStyle = Palette.style;
+      final prevM3 = SoftTokens.m3;
+      final prevMono = SoftTokens.m3Mono;
+      final oldErr = FlutterError.onError;
+      final problems = <String>[];
+      FlutterError.onError = (details) {
+        problems.add(details.exceptionAsString());
+      };
+
+      try {
+        Palette.style = 4;
+        SoftTokens.syncM3(
+          enabled: true,
+          seed: const Color(0xFF777777),
+          mono: true,
+        );
+        final monoDarkBg = SoftTokens.bg(true);
+        final monoLightBg = SoftTokens.bg(false);
+        final monoDarkSlab = SoftTokens.slab(true);
+        final monoLightSlab = SoftTokens.slab(false);
+        final monoDarkTonal = SoftTokens.tonalContainer(
+          true,
+          const Color(0xFFF2F2EE),
+        );
+        final monoLightTonal = SoftTokens.tonalContainer(
+          false,
+          const Color(0xFF111111),
+        );
+
+        SoftTokens.syncM3(
+          enabled: true,
+          seed: const Color(0xFFE25B3C),
+          mono: false,
+        );
+        expect(SoftTokens.bg(true), equals(monoDarkBg));
+        expect(SoftTokens.bg(false), equals(monoLightBg));
+        expect(SoftTokens.slab(true), equals(monoDarkSlab));
+        expect(SoftTokens.slab(false), equals(monoLightSlab));
+        final terraDarkTonal = SoftTokens.tonalContainer(
+          true,
+          const Color(0xFFE25B3C),
+        );
+        final terraLightTonal = SoftTokens.tonalContainer(
+          false,
+          const Color(0xFFE25B3C),
+        );
+        expect(terraDarkTonal, isNot(equals(monoDarkTonal)));
+        expect(terraLightTonal, isNot(equals(monoLightTonal)));
+
+        SoftTokens.syncM3(
+          enabled: true,
+          seed: const Color(0xFF9B59B6),
+          mono: false,
+        );
+        expect(SoftTokens.bg(true), equals(monoDarkBg));
+        expect(SoftTokens.bg(false), equals(monoLightBg));
+        expect(SoftTokens.slab(true), equals(monoDarkSlab));
+        expect(SoftTokens.slab(false), equals(monoLightSlab));
+        final purpleDarkTonal = SoftTokens.tonalContainer(
+          true,
+          const Color(0xFF9B59B6),
+        );
+        final purpleLightTonal = SoftTokens.tonalContainer(
+          false,
+          const Color(0xFF9B59B6),
+        );
+        expect(purpleDarkTonal, isNot(equals(terraDarkTonal)));
+        expect(purpleLightTonal, isNot(equals(terraLightTonal)));
+
+        // Every visible accent must meet WCAG AA (>= 4.5:1) via accentTint on dark #1F1F1F and light #FFFFFF slabs.
+        double contrast(Color a, Color b) {
+          final l1 = a.computeLuminance();
+          final l2 = b.computeLuminance();
+          return (l1 > l2 ? l1 + 0.05 : l2 + 0.05) /
+              (l1 > l2 ? l2 + 0.05 : l1 + 0.05);
+        }
+
+        for (var i = 0; i < Palette.accents.length; i++) {
+          if (Palette.hiddenAccents.contains(i)) continue;
+          final isMono = i == Palette.monoAccent || i == Palette.inkAccent;
+          SoftTokens.syncM3(
+            enabled: true,
+            seed: isMono ? const Color(0xFF777777) : Palette.accents[i],
+            mono: isMono,
+          );
+          final dTint = SoftTokens.accentTint(
+            true,
+            Palette.accentFor(i, 4, true),
+          );
+          final lTint = SoftTokens.accentTint(
+            false,
+            Palette.accentFor(i, 4, false),
+          );
+          expect(
+            contrast(dTint, const Color(0xFF1F1F1F)),
+            greaterThanOrEqualTo(4.5),
+            reason: 'Dark M3 contrast too low for accent #$i (${Palette.accentNames[i]})',
+          );
+          expect(
+            contrast(lTint, Colors.white),
+            greaterThanOrEqualTo(4.5),
+            reason: 'Light M3 contrast too low for accent #$i (${Palette.accentNames[i]})',
+          );
+        }
+
+        for (final monoMode in [true, false]) {
+          SoftTokens.syncM3(
+            enabled: true,
+            seed: monoMode
+                ? const Color(0xFF777777)
+                : const Color(0xFFE25B3C),
+            mono: monoMode,
+          );
+          for (final brightness in [Brightness.dark, Brightness.light]) {
+            for (final size in [const Size(390, 844), const Size(740, 820)]) {
+              tester.view.devicePixelRatio = 1.0;
+              tester.view.physicalSize = size;
+              addTearDown(() {
+                tester.view.resetPhysicalSize();
+                tester.view.resetDevicePixelRatio();
+              });
+              for (final page in <Widget>[
+                const SoftHome(),
+                const StatsPage(),
+              ]) {
+                await tester.pumpWidget(
+                  ProviderScope(
+                    overrides: [
+                      engineProvider.overrideWith(
+                        () => _SoftFakeEngine(
+                          subsList: [
+                            SubInfo(
+                              'https://example.com/sub',
+                              title: 'SIGMA',
+                              expire: DateTime.now().add(
+                                const Duration(days: 64),
+                              ),
+                            ),
+                          ],
+                          sinceOffset: const Duration(hours: 2),
+                          pingsList: const [58, 66, 72, 64],
+                          currentPing: 64,
+                        ),
+                      ),
+                    ],
+                    child: MaterialApp(
+                      theme: ThemeData(
+                        brightness: brightness,
+                        fontFamily: 'Manrope',
+                      ),
+                      home: Scaffold(body: page),
+                    ),
+                  ),
+                );
+                await tester.pump(const Duration(milliseconds: 250));
+              }
+            }
+          }
+        }
+      } finally {
+        FlutterError.onError = oldErr;
+        Palette.style = prevStyle;
+        SoftTokens.syncM3(
+          enabled: prevM3,
+          seed: const Color(0xFF777777),
+          mono: prevMono,
+        );
       }
 
       expect(problems, isEmpty, reason: problems.join('\n---\n'));

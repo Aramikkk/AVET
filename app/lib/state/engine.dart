@@ -98,14 +98,15 @@ class RuleSettings {
     this.mtu = 0,
     this.dots = true,
     this.softAccent = false,
+    this.sandM3 = true,
     this.miniLook = 0,
     this.hidden = const ['BY', 'RU', 'EU', 'SO'],
     this.hiddenLte = const ['RU', 'KZ', 'BY'],
     this.hiddenSpare = const ['RU', 'BY', 'KZ'],
     this.pinned = const [],
     this.boot = true,
-    // (a new install: Sand in terracotta; the other looks keep the author's own, Mosaic in mint over its mosaic sheet)
-    this.accent = 48,
+    // (a new install: Sand with Material 3 and no accent; the other looks keep the author's own)
+    this.accent = 36,
     this.paperTone = 2,
     this.dns = 6,
     this.stack = 'mixed',
@@ -270,6 +271,9 @@ class RuleSettings {
   /// the accent in its softer shade (Atlas): less saturated, a touch nearer the middle in lightness
   final bool softAccent;
 
+  /// Material 3 Expressive tonal finish for the Sand style (flat matte layers, connected buttons, floating dock)
+  final bool sandM3;
+
   /// the look of AVET Mini (its own list of sheets and accents; 0 the glass)
   final int miniLook;
 
@@ -348,7 +352,7 @@ class RuleSettings {
     1: [3, 15, 2],
     2: [3, 11, 2],
     3: [0, 18, 2],
-    4: [0, 48, 2],
+    4: [0, 36, 2],
   };
 
   /// "The world without Russia and Belarus": those two switched off (or back on) in the lists of both networks.
@@ -622,6 +626,7 @@ class RuleSettings {
     int? mtu,
     bool? dots,
     bool? softAccent,
+    bool? sandM3,
     int? miniLook,
     List<String>? hidden,
     List<String>? hiddenLte,
@@ -727,6 +732,7 @@ class RuleSettings {
     mtu: mtu ?? this.mtu,
     dots: dots ?? this.dots,
     softAccent: softAccent ?? this.softAccent,
+    sandM3: sandM3 ?? this.sandM3,
     miniLook: miniLook ?? this.miniLook,
     hidden: hidden ?? this.hidden,
     hiddenLte: hiddenLte ?? this.hiddenLte,
@@ -867,6 +873,7 @@ class RuleSettings {
     'mtu': mtu,
     'dots': dots,
     'softAccent': softAccent,
+    'sandM3': sandM3,
     'miniLook': miniLook,
     'hidden': hidden,
     'hiddenLte': hiddenLte,
@@ -990,7 +997,8 @@ class RuleSettings {
     mtu: r['mtu'] as int? ?? 0,
     dots: r['dots'] != false,
     softAccent: r['softAccent'] == true,
-    miniLook: (r['miniLook'] as int? ?? 0).clamp(0, 4),
+    sandM3: r['sandM3'] == true,
+    miniLook: (r['miniLook'] as int? ?? 0).clamp(0, 9),
     // (before 'regionV' 2 "without Russia and Belarus" took them out over the countries' switches, on Wi-Fi and on mobile
     // data alike: on Wi-Fi it is the switches now, so they are switched off there as they were)
     hidden: [
@@ -1963,6 +1971,7 @@ class Engine extends Notifier<EngineState> {
     _sessionSecret = secret;
     _answered = false;
     flows.reset();
+    _readTemp();
     diag('takeover: the service was running');
     // the session goes on where the closed app left it: the time since the start, the ping history, the flows
     final saved = _readSession(secret);
@@ -3184,10 +3193,11 @@ class Engine extends Notifier<EngineState> {
 
   void setRules(RuleSettings rules) {
     rules = hold?.call(rules) ?? rules;
-    final limitChanged = rules.subLimit != state.rules.subLimit;
-    final toSuperLight = rules.superLight && !state.rules.superLight;
+    final prev = state.rules;
+    final limitChanged = rules.subLimit != prev.subLimit;
+    final toSuperLight = rules.superLight && !prev.superLight;
     if (defaultTargetPlatform == TargetPlatform.windows &&
-        rules.pcAutostart != state.rules.pcAutostart) {
+        rules.pcAutostart != prev.pcAutostart) {
       unawaited(_autostart(rules.pcAutostart));
     }
     state = state.copyWith(rules: rules);
@@ -3197,11 +3207,12 @@ class Engine extends Notifier<EngineState> {
       state = state.copyWith(exitIp: '');
     }
     // (the limit of the servers of a subscription: the lists are made anew; the tunnel starts again if the servers are others)
-    final widgetLookChanged = rules.accent != state.rules.accent ||
-        rules.tintIcon != state.rules.tintIcon ||
-        rules.style != state.rules.style ||
-        rules.theme != state.rules.theme ||
-        rules.paperTone != state.rules.paperTone;
+    final widgetLookChanged = rules.accent != prev.accent ||
+        rules.tintIcon != prev.tintIcon ||
+        rules.style != prev.style ||
+        rules.theme != prev.theme ||
+        rules.paperTone != prev.paperTone ||
+        rules.sandM3 != prev.sandM3;
     if (limitChanged) _apply(state.subs);
     _rulesFile.writeAsStringSync(jsonEncode(rules.toJson()));
     unawaited(syncIcon());
@@ -3261,7 +3272,7 @@ class Engine extends Notifier<EngineState> {
         : (r.accent >= 0
               ? r.accent
               : (r.style == 4
-                    ? 48 // terracotta (Palette.terracottaAccent)
+                    ? 36 // monoAccent (Palette.monoAccent)
                     : (r.style >= 1 ? 18 : 0)));
     if (want == _iconShown) return;
     _iconShown = want;
@@ -3426,6 +3437,8 @@ class Engine extends Notifier<EngineState> {
 
   Future<void> stop() async {
     _stoppedAt = DateTime.now();
+    _temp = null;
+    _writeTemp();
     await _vpn.invokeMethod('stop');
     _stopLive();
     history?.save(force: true);
@@ -3556,6 +3569,8 @@ class Engine extends Notifier<EngineState> {
   /// readings stay as they were until the new ones come, and the phase goes from on to connecting, never to off.
   Future<void> restart() async {
     if (state.phase == Phase.off) return start();
+    _temp = null;
+    _writeTemp();
     await _vpn.invokeMethod('stop');
     _stopLive();
     history?.save(force: true);
@@ -3673,7 +3688,17 @@ class Engine extends Notifier<EngineState> {
     }
     state = state.copyWith(phase: Phase.connecting, error: null);
     if (await _vpn.invokeMethod<bool>('prepare') != true) {
-      state = state.copyWith(phase: Phase.off, error: 'Нет разрешения на VPN');
+      var blockedByAlwaysOn = false;
+      try {
+        blockedByAlwaysOn =
+            await _vpn.invokeMethod<bool>('prepareBlockedByAlwaysOn') == true;
+      } catch (_) {}
+      state = state.copyWith(
+        phase: Phase.off,
+        error: blockedByAlwaysOn
+            ? 'У другого VPN включена «Постоянная VPN» — выключите её в настройках Android'
+            : 'Нет разрешения на VPN',
+      );
       return;
     }
     final secret = List.generate(
@@ -4874,7 +4899,7 @@ class Engine extends Notifier<EngineState> {
             return (tag: t.tag, group: ConfigBuilder.autoFor(net));
           },
           save: (pick, group, until) {
-            _temp = (tag: pick, until: until);
+            _temp = (tag: pick, until: until, auto: group);
             _writeTemp();
             state = state.copyWith(selected: pick);
             _probeClient?.close();
@@ -5148,13 +5173,14 @@ class Engine extends Notifier<EngineState> {
   /// The server the app chose for a while instead of a silent one (and until when): Auto's choice still, not one made by
   /// hand. Kept in a file: the screen made anew (the app closed, the phone folded) lost the timer that gave the choice
   /// back to Auto, and the bypass taken for ten minutes stayed for good, as if chosen by hand, silent too.
-  ({String tag, DateTime until})? _temp;
+  TempPickRecord? _temp;
+  bool _checkingTemp = false;
 
   File? get _tempFile => _dir == null ? null : File('$_dir/temp_pick');
 
   /// (read anew every time: the background service writes it too)
   void _readTemp() {
-    ({String tag, DateTime until})? read;
+    TempPickRecord? read;
     try {
       final f = _tempFile;
       final lines = f != null && f.existsSync()
@@ -5164,6 +5190,7 @@ class Engine extends Notifier<EngineState> {
         read = (
           tag: lines[0],
           until: DateTime.fromMillisecondsSinceEpoch(int.parse(lines[1])),
+          auto: lines.length > 2 && lines[2].isNotEmpty ? lines[2] : null,
         );
       }
     } catch (_) {}
@@ -5181,7 +5208,7 @@ class Engine extends Notifier<EngineState> {
         if (f.existsSync()) f.deleteSync();
       } else {
         f.writeAsStringSync(
-          '${t.tag}\n${t.until.millisecondsSinceEpoch}\n${ConfigBuilder.autoFor(state.network)}',
+          '${t.tag}\n${t.until.millisecondsSinceEpoch}\n${t.auto ?? ConfigBuilder.autoFor(state.network)}',
         );
       }
     } catch (_) {}
@@ -5196,19 +5223,46 @@ class Engine extends Notifier<EngineState> {
 
   /// The while is over (or the user chose another): the choice goes back to Auto.
   Future<void> _checkTemp() async {
-    _readTemp();
-    final t = _temp;
-    if (t == null || !state.on || state.selected == null) return;
-    if (state.selected != t.tag) {
-      _temp = null;
-      _writeTemp();
-      return;
+    final c = _control;
+    if (_checkingTemp || !state.on || c == null) return;
+    _checkingTemp = true;
+    try {
+      await reconcileTempPick(
+        read: () {
+          _readTemp();
+          return _temp;
+        },
+        liveSelected: () async {
+          if (c != _control || !state.on) return null;
+          final raw = await c.call('GET', '/proxies/select');
+          return raw is Map ? raw['now'] as String? : null;
+        },
+        onLive: (live) {
+          if (state.on && c == _control && state.selected != live) {
+            state = state.copyWith(selected: live);
+          }
+        },
+        clear: () {
+          _temp = null;
+          _writeTemp();
+        },
+        fallbackAuto: (_) => ConfigBuilder.autoFor(state.network),
+        chooseAuto: (target) async {
+          if (!state.on || c != _control) throw StateError('inactive');
+          await c.choose(target);
+          if (state.on && c == _control) {
+            bolted.value = null;
+            state = state.copyWith(selected: target);
+            _probeClient?.close();
+            _probeClient = null;
+            unawaited(_refresh());
+          }
+        },
+        log: diag,
+      );
+    } finally {
+      _checkingTemp = false;
     }
-    if (DateTime.now().isBefore(t.until)) return;
-    _temp = null;
-    _writeTemp();
-    diag('ping: the while on ${t.tag} is over, back to Auto');
-    await choose(ConfigBuilder.autoFor(state.network));
   }
 
   Future<void> _leaveSilent(String silent) async {
@@ -5235,6 +5289,7 @@ class Engine extends Notifier<EngineState> {
     _temp = (
       tag: pick.tag,
       until: DateTime.now().add(const Duration(minutes: 10)),
+      auto: ConfigBuilder.autoFor(state.network),
     );
     _writeTemp();
     toast(
@@ -5841,11 +5896,9 @@ class Engine extends Notifier<EngineState> {
     diag('choose: $tag${bolt ? ' (bolt)' : ''}, was ${state.selected}');
     // shown at once (the screen waited for the core's answer and the next look: "Вручную" stayed on and was tapped again)
     state = state.copyWith(selected: tag);
-    if (tag.startsWith('auto')) {
-      // (the choice is Auto's again: a server the app took in its place for a while is not kept)
-      _temp = null;
-      _writeTemp();
-    }
+    // Any explicit user choice (Auto or manual) clears a temporary SlowAuto pick so it is never reverted later.
+    _temp = null;
+    _writeTemp();
     await _control?.choose(tag);
     // a server picked by hand is a strong sign of the country the user wants: the smart choice learns from it
     if (!tag.startsWith('auto')) {

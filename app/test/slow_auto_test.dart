@@ -215,4 +215,145 @@ void main() {
     expect(Engine.siteNeedsRetest(1200, 2), isTrue);
     expect(Engine.siteNeedsRetest(180, 0), isFalse);
   });
+
+  group('reconcileTempPick', () {
+    final now = DateTime(2026, 12, 27, 10, 12);
+
+    test('preserves active temp pick and syncs stale UI state from live core', () async {
+      TempPickRecord? stored = (
+        tag: 'SE',
+        until: now.add(const Duration(minutes: 10)),
+        auto: 'auto-wifi',
+      );
+      String? synced;
+      String? chosen;
+      var cleared = false;
+
+      await reconcileTempPick(
+        read: () => stored,
+        liveSelected: () async => 'SE',
+        onLive: (live) => synced = live,
+        chooseAuto: (auto) async => chosen = auto,
+        clear: () {
+          cleared = true;
+          stored = null;
+        },
+        fallbackAuto: (saved) => saved ?? 'auto',
+        now: now,
+      );
+
+      expect(cleared, isFalse);
+      expect(stored, isNotNull);
+      expect(chosen, isNull);
+      expect(synced, 'SE');
+    });
+
+    test('clears temp pick when live core selection changed manually', () async {
+      TempPickRecord? stored = (
+        tag: 'SE',
+        until: now.add(const Duration(minutes: 10)),
+        auto: 'auto-wifi',
+      );
+      String? chosen;
+      var cleared = false;
+
+      await reconcileTempPick(
+        read: () => stored,
+        liveSelected: () async => 'DE',
+        chooseAuto: (auto) async => chosen = auto,
+        clear: () {
+          cleared = true;
+          stored = null;
+        },
+        fallbackAuto: (saved) => saved ?? 'auto',
+        now: now,
+      );
+
+      expect(cleared, isTrue);
+      expect(stored, isNull);
+      expect(chosen, isNull);
+    });
+
+    test('returns expired temp pick to auto, clears it, and logs', () async {
+      TempPickRecord? stored = (
+        tag: 'SE',
+        until: now.subtract(const Duration(minutes: 1)),
+        auto: 'auto-wifi',
+      );
+      String? chosen;
+      String? logged;
+      var cleared = false;
+
+      await reconcileTempPick(
+        read: () => stored,
+        liveSelected: () async => 'SE',
+        chooseAuto: (auto) async => chosen = auto,
+        clear: () {
+          cleared = true;
+          stored = null;
+        },
+        fallbackAuto: (saved) => saved ?? 'auto',
+        log: (msg) => logged = msg,
+        now: now,
+      );
+
+      expect(chosen, 'auto-wifi');
+      expect(cleared, isTrue);
+      expect(stored, isNull);
+      expect(logged, 'ping: the while on SE is over, back to auto-wifi');
+    });
+
+    test('preserves expired temp pick when chooseAuto throws', () async {
+      TempPickRecord? stored = (
+        tag: 'SE',
+        until: now.subtract(const Duration(minutes: 1)),
+        auto: 'auto-wifi',
+      );
+      var cleared = false;
+      String? logged;
+
+      await reconcileTempPick(
+        read: () => stored,
+        liveSelected: () async => 'SE',
+        chooseAuto: (_) async => throw StateError('ipc down'),
+        clear: () {
+          cleared = true;
+          stored = null;
+        },
+        fallbackAuto: (saved) => saved ?? 'auto',
+        log: (msg) => logged = msg,
+        now: now,
+      );
+
+      expect(cleared, isFalse);
+      expect(stored, isNotNull);
+      expect(logged, isNull);
+    });
+
+    test('preserves temp pick when liveSelected throws', () async {
+      TempPickRecord? stored = (
+        tag: 'SE',
+        until: now.add(const Duration(minutes: 10)),
+        auto: 'auto-wifi',
+      );
+      var cleared = false;
+      String? chosen;
+
+      await reconcileTempPick(
+        read: () => stored,
+        liveSelected: () async => throw StateError('ipc down'),
+        chooseAuto: (auto) async => chosen = auto,
+        clear: () {
+          cleared = true;
+          stored = null;
+        },
+        fallbackAuto: (saved) => saved ?? 'auto',
+        now: now,
+      );
+
+      expect(cleared, isFalse);
+      expect(stored, isNotNull);
+      expect(chosen, isNull);
+    });
+  });
 }

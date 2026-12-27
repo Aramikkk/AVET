@@ -121,7 +121,7 @@ void main() {
     expect(Palette.accentNames[RuleSettings.presets[0]![1]], 'Красный');
     expect(Palette.accentNames[RuleSettings.presets[1]![1]], 'Ледяной');
     expect(Palette.accentNames[RuleSettings.presets[2]![1]], 'Лайм');
-    expect(Palette.accentNames[RuleSettings.presets[4]![1]], 'Терракота');
+    expect(Palette.accentNames[RuleSettings.presets[4]![1]], 'Без акцента');
   });
 
   test('Фарфор Warm Pebble day & Warm Basalt night palettes have zero blue cast or milky yellow glare', () {
@@ -200,10 +200,11 @@ void main() {
     expect([again.fontScale, again.textWeight], [1.0, 1]);
   });
 
-  test('fresh installs default to Sand with terracotta accent and flat depth', () {
+  test('fresh installs default to Sand with Material 3 and no accent', () {
     const fresh = RuleSettings();
     expect(fresh.style, 4);
-    expect(fresh.accent, 48);
+    expect(fresh.sandM3, isTrue);
+    expect(fresh.accent, Palette.monoAccent);
     expect(fresh.depth, 0);
     expect(fresh.bg, 2);
     final atlas = fresh.switchedTo(3);

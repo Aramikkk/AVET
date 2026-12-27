@@ -102,6 +102,7 @@ object AvetWidgetRenderer {
         var theme = 0
         var tone = 0
         var rawAccent = -1
+        var sandM3 = true
         try {
             val f = File(context.filesDir, "rules.json")
             if (f.exists()) {
@@ -110,6 +111,7 @@ object AvetWidgetRenderer {
                 theme = j.optInt("theme", 0).coerceIn(0, 2)
                 tone = j.optInt("paperTone", 0).coerceIn(0, 2)
                 rawAccent = j.optInt("accent", -1)
+                sandM3 = j.optBoolean("sandM3", false)
             }
         } catch (_: Exception) {}
 
@@ -123,7 +125,7 @@ object AvetWidgetRenderer {
             rawAccent
         } else {
             when {
-                style == 4 -> TERRACOTTA_ACCENT
+                style == 4 -> MONO_ACCENT
                 style >= 1 -> 18
                 else -> 0
             }
@@ -140,18 +142,33 @@ object AvetWidgetRenderer {
         val onAccent = onColorFor(accent)
 
         return when (style) {
-            4 -> WidgetSpec(
-                style = 4, dark = dark, tone = tone, accent = accent, onAccent = onAccent,
-                slabTop = if (dark) NIGHT_SLAB_TOP else DAY_SLAB_TOP,
-                slab = if (dark) NIGHT_SLAB else DAY_SLAB,
-                slabBottom = if (dark) NIGHT_SLAB_BOTTOM else DAY_SLAB_BOTTOM,
-                well = if (dark) NIGHT_WELL else DAY_WELL,
-                ink = if (dark) NIGHT_INK else DAY_INK,
-                muted = if (dark) NIGHT_MUTED else DAY_MUTED,
-                border = if (dark) withAlpha(0xFFF5F2EC.toInt(), 26) else withAlpha(DAY_SHADOW, 48),
-                rim = if (dark) withAlpha(0xFFF5F2EC.toInt(), 28) else withAlpha(Color.WHITE, 210),
-                shadow = if (dark) withAlpha(0xFF030303.toInt(), 155) else withAlpha(DAY_SHADOW, 88),
-            )
+            4 -> if (sandM3) {
+                WidgetSpec(
+                    style = 4, dark = dark, tone = tone, accent = accent, onAccent = onAccent,
+                    slabTop = if (dark) 0xFF1F1F1F.toInt() else 0xFFFFFFFF.toInt(),
+                    slab = if (dark) 0xFF1F1F1F.toInt() else 0xFFFFFFFF.toInt(),
+                    slabBottom = if (dark) 0xFF1F1F1F.toInt() else 0xFFFFFFFF.toInt(),
+                    well = if (dark) 0xFF2A2A2A.toInt() else 0xFFE7E7E7.toInt(),
+                    ink = if (dark) 0xFFE2E2E2.toInt() else 0xFF1B1B1B.toInt(),
+                    muted = if (dark) 0xFFC6C6C6.toInt() else 0xFF474747.toInt(),
+                    border = if (dark) withAlpha(0xFFFFFFFF.toInt(), 18) else withAlpha(0xFF000000.toInt(), 18),
+                    rim = Color.TRANSPARENT,
+                    shadow = if (dark) Color.TRANSPARENT else withAlpha(0xFF000000.toInt(), 20),
+                )
+            } else {
+                WidgetSpec(
+                    style = 4, dark = dark, tone = tone, accent = accent, onAccent = onAccent,
+                    slabTop = if (dark) NIGHT_SLAB_TOP else DAY_SLAB_TOP,
+                    slab = if (dark) NIGHT_SLAB else DAY_SLAB,
+                    slabBottom = if (dark) NIGHT_SLAB_BOTTOM else DAY_SLAB_BOTTOM,
+                    well = if (dark) NIGHT_WELL else DAY_WELL,
+                    ink = if (dark) NIGHT_INK else DAY_INK,
+                    muted = if (dark) NIGHT_MUTED else DAY_MUTED,
+                    border = if (dark) withAlpha(0xFFF5F2EC.toInt(), 26) else withAlpha(DAY_SHADOW, 48),
+                    rim = if (dark) withAlpha(0xFFF5F2EC.toInt(), 28) else withAlpha(Color.WHITE, 210),
+                    shadow = if (dark) withAlpha(0xFF030303.toInt(), 155) else withAlpha(DAY_SHADOW, 88),
+                )
+            }
             3 -> WidgetSpec(
                 style = 3, dark = dark, tone = tone, accent = accent, onAccent = onAccent,
                 slabTop = if (dark) 0xFF1A1E28.toInt() else 0xFFF8FAFF.toInt(),

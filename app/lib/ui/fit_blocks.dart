@@ -96,8 +96,11 @@ class FitBlocks extends MultiChildRenderObjectWidget {
   );
 
   @override
-  void updateRenderObject(BuildContext context, _RenderFitBlocks renderObject) {
-    renderObject
+  void updateRenderObject(
+    BuildContext context,
+    covariant RenderObject renderObject,
+  ) {
+    (renderObject as _RenderFitBlocks)
       ..steps = steps
       ..minGap = minGap
       ..maxGap = maxGap

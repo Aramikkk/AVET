@@ -4052,7 +4052,9 @@ class _Themes extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
               child: Text(
                 r.style == 4
-                    ? 'В стиле Sand объём не меняется: у него свой мягкий рельеф.'
+                    ? (r.sandM3
+                          ? 'В режиме Material 3 объём задаётся тональными слоями.'
+                          : 'В стиле Sand объём не меняется: у него свой мягкий рельеф.')
                     : r.style == 3
                     ? 'В стиле Атлас объём не меняется: у него свои блоки.'
                     : switch (r.depth) {
@@ -4099,7 +4101,7 @@ class _Themes extends ConsumerWidget {
             _AccentStrip(
               chosen: chosenAccent < 0
                   ? (r.style == 4
-                        ? Palette.terracottaAccent
+                        ? Palette.monoAccent
                         : (r.style >= 1 ? 18 : 0))
                   : chosenAccent,
               onPick: (i) => engine.setRules(r.copyWith(accent: i)),
@@ -4191,6 +4193,46 @@ class _Themes extends ConsumerWidget {
                     'Glass: прозрачные блоки на мягком цветном фоне, один акцент.',
                 }, style: desc(context, 11.5)),
               ),
+              if (r.style == 4) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Container(
+                    height: 1,
+                    color: SoftTokens.divider(dark),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Material 3',
+                            style: mono(
+                              context,
+                              13,
+                              weight: FontWeight.w800,
+                              spacing: 0,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Плоские тональные блоки, связные кнопки и парящая панель вкладок',
+                            style: desc(context, 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Switch(
+                      value: r.sandM3,
+                      onChanged: (v) =>
+                          engine.setRules(r.copyWith(sandM3: v)),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -4713,7 +4755,11 @@ class _Themes extends ConsumerWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
               child: CustomPaint(
-                painter: _StylePreview(e.$1, dark: dark),
+                painter: _StylePreview(
+                  e.$1,
+                  dark: dark,
+                  m3: e.$1 == 4 ? r.sandM3 : false,
+                ),
                 size: Size.infinite,
               ),
             ),
@@ -5102,10 +5148,11 @@ class _CountriesState extends ConsumerState<_Countries> {
 
 /// A square preview of a look: only the top part of the screen (the header, the modes and the first blocks), no panel.
 class _StylePreview extends CustomPainter {
-  _StylePreview(this.kind, {this.dark = true});
+  _StylePreview(this.kind, {this.dark = true, this.m3 = false});
 
   final int kind;
   final bool dark;
+  final bool m3;
 
   /// Atlas: a header in the blue with the big figure, a white card over its edge, tiles below (one of them blue)
   static void _atlas(Canvas canvas, double w, double h) {
@@ -5189,14 +5236,20 @@ class _StylePreview extends CustomPainter {
   }
 
   /// Фарфор: 2 symmetrical 50/50 soft matte blocks — top country+graphite/accent scale+trough, bottom concentric dial+modes
-  static void _soft(Canvas canvas, double w, double h, bool dark) {
+  static void _soft(Canvas canvas, double w, double h, bool dark, bool m3) {
     final s = w < h ? w : h;
-    const accent = Color(0xFFE25B3C);
-    final bg = dark ? const Color(0xFF171615) : const Color(0xFFDBD8D3);
-    final card = dark ? const Color(0xFF242322) : const Color(0xFFEAE7E2);
-    final well = dark ? const Color(0xFF151413) : const Color(0xFFC8C4BE);
-    final pill = dark ? const Color(0xFF31302E) : const Color(0xFFF6F4F0);
-    final graphite = dark ? const Color(0xFF787570) : const Color(0xFF6E6B65);
+    final accent = m3
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : const Color(0xFFE25B3C);
+    final bg = SoftTokens.bg(dark);
+    final card = SoftTokens.slab(dark);
+    final well = SoftTokens.well(dark);
+    final pill = m3
+        ? SoftTokens.tonalContainer(dark, Palette.mark(dark))
+        : SoftTokens.pillOn(dark);
+    final graphite = m3
+        ? (dark ? const Color(0xFF767676) : const Color(0xFF6A6A6A))
+        : (dark ? const Color(0xFF787570) : const Color(0xFF6E6B65));
 
     canvas.drawRect(Offset.zero & Size(w, h), Paint()..color = bg);
     // Top 50% block
@@ -5281,7 +5334,7 @@ class _StylePreview extends CustomPainter {
     final w = size.width;
     final h = size.height;
     if (kind == 5) {
-      _soft(canvas, w, h, dark);
+      _soft(canvas, w, h, dark, m3);
       return;
     }
     if (kind == 4) {
@@ -5386,7 +5439,7 @@ class _StylePreview extends CustomPainter {
 
   @override
   bool shouldRepaint(_StylePreview old) =>
-      old.kind != kind || old.dark != dark;
+      old.kind != kind || old.dark != dark || old.m3 != m3;
 }
 
 /// A block closed by default: the title with how much is inside and an arrow; a tap opens it.

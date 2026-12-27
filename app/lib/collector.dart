@@ -503,24 +503,45 @@ class _Collector {
   }
 
   DateTime _tempLooked = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _checkingTemp = false;
 
   /// The while on a server the app took is over: the choice goes back to Auto (looked at every half minute).
   Future<void> _checkTemp() async {
     final now = DateTime.now();
-    if (now.difference(_tempLooked) < const Duration(seconds: 30)) return;
-    _tempLooked = now;
-    final temp = _readTemp();
     final c = _control;
-    if (temp == null || c == null || now.isBefore(temp.until)) return;
+    if (_checkingTemp ||
+        c == null ||
+        _stopped ||
+        now.difference(_tempLooked) < const Duration(seconds: 30)) {
+      return;
+    }
+    _tempLooked = now;
+    _checkingTemp = true;
     try {
-      File('$dir/temp_pick').deleteSync();
-    } catch (_) {}
-    try {
-      final raw = await c.call('GET', '/proxies/select');
-      final chosen = raw is Map ? '${raw['now'] ?? ''}' : '';
-      if (chosen != temp.tag) return;
-      await c.choose(temp.auto);
-      _say('ping: the while on ${temp.tag} is over, back to ${temp.auto}');
-    } catch (_) {}
+      await reconcileTempPick(
+        read: _readTemp,
+        liveSelected: () async {
+          if (_stopped || c != _control) return null;
+          final raw = await c.call('GET', '/proxies/select');
+          return raw is Map ? '${raw['now'] ?? ''}' : null;
+        },
+        clear: () {
+          try {
+            File('$dir/temp_pick').deleteSync();
+          } catch (_) {}
+        },
+        fallbackAuto: (saved) =>
+            (saved != null && saved.startsWith('auto')) ? saved : 'auto',
+        chooseAuto: (target) async {
+          if (_stopped || c != _control) throw StateError('inactive');
+          await c.choose(target);
+          _probeClient?.close();
+          _probeClient = null;
+        },
+        log: _say,
+      );
+    } finally {
+      _checkingTemp = false;
+    }
   }
 }

@@ -55,12 +55,12 @@
   <img src="docs/showcase/atlas_1_home_lte.jpg?v=2349" width="85%" alt="Atlas Home on LTE">
 </p>
 
-### Sand Style
+### Sand Style (Material 3 default)
 
-A new tactile look built around two symmetrical matte sculpted blocks — warm sand pebble by day and warm basalt by night — on a solid ground with Manrope typography. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card places mode switches on top and centers the power dial flanked by speed tests with vertical comparison meters.
+A tactile look built around two symmetrical matte sculpted blocks — defaulting to a pure neutral monochrome **Material 3** mode (with the classic warm Sand relief available as a toggle). Picking any colored accent keeps the background and cards neutral and tints only active controls. The top card shows the country, a packet-loss & quality scale with smooth synchronized ping transitions, and session stats; the bottom card places mode switches on top and centers the round power dial flanked by speed tests with vertical comparison meters.
 
 <p align="center">
-  <img src="docs/showcase/sand_home.jpg?v=2381-2" width="85%" alt="Sand style: dark theme on Wi-Fi and light theme on LTE">
+  <img src="docs/showcase/sand_home.jpg?v=2383" width="85%" alt="Sand + Material 3 style: dark and light themes">
 </p>
 
 ### Home Screen Widgets (Android)
@@ -114,7 +114,7 @@ Choose the country you are in at the top of *Settings → Routing*. Everything g
 <br>
 <p align="center">
   <img src="docs/showcase/sand_topology.jpg?v=2381" width="85%" alt="Redesigned calm-flow Topology: dark and light themes"><br><br>
-  <img src="docs/showcase/atlas_2_stats.jpg?v=2349" width="85%" alt="Statistics"><br><br>
+  <img src="docs/showcase/atlas_2_stats.jpg?v=2383" width="85%" alt="Statistics"><br><br>
   <img src="docs/showcase/atlas_5_traffic.jpg?v=2349" width="85%" alt="Traffic map by app">
 </p>
 </details>
@@ -152,7 +152,7 @@ The same AVET on a computer: **Windows 10 (1809 or newer) and Windows 11, 64-bit
 - **In-app updates** with checksum verification.
 
 <p align="center">
-  <img src="docs/showcase/pc_home.jpg?v=2369" width="92%" alt="AVET for Windows: home">
+  <img src="docs/showcase/pc_home.jpg?v=2383" width="92%" alt="AVET for Windows: home">
 </p>
 <details>
 <summary>Show Windows statistics, connections, topology and traffic screenshots</summary>
@@ -179,16 +179,16 @@ A light version with just the essentials: one big button and a list of countries
 - Servers: the whole world, Europe only, or everything but the CIS.
 - Routing: blocked sites only, everything but Russian, by lists, or everything through the VPN.
 - On mobile data, whitelist servers first and ordinary ones below.
-- Five looks with their own sheets and accents: Glass, Forest, Ocean, Graphite and Ruby (Settings → General → Look).
+- Ten lightweight looks with zero blur or idle animations: 5 classic glass looks (Glass, Forest, Ocean, Graphite, Ruby) and all 5 main AVET themes (Material 3, Sand, Mosaic, Studio, Atlas) under Settings → General → Look.
 
 <p align="center">
-  <img src="docs/showcase/mini_home.jpg?v=1003" width="260" alt="AVET Mini on Wi-Fi">
+  <img src="docs/showcase/mini_home.jpg?v=1004" width="260" alt="AVET Mini on Wi-Fi">
 &emsp;&emsp;&emsp;
   <img src="docs/showcase/mini_home_lte.jpg?v=1003" width="260" alt="AVET Mini on LTE: whitelist servers and ordinary ones">
 </p>
 
 <p align="center">
-  <img src="docs/showcase/mini_looks.png?v=1003" width="90%" alt="AVET Mini: Glass, Forest, Ocean, Graphite and Ruby">
+  <img src="docs/showcase/mini_looks.png?v=1004" width="95%" alt="AVET Mini: Material 3, Sand, Mosaic, Studio and Atlas">
 </p>
 
 **Install:** `AVET-Mini-<version>-arm64.apk` for most phones or `-v7a.apk` for old 32-bit ones (Android 7.0+). The 32-bit build has not been tried on a real device yet.
