@@ -2216,6 +2216,8 @@ class _DialArcPainter extends CustomPainter {
 const _kSoftProbeGlide = Duration(milliseconds: 820);
 const _kSoftProbePulse = Duration(milliseconds: 1080);
 const _kSoftProbeCurve = Cubic(0.42, 0.0, 0.16, 1.0);
+const kSoftProbeGlide = _kSoftProbeGlide;
+const kSoftProbeCurve = _kSoftProbeCurve;
 
 /// Bespoke Soft UI animated ping display: right-aligned odometer drum with smooth width interpolation
 /// synchronized 1:1 with [SoftPacketScale] on every [probeSeq] tick + sonar pulse dot.
@@ -2777,6 +2779,138 @@ class _PingDrumPainter extends CustomPainter {
       old.dir != dir ||
       old.shiftY != shiftY ||
       old.boxH != boxH;
+}
+
+/// Odometer drum-roll transition mirroring [SoftPingDisplay] (`820ms`,
+/// `Cubic(0.42, 0.0, 0.16, 1.0)`, cylindrical `scaleY` foreshortening,
+/// zero-overlap crossfade, and soft vertical aperture fade).
+class SoftDrumRoll extends StatefulWidget {
+  const SoftDrumRoll({
+    super.key,
+    required this.valueKey,
+    required this.child,
+    required this.height,
+    this.dir = 1,
+    this.duration = _kSoftProbeGlide,
+  });
+
+  final String valueKey;
+  final Widget child;
+  final double height;
+  final int dir;
+  final Duration duration;
+
+  @override
+  State<SoftDrumRoll> createState() => _SoftDrumRollState();
+}
+
+class _SoftDrumRollState extends State<SoftDrumRoll>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late String _shownKey;
+  late Widget _shownChild;
+  Widget? _fromChild;
+  int _rollDir = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _shownKey = widget.valueKey;
+    _shownChild = widget.child;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: 1.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(SoftDrumRoll old) {
+    super.didUpdateWidget(old);
+    if (widget.valueKey != _shownKey) {
+      _fromChild = _shownChild;
+      _shownKey = widget.valueKey;
+      _shownChild = widget.child;
+      _rollDir = widget.dir == 0 ? 1 : widget.dir;
+      if (!reduceMotionNow) {
+        _ctrl.forward(from: 0.0);
+      } else {
+        _ctrl.value = 1.0;
+        _fromChild = null;
+      }
+    } else {
+      _shownChild = widget.child;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _rollingItem(Widget child, double dy, double travel, double alpha) {
+    final scaleY = 0.86 + 0.14 * (1.0 - (dy.abs() / travel).clamp(0.0, 1.0));
+    return Transform.translate(
+      offset: Offset(0, dy),
+      child: Transform.scale(
+        scaleX: 1.0,
+        scaleY: scaleY,
+        child: Opacity(opacity: alpha.clamp(0.0, 1.0), child: child),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: widget.height,
+      width: double.infinity,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          if (!_ctrl.isAnimating || _fromChild == null || _ctrl.value >= 0.999) {
+            return Center(child: _shownChild);
+          }
+          final t = _kSoftProbeCurve.transform(_ctrl.value);
+          final travel = widget.height * 0.92;
+          final outAlpha = math
+              .pow((1.0 - t * 1.25).clamp(0.0, 1.0), 1.6)
+              .toDouble();
+          final outDy = -_rollDir * travel * t;
+          final inAlpha = Curves.easeInOutQuad.transform(
+            ((t - 0.08) / 0.92).clamp(0.0, 1.0),
+          );
+          final inDy = _rollDir * travel * (1.0 - t);
+
+          return ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => ui.Gradient.linear(
+              Offset.zero,
+              Offset(0, bounds.height),
+              const [
+                Color(0x00FFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0x00FFFFFF),
+              ],
+              const [0.0, 0.18, 0.82, 1.0],
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.hardEdge,
+              children: [
+                if (outAlpha > 0.01)
+                  _rollingItem(_fromChild!, outDy, travel, outAlpha),
+                if (inAlpha > 0.01)
+                  _rollingItem(_shownChild, inDy, travel, inAlpha),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _SonarDotPainter extends CustomPainter {

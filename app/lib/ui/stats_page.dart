@@ -566,56 +566,16 @@ class _SpeedCard extends StatelessWidget {
               : 'всего ${bytesText(moved.down + moved.up)}')
         : 'всего 0 Б';
 
-    final chart = LayoutBuilder(
-      builder: (context, c) {
-        final chartW = c.maxWidth - _SpeedPainter.rightPad;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: speed.isEmpty
-              ? null
-              : (d) {
-                  final idx = _indexForDx(
-                    d.localPosition.dx,
-                    chartW,
-                    speed.length,
-                  );
-                  if (idx == selectedIndex) {
-                    onScrub(null);
-                  } else {
-                    onScrub(idx, haptic: true);
-                  }
-                },
-          onLongPressStart: speed.isEmpty
-              ? null
-              : (d) => onScrub(
-                  _indexForDx(d.localPosition.dx, chartW, speed.length),
-                  haptic: true,
-                ),
-          onLongPressMoveUpdate: speed.isEmpty
-              ? null
-              : (d) => onScrub(
-                  _indexForDx(d.localPosition.dx, chartW, speed.length),
-                  haptic: true,
-                ),
-          onLongPressEnd: speed.isEmpty ? null : (_) => onScrub(null),
-          onLongPressCancel: speed.isEmpty ? null : () => onScrub(null),
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _SpeedPainter(
-                speed: speed,
-                range: range,
-                dark: dark,
-                ink: ink,
-                soft: soft,
-                accent: accent,
-                surface: Palette.plate(dark),
-                selectedIndex: selectedIndex,
-              ),
-              size: Size.infinite,
-            ),
-          ),
-        );
-      },
+    final chart = _AnimatedSpeedChart(
+      speed: speed,
+      range: range,
+      dark: dark,
+      ink: ink,
+      soft: soft,
+      accent: accent,
+      surface: Palette.plate(dark),
+      selectedIndex: selectedIndex,
+      onScrub: onScrub,
     );
 
     return Paper(
@@ -842,60 +802,18 @@ class _PingCard extends StatelessWidget {
               ? 'ср. $average · ±${jitter.round()} мс'
               : 'ср. $average · макс ${maxPing ?? average} мс');
 
-    final chart = LayoutBuilder(
-      builder: (context, c) {
-        final width = c.maxWidth - _PingBars.rightPad;
-        final slots = math.max(samples.length, 18);
-        final offset = slots - samples.length;
-        int? barForDx(double dx) {
-          if (samples.isEmpty || width <= 1) return null;
-          final slot = width / slots;
-          final rawSlot = (dx / slot).floor();
-          final idx = rawSlot - offset;
-          if (idx < 0) return 0;
-          if (idx >= samples.length) return samples.length - 1;
-          return idx;
-        }
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: samples.isEmpty
-              ? null
-              : (d) {
-                  final idx = barForDx(d.localPosition.dx);
-                  if (idx == selectedIndex) {
-                    onScrub(null);
-                  } else {
-                    onScrub(idx, haptic: true);
-                  }
-                },
-          onLongPressStart: samples.isEmpty
-              ? null
-              : (d) => onScrub(barForDx(d.localPosition.dx), haptic: true),
-          onLongPressMoveUpdate: samples.isEmpty
-              ? null
-              : (d) => onScrub(barForDx(d.localPosition.dx), haptic: true),
-          onLongPressEnd: samples.isEmpty ? null : (_) => onScrub(null),
-          onLongPressCancel: samples.isEmpty ? null : () => onScrub(null),
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _PingBars(
-                samples: samples,
-                losses: losses,
-                average: average,
-                slowAt: slowAt,
-                selectedIndex: selectedIndex,
-                dark: dark,
-                ink: ink,
-                soft: soft,
-                accent: accent,
-                lost: Palette.alert,
-              ),
-              size: Size.infinite,
-            ),
-          ),
-        );
-      },
+    final chart = _AnimatedPingBars(
+      samples: samples,
+      losses: losses,
+      average: average,
+      slowAt: slowAt,
+      selectedIndex: selectedIndex,
+      dark: dark,
+      ink: ink,
+      soft: soft,
+      accent: accent,
+      lost: Palette.alert,
+      onScrub: onScrub,
     );
 
     return Paper(
@@ -1125,22 +1043,53 @@ class _LossRow extends StatelessWidget {
   }
 }
 
-/// A round number at or over [value] (bytes a second): 1, 2, 5, 10, 20, 50... KB/s.
-double _niceMax(double value) {
-  if (value <= 1024) return 1024;
-  final kb = value / 1024;
-  final e = math.pow(10, (math.log(kb) / math.ln10).floor()).toDouble();
-  final m = kb / e;
-  final nice = m <= 1 ? 1 : (m <= 2 ? 2 : (m <= 5 ? 5 : 10));
-  return nice * e * 1024;
+/// Clean display-unit ceiling for the Speed chart (bytes/s) so both top and mid (top / 2) grid labels are crisp round numbers.
+double niceSpeedMax(double value) {
+  if (value <= 0) return 2048;
+  final v = value * 1.15;
+  const kb = 1024.0;
+  const mb = 1024.0 * 1024.0;
+  const gb = 1024.0 * 1024.0 * 1024.0;
+  final double unit;
+  if (v < kb) {
+    unit = 1;
+  } else if (v < mb) {
+    unit = kb;
+  } else if (v < gb) {
+    unit = mb;
+  } else {
+    unit = gb;
+  }
+  final x = v / unit;
+  final e = math.pow(10, (math.log(x) / math.ln10).floor()).toDouble();
+  final m = x / e;
+  const steps = [1, 2, 3, 4, 6, 8, 10];
+  var nice = 10;
+  for (final s in steps) {
+    if (m <= s + 1e-9) {
+      nice = s;
+      break;
+    }
+  }
+  final val = nice * e;
+  if (val >= 1000 && unit < gb) return unit * 1024.0;
+  return val * unit;
+}
+
+/// Clean round ceiling for the Ping chart (ms); every returned step divides cleanly by 2.
+double nicePingMax(double value) {
+  final v = math.max(50.0, value) * 1.15;
+  const steps = [60, 80, 100, 120, 160, 200, 240, 300, 400, 500, 600, 800, 1000];
+  for (final s in steps) {
+    if (v <= s) return s.toDouble();
+  }
+  return (v / 200.0).ceil() * 200.0;
 }
 
 String _rate(double v) => bytesText(v, perSecond: true);
 
-/// Dual-series smooth Speed chart: accent download curve with vertical gradient fill + subtle upload curve,
-/// minimal horizontal hairlines (no vertical grid cage), live endpoint dot, and optional scrub cursor.
-class _SpeedPainter extends CustomPainter {
-  _SpeedPainter({
+class _AnimatedSpeedChart extends StatefulWidget {
+  const _AnimatedSpeedChart({
     required this.speed,
     required this.range,
     required this.dark,
@@ -1149,12 +1098,262 @@ class _SpeedPainter extends CustomPainter {
     required this.accent,
     required this.surface,
     required this.selectedIndex,
+    required this.onScrub,
+  });
+
+  final List<({double down, double up})> speed;
+  final Range range;
+  final bool dark;
+  final Color ink;
+  final Color soft;
+  final Color accent;
+  final Color surface;
+  final int? selectedIndex;
+  final void Function(int? idx, {bool haptic}) onScrub;
+
+  @override
+  State<_AnimatedSpeedChart> createState() => _AnimatedSpeedChartState();
+}
+
+class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late List<({double down, double up})> _fromSpeed;
+  late List<({double down, double up})> _toSpeed;
+  List<({double down, double up})>? _slideStrip;
+  bool _sliding = false;
+  late double _fromTop;
+  late double _toTop;
+
+  static double _maxOf(List<({double down, double up})> s) =>
+      s.fold<double>(0, (m, e) => math.max(m, math.max(e.down, e.up)));
+
+  static bool _allZero(List<({double down, double up})> s) {
+    for (final e in s) {
+      if (e.down > 0.01 || e.up > 0.01) return false;
+    }
+    return true;
+  }
+
+  static bool _sameSeries(
+    List<({double down, double up})> a,
+    List<({double down, double up})> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if ((a[i].down - b[i].down).abs() > 0.01 ||
+          (a[i].up - b[i].up).abs() > 0.01) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _isOneSlotShift(
+    List<({double down, double up})> prev,
+    List<({double down, double up})> next,
+  ) {
+    if (prev.length != next.length || next.length < 4) return false;
+    for (var i = 0; i < next.length - 2; i++) {
+      if ((prev[i + 1].down - next[i].down).abs() >= 0.5 ||
+          (prev[i + 1].up - next[i].up).abs() >= 0.5) {
+        return false;
+      }
+    }
+    return !_allZero(prev) || !_allZero(next);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      value: 1.0,
+    );
+    _fromSpeed = List.of(widget.speed);
+    _toSpeed = List.of(widget.speed);
+    final top = niceSpeedMax(_maxOf(widget.speed));
+    _fromTop = top;
+    _toTop = top;
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  double get _t => Curves.easeOutCubic.transform(_ctrl.value);
+
+  double _currentTop() => _fromTop + (_toTop - _fromTop) * _t;
+
+  List<({double down, double up})> _currentSeries() {
+    if (_ctrl.value >= 1.0 || _sliding || _fromSpeed.length != _toSpeed.length) {
+      return _toSpeed;
+    }
+    final t = _t;
+    return [
+      for (var i = 0; i < _toSpeed.length; i++)
+        (
+          down: _fromSpeed[i].down + (_toSpeed[i].down - _fromSpeed[i].down) * t,
+          up: _fromSpeed[i].up + (_toSpeed[i].up - _fromSpeed[i].up) * t,
+        ),
+    ];
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedSpeedChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.speed;
+    final nextTop = niceSpeedMax(_maxOf(next));
+    final rangeChanged = widget.range != oldWidget.range;
+    final dataChanged = !_sameSeries(_toSpeed, next);
+    final topChanged = (nextTop - _toTop).abs() > 0.01;
+
+    if (!rangeChanged && !dataChanged && !topChanged) return;
+
+    // Never wake a ticker for idle all-zero rebuilds.
+    if (!rangeChanged && _allZero(_toSpeed) && _allZero(next) && !topChanged) {
+      _fromSpeed = List.of(next);
+      _toSpeed = List.of(next);
+      _slideStrip = null;
+      _sliding = false;
+      return;
+    }
+
+    if (reduceMotionNow || widget.selectedIndex != null) {
+      _sliding = false;
+      _slideStrip = null;
+      _fromSpeed = List.of(next);
+      _toSpeed = List.of(next);
+      _fromTop = nextTop;
+      _toTop = nextTop;
+      _ctrl.value = 1.0;
+      return;
+    }
+
+    final prevTop = _currentTop();
+    final prevSeries = _toSpeed;
+
+    if (!rangeChanged && _isOneSlotShift(prevSeries, next)) {
+      _sliding = true;
+      _slideStrip = [prevSeries.first, ...next];
+      _fromSpeed = List.of(prevSeries);
+      _toSpeed = List.of(next);
+      _fromTop = prevTop;
+      _toTop = nextTop;
+      _ctrl.forward(from: 0.0);
+      return;
+    }
+
+    _sliding = false;
+    _slideStrip = null;
+    _fromSpeed = List.of(_currentSeries());
+    _toSpeed = List.of(next);
+    _fromTop = prevTop;
+    _toTop = nextTop;
+    _ctrl.forward(from: 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final chartW = c.maxWidth - _SpeedPainter.rightPad;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: widget.speed.isEmpty
+              ? null
+              : (d) {
+                  final idx = _indexForDx(
+                    d.localPosition.dx,
+                    chartW,
+                    widget.speed.length,
+                  );
+                  if (idx == widget.selectedIndex) {
+                    widget.onScrub(null);
+                  } else {
+                    widget.onScrub(idx, haptic: true);
+                  }
+                },
+          onLongPressStart: widget.speed.isEmpty
+              ? null
+              : (d) => widget.onScrub(
+                  _indexForDx(d.localPosition.dx, chartW, widget.speed.length),
+                  haptic: true,
+                ),
+          onLongPressMoveUpdate: widget.speed.isEmpty
+              ? null
+              : (d) => widget.onScrub(
+                  _indexForDx(d.localPosition.dx, chartW, widget.speed.length),
+                  haptic: true,
+                ),
+          onLongPressEnd: widget.speed.isEmpty
+              ? null
+              : (_) => widget.onScrub(null),
+          onLongPressCancel: widget.speed.isEmpty
+              ? null
+              : () => widget.onScrub(null),
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (context, _) {
+                final t = _t;
+                final slideActive =
+                    _sliding && _slideStrip != null && _ctrl.value < 1.0;
+                return CustomPaint(
+                  painter: _SpeedPainter(
+                    speed: _currentSeries(),
+                    slideStrip: slideActive ? _slideStrip : null,
+                    slideProgress: slideActive ? t : 1.0,
+                    top: _currentTop(),
+                    range: widget.range,
+                    dark: widget.dark,
+                    ink: widget.ink,
+                    soft: widget.soft,
+                    accent: widget.accent,
+                    surface: widget.surface,
+                    selectedIndex: widget.selectedIndex,
+                  ),
+                  size: Size.infinite,
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Dual-series monotone cubic Speed chart: accent download curve with vertical gradient fill + subtle thin upload
+/// stroke, 2 clean horizontal intervals (no vertical cage), live endpoint dot locked onto the curve, and optional
+/// smooth horizontal slide animation.
+class _SpeedPainter extends CustomPainter {
+  _SpeedPainter({
+    required this.speed,
+    required this.top,
+    required this.range,
+    required this.dark,
+    required this.ink,
+    required this.soft,
+    required this.accent,
+    required this.surface,
+    required this.selectedIndex,
+    this.slideStrip,
+    this.slideProgress = 1.0,
   });
 
   static const rightPad = 58.0;
-  static const bottomPad = 18.0;
+  static const topPad = 6.0;
+  static const basePad = 4.0;
+  static const bottomPad = 22.0;
 
   final List<({double down, double up})> speed;
+  final List<({double down, double up})>? slideStrip;
+  final double slideProgress;
+  final double top;
   final Range range;
   final bool dark;
   final Color ink;
@@ -1168,6 +1367,82 @@ class _SpeedPainter extends CustomPainter {
     if (seconds >= 3600) return '-${(seconds / 3600).round()} ч';
     if (seconds >= 60) return '-${(seconds / 60).round()} м';
     return '-${seconds.round()} с';
+  }
+
+  /// Fritsch–Carlson monotone cubic Hermite spline: passes exactly through every point with zero overshoot.
+  static Path buildMonotonePath(List<Offset> pts) {
+    final p = Path();
+    final n = pts.length;
+    if (n < 2) return p;
+    p.moveTo(pts[0].dx, pts[0].dy);
+    if (n == 2) {
+      p.lineTo(pts[1].dx, pts[1].dy);
+      return p;
+    }
+    final slopes = _monotoneTangents(pts);
+    for (var i = 0; i < n - 1; i++) {
+      final dx = pts[i + 1].dx - pts[i].dx;
+      final c1 = Offset(pts[i].dx + dx / 3, pts[i].dy + slopes[i] * dx / 3);
+      final c2 = Offset(
+        pts[i + 1].dx - dx / 3,
+        pts[i + 1].dy - slopes[i + 1] * dx / 3,
+      );
+      p.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, pts[i + 1].dx, pts[i + 1].dy);
+    }
+    return p;
+  }
+
+  static List<double> _monotoneTangents(List<Offset> pts) {
+    final n = pts.length;
+    final d = List<double>.filled(n - 1, 0.0);
+    for (var i = 0; i < n - 1; i++) {
+      final dx = pts[i + 1].dx - pts[i].dx;
+      d[i] = dx.abs() < 1e-9 ? 0.0 : (pts[i + 1].dy - pts[i].dy) / dx;
+    }
+    final m = List<double>.filled(n, 0.0);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (var i = 1; i < n - 1; i++) {
+      m[i] = d[i - 1] * d[i] <= 0 ? 0.0 : (d[i - 1] + d[i]) / 2.0;
+    }
+    for (var i = 0; i < n - 1; i++) {
+      if (d[i] == 0.0) {
+        m[i] = 0.0;
+        m[i + 1] = 0.0;
+      } else {
+        final a = m[i] / d[i];
+        final b = m[i + 1] / d[i];
+        final s = a * a + b * b;
+        if (s > 9.0) {
+          final tau = 3.0 / math.sqrt(s);
+          m[i] = tau * a * d[i];
+          m[i + 1] = tau * b * d[i];
+        }
+      }
+    }
+    return m;
+  }
+
+  static Offset _sampleCubicAtX(List<Offset> pts, List<double> slopes, double x) {
+    if (pts.length < 2) return pts.first;
+    var seg = pts.length - 2;
+    for (var i = 0; i < pts.length - 1; i++) {
+      if (x <= pts[i + 1].dx) {
+        seg = i;
+        break;
+      }
+    }
+    final p0 = pts[seg];
+    final p1 = pts[seg + 1];
+    final dx = p1.dx - p0.dx;
+    if (dx.abs() < 1e-9) return p1;
+    final u = ((x - p0.dx) / dx).clamp(0.0, 1.0);
+    final h00 = (1 + 2 * u) * (1 - u) * (1 - u);
+    final h10 = u * (1 - u) * (1 - u);
+    final h01 = u * u * (3 - 2 * u);
+    final h11 = u * u * (u - 1);
+    final y = h00 * p0.dy + h10 * dx * slopes[seg] + h01 * p1.dy + h11 * dx * slopes[seg + 1];
+    return Offset(x, y);
   }
 
   static void paintText(
@@ -1212,22 +1487,31 @@ class _SpeedPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width - rightPad;
     final h = size.height - bottomPad;
-    if (w <= 12 || h <= 12) return;
+    final plotH = h - topPad - basePad;
+    if (w <= 12 || plotH <= 12) return;
 
-    final top = _niceMax(
-      speed.fold<double>(0, (m, e) => math.max(m, math.max(e.down, e.up))),
-    );
+    final safeTop = top <= 0 ? 2048.0 : top;
+    final baseY = h - basePad;
+    double yFor(double v) => baseY - plotH * (v / safeTop).clamp(0.0, 1.0);
+
     final grid = Paint()
       ..color = ink.withValues(alpha: dark ? .07 : .08)
       ..strokeWidth = 1;
 
-    // 3 subtle horizontal guide lines (no vertical grid cage, no outer box)
-    for (var i = 0; i <= 3; i++) {
-      final y = h - h * i / 3;
+    // 2 clean horizontal intervals (3 hairlines: baseline, mid, top)
+    final ys = [baseY, topPad + plotH / 2, topPad];
+    for (var i = 0; i < ys.length; i++) {
+      final y = ys[i];
       canvas.drawLine(Offset(0, y), Offset(w, y), grid);
       if (i > 0) {
         final labelY = (y - 6).clamp(0.0, math.max(0.0, h - 12)).toDouble();
-        paintText(canvas, _rate(top * i / 3), Offset(w + 7, labelY), soft, 9.8);
+        paintText(
+          canvas,
+          _rate(i == 1 ? safeTop / 2 : safeTop),
+          Offset(w + 7, labelY),
+          soft,
+          9.8,
+        );
       }
     }
 
@@ -1238,66 +1522,51 @@ class _SpeedPainter extends CustomPainter {
       final x = w * i / steps;
       final label = i == steps ? 'сейчас' : ago(total * (steps - i) / steps);
       if (i == 0) {
-        paintText(canvas, label, Offset(0, h + 4), soft, 9.8);
+        paintText(canvas, label, Offset(0, h + 5), soft, 9.8);
       } else if (i == steps) {
-        paintText(canvas, label, Offset(0, h + 4), soft, 9.8, maxAlignRight: w);
+        paintText(canvas, label, Offset(0, h + 5), soft, 9.8, maxAlignRight: w);
       } else {
-        paintText(canvas, label, Offset(0, h + 4), soft, 9.8, alignCenterX: x);
+        paintText(canvas, label, Offset(0, h + 5), soft, 9.8, alignCenterX: x);
       }
     }
 
-    if (speed.length < 2) return;
+    final strip = slideStrip;
+    final series = strip ?? speed;
+    if (series.length < 2) return;
 
-    Offset at(int i, double Function(({double down, double up})) pick) => Offset(
-      w * i / (speed.length - 1),
-      h - h * (pick(speed[i]) / top).clamp(0.0, 1.0),
-    );
+    final int nSlots = strip != null ? strip.length - 1 : series.length;
+    final stepX = w / (nSlots - 1);
+    double xFor(int k) => strip != null ? (k - slideProgress) * stepX : k * stepX;
 
-    Path buildSmooth(double Function(({double down, double up})) pick) {
-      final p = Path();
-      final p0 = at(0, pick);
-      p.moveTo(p0.dx, p0.dy);
-      for (var i = 1; i < speed.length - 1; i++) {
-        final a = at(i, pick);
-        final b = at(i + 1, pick);
-        p.quadraticBezierTo(a.dx, a.dy, (a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
-      }
-      final last = at(speed.length - 1, pick);
-      p.lineTo(last.dx, last.dy);
-      return p;
-    }
+    final dnPts = [
+      for (var k = 0; k < series.length; k++) Offset(xFor(k), yFor(series[k].down)),
+    ];
+    final upPts = [
+      for (var k = 0; k < series.length; k++) Offset(xFor(k), yFor(series[k].up)),
+    ];
 
-    // 1. Subtle upload series
-    final upStrokeCol = ink.withValues(alpha: dark ? .36 : .28);
-    final upPath = buildSmooth((e) => e.up);
-    final upArea = Path.from(upPath)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(
-      upArea,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [ink.withValues(alpha: .06), ink.withValues(alpha: .0)],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
-    );
+    final dnPath = buildMonotonePath(dnPts);
+    final upPath = buildMonotonePath(upPts);
+    final upStrokeCol = ink.withValues(alpha: dark ? .28 : .22);
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, w, h));
+
+    // 1. Subtle thin upload stroke (no competing area fill)
     canvas.drawPath(
       upPath,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
+        ..strokeWidth = 1.3
         ..color = upStrokeCol
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
 
-    // 2. Primary download series
-    final dnPath = buildSmooth((e) => e.down);
+    // 2. Primary download monotone spline + clean vertical gradient fill
     final dnArea = Path.from(dnPath)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
+      ..lineTo(dnPts.last.dx, baseY)
+      ..lineTo(dnPts.first.dx, baseY)
       ..close();
     canvas.drawPath(
       dnArea,
@@ -1306,34 +1575,42 @@ class _SpeedPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            accent.withValues(alpha: dark ? .28 : .20),
+            accent.withValues(alpha: dark ? .26 : .18),
             accent.withValues(alpha: .0),
           ],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+        ).createShader(Rect.fromLTWH(0, topPad, w, plotH)),
     );
     canvas.drawPath(
       dnPath,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8
+        ..strokeWidth = 2.6
         ..color = accent
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
 
-    // 3. Live endpoint halo or interactive scrub cursor
+    canvas.restore();
+
+    // 3. Live endpoint halo locked onto the curve, or interactive scrub cursor
     if (selectedIndex != null && selectedIndex! < speed.length) {
-      final ptDn = at(selectedIndex!, (e) => e.down);
-      final ptUp = at(selectedIndex!, (e) => e.up);
+      final ptDn = Offset(
+        selectedIndex! * (w / (speed.length - 1)),
+        yFor(speed[selectedIndex!].down),
+      );
+      final ptUp = Offset(
+        ptDn.dx,
+        yFor(speed[selectedIndex!].up),
+      );
       canvas.drawLine(
-        Offset(ptDn.dx, 0),
-        Offset(ptDn.dx, h),
+        Offset(ptDn.dx, topPad),
+        Offset(ptDn.dx, baseY),
         Paint()
           ..color = ink.withValues(alpha: .26)
           ..strokeWidth = 1.1,
       );
       if (speed[selectedIndex!].up > 0) {
-        canvas.drawCircle(ptUp, 3.0, Paint()..color = upStrokeCol);
+        canvas.drawCircle(ptUp, 2.8, Paint()..color = upStrokeCol);
       }
       canvas.drawCircle(ptDn, 8.0, Paint()..color = accent.withValues(alpha: .22));
       canvas.drawCircle(ptDn, 4.2, Paint()..color = surface);
@@ -1346,14 +1623,15 @@ class _SpeedPainter extends CustomPainter {
           ..color = accent,
       );
     } else {
-      final end = at(speed.length - 1, (e) => e.down);
-      final safeEnd = Offset(end.dx, math.min(end.dy, h - 3.0));
+      final Offset end = strip != null
+          ? _sampleCubicAtX(dnPts, _monotoneTangents(dnPts), w)
+          : dnPts.last;
       canvas.drawCircle(
-        safeEnd,
+        end,
         6.5,
         Paint()..color = accent.withValues(alpha: .22),
       );
-      canvas.drawCircle(safeEnd, 3.2, Paint()..color = accent);
+      canvas.drawCircle(end, 3.2, Paint()..color = accent);
     }
   }
 
@@ -1366,6 +1644,9 @@ class _SpeedPainter extends CustomPainter {
         old.accent != accent ||
         old.surface != surface ||
         old.selectedIndex != selectedIndex ||
+        (old.top - top).abs() > 0.01 ||
+        old.slideProgress != slideProgress ||
+        old.slideStrip != slideStrip ||
         old.speed.length != speed.length) {
       return true;
     }
@@ -1379,11 +1660,225 @@ class _SpeedPainter extends CustomPainter {
   }
 }
 
-/// Calm capsule ping bars on subtle full-height tracks with a dashed average line and right-side scale.
+class _AnimatedPingBars extends StatefulWidget {
+  const _AnimatedPingBars({
+    required this.samples,
+    required this.losses,
+    required this.average,
+    required this.slowAt,
+    required this.selectedIndex,
+    required this.dark,
+    required this.ink,
+    required this.soft,
+    required this.accent,
+    required this.lost,
+    required this.onScrub,
+  });
+
+  final List<int?> samples;
+  final List<double> losses;
+  final int? average;
+  final int slowAt;
+  final int? selectedIndex;
+  final bool dark;
+  final Color ink;
+  final Color soft;
+  final Color accent;
+  final Color lost;
+  final void Function(int? idx, {bool haptic}) onScrub;
+
+  @override
+  State<_AnimatedPingBars> createState() => _AnimatedPingBarsState();
+}
+
+class _AnimatedPingBarsState extends State<_AnimatedPingBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late double _fromPeak;
+  late double _toPeak;
+  late List<double> _fromValues;
+  late List<double> _toValues;
+
+  static double _peakOf(List<int?> samples) {
+    var topVal = 0;
+    for (final v in samples) {
+      if (v != null && v > topVal) topVal = v;
+    }
+    return nicePingMax(topVal == 0 ? 50.0 : topVal.toDouble());
+  }
+
+  static List<double> _valuesOf(
+    List<int?> samples,
+    List<double> losses,
+    double peak,
+  ) {
+    final slots = math.max(samples.length, 18);
+    final offset = slots - samples.length;
+    final out = List<double>.filled(slots, 0.0);
+    for (var k = 0; k < samples.length; k++) {
+      final s = samples[k];
+      final l = losses[k].clamp(0.0, 1.0);
+      if (s != null && s > 0) {
+        out[offset + k] = s.toDouble();
+      } else if (l > 0) {
+        out[offset + k] = peak * 0.26;
+      }
+    }
+    return out;
+  }
+
+  static bool _sameInts(List<int?> a, List<int?> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _sameDoubles(List<double> a, List<double> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if ((a[i] - b[i]).abs() > 0.001) return false;
+    }
+    return true;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      value: 1.0,
+    );
+    _toPeak = _peakOf(widget.samples);
+    _fromPeak = _toPeak;
+    _toValues = _valuesOf(widget.samples, widget.losses, _toPeak);
+    _fromValues = List.of(_toValues);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  double get _t => Curves.easeOutCubic.transform(_ctrl.value);
+
+  double _currentPeak() => _fromPeak + (_toPeak - _fromPeak) * _t;
+
+  List<double> _currentValues() {
+    if (_ctrl.value >= 1.0) return _toValues;
+    final t = _t;
+    final n = _toValues.length;
+    final out = List<double>.filled(n, 0.0);
+    for (var i = 0; i < n; i++) {
+      final a = i < _fromValues.length ? _fromValues[i] : 0.0;
+      out[i] = a + (_toValues[i] - a) * t;
+    }
+    return out;
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedPingBars oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed = !_sameInts(oldWidget.samples, widget.samples) ||
+        !_sameDoubles(oldWidget.losses, widget.losses);
+    if (!changed) return;
+
+    final nextPeak = _peakOf(widget.samples);
+    final nextValues = _valuesOf(widget.samples, widget.losses, nextPeak);
+    if (reduceMotionNow) {
+      _fromPeak = nextPeak;
+      _toPeak = nextPeak;
+      _fromValues = List.of(nextValues);
+      _toValues = List.of(nextValues);
+      _ctrl.value = 1.0;
+      return;
+    }
+    _fromPeak = _currentPeak();
+    _toPeak = nextPeak;
+    _fromValues = _currentValues();
+    _toValues = nextValues;
+    _ctrl.forward(from: 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final width = c.maxWidth - _PingBars.rightPad;
+        final slots = math.max(widget.samples.length, 18);
+        final offset = slots - widget.samples.length;
+        int? barForDx(double dx) {
+          if (widget.samples.isEmpty || width <= 1) return null;
+          final slot = width / slots;
+          final rawSlot = (dx / slot).floor();
+          final idx = rawSlot - offset;
+          if (idx < 0) return 0;
+          if (idx >= widget.samples.length) return widget.samples.length - 1;
+          return idx;
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: widget.samples.isEmpty
+              ? null
+              : (d) {
+                  final idx = barForDx(d.localPosition.dx);
+                  if (idx == widget.selectedIndex) {
+                    widget.onScrub(null);
+                  } else {
+                    widget.onScrub(idx, haptic: true);
+                  }
+                },
+          onLongPressStart: widget.samples.isEmpty
+              ? null
+              : (d) => widget.onScrub(barForDx(d.localPosition.dx), haptic: true),
+          onLongPressMoveUpdate: widget.samples.isEmpty
+              ? null
+              : (d) => widget.onScrub(barForDx(d.localPosition.dx), haptic: true),
+          onLongPressEnd: widget.samples.isEmpty
+              ? null
+              : (_) => widget.onScrub(null),
+          onLongPressCancel: widget.samples.isEmpty
+              ? null
+              : () => widget.onScrub(null),
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (context, _) => CustomPaint(
+                painter: _PingBars(
+                  samples: widget.samples,
+                  losses: widget.losses,
+                  animatedValues: _currentValues(),
+                  peak: _currentPeak(),
+                  average: widget.average,
+                  slowAt: widget.slowAt,
+                  selectedIndex: widget.selectedIndex,
+                  dark: widget.dark,
+                  ink: widget.ink,
+                  soft: widget.soft,
+                  accent: widget.accent,
+                  lost: widget.lost,
+                ),
+                size: Size.infinite,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Calm capsule ping bars on subtle full-height tracks with a dashed average line and clean round right-side scale.
 class _PingBars extends CustomPainter {
   _PingBars({
     required this.samples,
     required this.losses,
+    required this.animatedValues,
+    required this.peak,
     required this.average,
     required this.slowAt,
     required this.selectedIndex,
@@ -1398,6 +1893,8 @@ class _PingBars extends CustomPainter {
 
   final List<int?> samples;
   final List<double> losses;
+  final List<double> animatedValues;
+  final double peak;
   final int? average;
   final int slowAt;
   final int? selectedIndex;
@@ -1416,12 +1913,7 @@ class _PingBars extends CustomPainter {
     final slot = width / slots;
     final barWidth = (slot * (slots > 40 ? 0.62 : 0.48)).clamp(3.0, 11.0);
     final pillRadius = Radius.circular(barWidth / 2);
-
-    final answered = samples.whereType<int>().where((v) => v > 0).toList()
-      ..sort();
-    final median = answered.isEmpty ? 50 : answered[answered.length ~/ 2];
-    final topVal = answered.isEmpty ? 50 : answered.last;
-    final peak = topVal.clamp(50, median * 3 < 50 ? 50 : median * 3).toDouble();
+    final safePeak = peak <= 0 ? 60.0 : peak;
 
     final grid = Paint()
       ..color = ink.withValues(alpha: dark ? .06 : .07)
@@ -1467,12 +1959,13 @@ class _PingBars extends CustomPainter {
       final x = i * slot + (slot - barWidth) / 2;
       final sample = samples[k];
       final loss = losses[k].clamp(0.0, 1.0);
+      final val = i < animatedValues.length ? animatedValues[i] : 0.0;
       final isHighlighted = selectedIndex == null
           ? k == samples.length - 1
           : selectedIndex == k;
 
       if (sample != null && sample > 0) {
-        final h = (size.height * (sample / peak))
+        final h = (size.height * (val / safePeak))
             .clamp(math.min(barWidth, size.height), size.height)
             .toDouble();
         final Color col;
@@ -1493,7 +1986,7 @@ class _PingBars extends CustomPainter {
           Paint()..color = col,
         );
       } else if (loss > 0) {
-        final h = (size.height * 0.26)
+        final h = (size.height * (val / safePeak))
             .clamp(math.min(barWidth, size.height), size.height)
             .toDouble();
         canvas.drawRRect(
@@ -1509,7 +2002,7 @@ class _PingBars extends CustomPainter {
     // Dashed horizontal average line
     double? avgY;
     if (average != null && average! > 0) {
-      avgY = size.height * (1 - (average! / peak).clamp(0.0, 1.0));
+      avgY = size.height * (1 - (average! / safePeak).clamp(0.0, 1.0));
       final dashPaint = Paint()
         ..color = accent.withValues(alpha: .55)
         ..strokeWidth = 1.3;
@@ -1526,7 +2019,7 @@ class _PingBars extends CustomPainter {
     // Right-side scale labels (avoiding collision with average label)
     _SpeedPainter.paintText(
       canvas,
-      '${peak.round()} мс',
+      '${safePeak.round()} мс',
       Offset(width + 7, 0),
       soft,
       9.8,
@@ -1540,7 +2033,7 @@ class _PingBars extends CustomPainter {
     if (avgLabelY == null || (avgLabelY - midLabelY).abs() >= 13) {
       _SpeedPainter.paintText(
         canvas,
-        '${(peak / 2).round()} мс',
+        '${(safePeak / 2).round()} мс',
         Offset(width + 7, midLabelY),
         soft,
         9.8,
@@ -1568,9 +2061,16 @@ class _PingBars extends CustomPainter {
         old.soft != soft ||
         old.accent != accent ||
         old.lost != lost ||
+        (old.peak - peak).abs() > 0.05 ||
         old.samples.length != samples.length ||
-        old.losses.length != losses.length) {
+        old.losses.length != losses.length ||
+        old.animatedValues.length != animatedValues.length) {
       return true;
+    }
+    for (var i = 0; i < animatedValues.length; i++) {
+      if ((old.animatedValues[i] - animatedValues[i]).abs() > 0.05) {
+        return true;
+      }
     }
     for (var i = 0; i < samples.length; i++) {
       if (old.samples[i] != samples[i] || old.losses[i] != losses[i]) {

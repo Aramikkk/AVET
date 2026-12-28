@@ -3261,19 +3261,20 @@ class Engine extends Notifier<EngineState> {
   /// the icon the launcher shows now: -1 the usual one, else the palette place of the accent it is tinted in (-2: not told yet)
   int _iconShown = -2;
 
+  /// Resolves which launcher icon alias should be shown (-1 = default icon, 36 = monochrome graphite-A IconA36).
+  static int launcherIconFor(RuleSettings r) {
+    if (!r.tintIcon) return -1;
+    return r.accent >= 0
+        ? r.accent
+        : (r.style == 4 ? 36 : (r.style >= 1 ? 18 : 0));
+  }
+
   /// Shows the launcher icon in the colour of the accent when the setting asks for it (the manifest has an alias of the
   /// activity for each accent; the system takes a few seconds to redraw the icon), else the usual one.
   Future<void> syncIcon() async {
     // (an app built on this logic has one icon, and no launcher entries to switch between)
     if (hold != null) return;
-    final r = state.rules;
-    final want = !r.tintIcon
-        ? -1
-        : (r.accent >= 0
-              ? r.accent
-              : (r.style == 4
-                    ? 36 // monoAccent (Palette.monoAccent)
-                    : (r.style >= 1 ? 18 : 0)));
+    final want = launcherIconFor(state.rules);
     if (want == _iconShown) return;
     _iconShown = want;
     try {

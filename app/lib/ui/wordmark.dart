@@ -11,9 +11,19 @@ class AppWordmark extends StatelessWidget {
 
   static const _w = 103.23;
   static const _h = 28.0;
+  static const brandRed = Color(0xFFE3261F);
+  static const monoMarkDark = Color(0xFF5A5A60);
+  static const monoMarkLight = Color(0xFF2A2A2D);
+
+  /// Color of the letter A's left leg and dot: dark graphite when monochrome ("Без акцента") is active,
+  /// otherwise follows the chosen accent color.
+  static Color markColor({required bool dark}) =>
+      (Palette.neutralMono || Palette.mono)
+      ? (dark ? monoMarkDark : monoMarkLight)
+      : Palette.mark(dark);
 
   static String svg({required bool dark, Color? accent}) {
-    final c = (accent ?? const Color(0xFFE3261F));
+    final c = (accent ?? brandRed);
     final hex =
         '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
     final ink = dark ? '#FFFFFF' : '#111111';
@@ -32,7 +42,7 @@ class AppWordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return SvgPicture.string(
-      svg(dark: dark, accent: Palette.mark(dark)),
+      svg(dark: dark, accent: markColor(dark: dark)),
       height: height,
       width: height * _w / _h,
     );

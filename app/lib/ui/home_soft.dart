@@ -43,6 +43,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
   final _history = <String>[];
   List<String> _sideTags = const [];
   String? _sideFront;
+  final List<String?> _pillKeys = [null, null, null];
 
   static const _evenBox = TextHeightBehavior(
     applyHeightToFirstAscent: false,
@@ -115,6 +116,104 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       if (out.length >= 5) break;
     }
     return out;
+  }
+
+  List<({String key, String tag, int? delay, bool active, int dir})>
+  _resolvePillSlots({
+    required List<({String key, String tag, int delay})> pool,
+    required String? frontKey,
+    required String? frontTag,
+    required int? activeDelay,
+    required bool auto,
+  }) {
+    final avail = [
+      for (final e in pool)
+        if (e.key != frontKey) e,
+    ];
+    if (avail.isEmpty) {
+      _pillKeys[0] = _pillKeys[1] = _pillKeys[2] = null;
+      return const [];
+    }
+    final byKey = {for (final e in pool) e.key: e};
+    final availByKey = {for (final e in avail) e.key: e};
+
+    if (auto) {
+      final seen = <String>{};
+      for (var i = 0; i < 3; i++) {
+        final k = _pillKeys[i];
+        if (k != null && availByKey.containsKey(k) && seen.add(k)) {
+          continue;
+        }
+        _pillKeys[i] = null;
+      }
+      for (var i = 0; i < 3; i++) {
+        if (_pillKeys[i] != null) continue;
+        for (final e in avail) {
+          if (seen.add(e.key)) {
+            _pillKeys[i] = e.key;
+            break;
+          }
+        }
+      }
+      return [
+        for (var i = 0; i < 3; i++)
+          if (_pillKeys[i] != null)
+            (
+              key: availByKey[_pillKeys[i]!]!.key,
+              tag: availByKey[_pillKeys[i]!]!.tag,
+              delay: availByKey[_pillKeys[i]!]!.delay,
+              active: false,
+              dir: i == 0 ? -1 : 1,
+            ),
+      ];
+    }
+
+    final hasFront = frontKey != null && frontTag != null;
+    var activeIdx = frontKey == null ? -1 : _pillKeys.indexOf(frontKey);
+    if (hasFront && activeIdx == -1) {
+      activeIdx = avail.length >= 2 ? 1 : 0;
+      _pillKeys[activeIdx] = frontKey;
+    }
+
+    final seen = <String>{
+      if (hasFront && activeIdx != -1) frontKey,
+    };
+    for (var i = 0; i < 3; i++) {
+      if (i == activeIdx) continue;
+      final k = _pillKeys[i];
+      if (k != null && availByKey.containsKey(k) && seen.add(k)) {
+        continue;
+      }
+      _pillKeys[i] = null;
+    }
+    for (var i = 0; i < 3; i++) {
+      if (_pillKeys[i] != null) continue;
+      for (final e in avail) {
+        if (seen.add(e.key)) {
+          _pillKeys[i] = e.key;
+          break;
+        }
+      }
+    }
+    return [
+      for (var i = 0; i < 3; i++)
+        if (i == activeIdx && hasFront)
+          (
+            key: frontKey,
+            tag: frontTag,
+            delay: byKey[frontKey]?.delay ?? activeDelay,
+            active: true,
+            dir: 0,
+          )
+        else if (_pillKeys[i] != null)
+          (
+            key: availByKey[_pillKeys[i]!]!.key,
+            tag: availByKey[_pillKeys[i]!]!.tag,
+            delay: availByKey[_pillKeys[i]!]!.delay,
+            active: false,
+            dir: i == 0 ? -1 : 1,
+          ),
+    ];
   }
 
   /// Stable list of up to 8 flanking country tags for panoramic unfolded & PC layouts.
@@ -1166,27 +1265,47 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                           ),
                           child: SizedBox(
                             height: hdrRowH,
-                            child: AnimatedSwitcher(
-                              duration: reduceMotionNow
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 260),
-                              switchInCurve: Curves.easeOutCubic,
-                              switchOutCurve: Curves.easeInCubic,
-                              transitionBuilder: (child, anim) =>
-                                  FadeTransition(
-                                    opacity: anim,
-                                    child: SlideTransition(
-                                      position: Tween<Offset>(
-                                        begin: Offset(0.08 * _slideDir, 0),
-                                        end: Offset.zero,
-                                      ).animate(anim),
-                                      child: child,
-                                    ),
-                                  ),
-                              child: Row(
-                                key: ValueKey(frontTag ?? titleText),
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
+                            child: ClipRect(
+                              child: () {
+                                final headerKey = ValueKey(
+                                  frontTag ?? titleText,
+                                );
+                                return AnimatedSwitcher(
+                                  duration: reduceMotionNow
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 480),
+                                  switchInCurve: kSoftProbeCurve,
+                                  switchOutCurve: Curves.easeInOutCubic,
+                                  layoutBuilder: (currentChild, previous) =>
+                                      Stack(
+                                        alignment: Alignment.centerLeft,
+                                        children: [
+                                          ...previous,
+                                          ?currentChild,
+                                        ],
+                                      ),
+                                  transitionBuilder: (child, anim) {
+                                    final incoming = child.key == headerKey;
+                                    final dir = _slideDir == 0 ? 1 : _slideDir;
+                                    final beginOffset = incoming
+                                        ? Offset(0.12 * dir, 0)
+                                        : Offset(-0.12 * dir, 0);
+                                    return FadeTransition(
+                                      opacity: anim,
+                                      child: SlideTransition(
+                                        position: Tween<Offset>(
+                                          begin: beginOffset,
+                                          end: Offset.zero,
+                                        ).animate(anim),
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: Row(
+                                    key: headerKey,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
                                   SoftFlagMedallion(
                                     flag: frontName?.flag,
                                     size: flagSz,
@@ -1297,6 +1416,8 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                   ),
                                 ],
                               ),
+                              );
+                              }(),
                             ),
                           ),
                         ),
@@ -1515,121 +1636,219 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   },
                 ),
 
-                // Row 4: Fixed Country Switcher Slot (always keeps its height across Off / Connecting / On so no label shifts!)
+                // Row 4: Fixed Country Switcher Slot (in Auto: 3 calm alternatives; in Manual: active pill stays in place and turns white)
                 if (showCountryStrip) ...[
                   if (expandCard)
                     const Spacer(flex: 7)
                   else
                     const SizedBox(height: 6),
-                  SizedBox(
-                    height: spacious ? 24 : 18,
-                    child: IgnorePointer(
-                      ignoring: pool.length <= 1,
-                      child: AnimatedOpacity(
-                        duration: reduceMotionNow
-                            ? Duration.zero
-                            : const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        opacity: pool.length > 1 ? 1.0 : 0.0,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                  ValueListenableBuilder<String?>(
+                    valueListenable: Engine.tempPick,
+                    builder: (context, _, _) {
+                      final autoNow =
+                          ((s.selected?.startsWith('auto') ?? true) ||
+                              (Engine.tempPick.value != null &&
+                                  Engine.tempPick.value == s.selected)) &&
+                          _taken == null;
+                      final activeInPool = pool
+                          .where((e) => e.key == frontKey)
+                          .firstOrNull;
+                      final activeDelay =
+                          activeInPool?.delay ??
+                          (frontTag == null
+                              ? null
+                              : s.states
+                                    .where((e) => e.tag == frontTag)
+                                    .map((e) => e.delay)
+                                    .firstOrNull) ??
+                          pingVal;
+                      final cleanActiveDelay =
+                          (activeDelay != null &&
+                              activeDelay > 0 &&
+                              activeDelay < 65000)
+                          ? activeDelay
+                          : null;
+                      final slots = _resolvePillSlots(
+                        pool: pool,
+                        frontKey: frontKey,
+                        frontTag: frontTag,
+                        activeDelay: cleanActiveDelay,
+                        auto: autoNow,
+                      );
+                      final pillH = spacious ? 34.0 : 30.0;
+                      final gap = spacious ? 8.0 : 6.0;
+                      final m3 = SoftTokens.m3;
+                      final activeBg = m3
+                          ? SoftTokens.tonalContainer(dark, rawAccent)
+                          : SoftTokens.pillOn(dark);
+                      final activeFg = m3
+                          ? SoftTokens.onTonalContainer(dark, rawAccent)
+                          : ink;
+                      final altFg = ink.withValues(alpha: dark ? .76 : .72);
+                      final altPing = ink.withValues(alpha: .52);
+                      final dur = reduceMotionNow
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220);
+                      final bgDur = reduceMotionNow
+                          ? Duration.zero
+                          : const Duration(milliseconds: 380);
+                      final fgDur = reduceMotionNow
+                          ? Duration.zero
+                          : const Duration(milliseconds: 360);
+
+                      return SizedBox(
+                        height: pillH,
+                        child: IgnorePointer(
+                          ignoring: slots.isEmpty,
+                          child: AnimatedOpacity(
+                            duration: dur,
+                            curve: Curves.easeOutCubic,
+                            opacity: slots.isNotEmpty ? 1.0 : 0.0,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (final item in pool)
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      if (item.key != frontKey) {
-                                        _switchTo(
-                                          item.tag,
-                                          previous: frontTag,
-                                          dir: 1,
-                                        );
-                                      }
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 3.5,
-                                        vertical: 5.5,
-                                      ),
-                                      child: AnimatedContainer(
-                                        duration: reduceMotionNow
-                                            ? Duration.zero
-                                            : const Duration(milliseconds: 260),
-                                        curve: Curves.easeOutCubic,
-                                        width: item.key == frontKey
-                                            ? (spacious ? 28 : 24)
-                                            : (spacious ? 8 : 7),
-                                        height: spacious ? 8 : 7,
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(
-                                            spacious ? 4 : 3.5,
-                                          ),
-                                          color: item.key == frontKey
-                                              ? accent
-                                              : muted.withValues(alpha: .32),
+                                for (var i = 0; i < slots.length; i++) ...[
+                                  if (i > 0) SizedBox(width: gap),
+                                  Expanded(
+                                    child: () {
+                                      final slot = slots[i];
+                                      final textFg = slot.active
+                                          ? activeFg
+                                          : altFg;
+                                      final pingFg = slot.active
+                                          ? activeFg.withValues(alpha: .66)
+                                          : altPing;
+                                      final pillBody = AnimatedContainer(
+                                        duration: bgDur,
+                                        curve: kSoftProbeCurve,
+                                        height: pillH,
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: spacious ? 10 : 8,
                                         ),
-                                      ),
-                                    ),
+                                        decoration: BoxDecoration(
+                                          color: slot.active
+                                              ? activeBg
+                                              : SoftTokens.well(dark),
+                                          borderRadius: BorderRadius.circular(
+                                            pillH / 2,
+                                          ),
+                                          border: (!m3 && slot.active)
+                                              ? Border.all(
+                                                  color: accent.withValues(
+                                                    alpha: dark ? .36 : .30,
+                                                  ),
+                                                  width: 1.0,
+                                                )
+                                              : null,
+                                        ),
+                                        child: TweenAnimationBuilder<Color?>(
+                                          duration: fgDur,
+                                          curve: kSoftProbeCurve,
+                                          tween: ColorTween(end: textFg),
+                                          builder: (context, animText, _) =>
+                                              TweenAnimationBuilder<Color?>(
+                                                duration: fgDur,
+                                                curve: kSoftProbeCurve,
+                                                tween: ColorTween(end: pingFg),
+                                                builder: (context, animPing, _) =>
+                                                    ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            pillH / 2,
+                                                          ),
+                                                      child: SoftDrumRoll(
+                                                        valueKey: slot.key,
+                                                        height: pillH,
+                                                        dir: _slideDir == 0
+                                                            ? 1
+                                                            : _slideDir,
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .baseline,
+                                                          textBaseline:
+                                                              TextBaseline
+                                                                  .alphabetic,
+                                                          children: [
+                                                            Flexible(
+                                                              child: Text(
+                                                                slot.key,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                textHeightBehavior:
+                                                                    _evenBox,
+                                                                style: _softText(
+                                                                  spacious
+                                                                      ? 12.2
+                                                                      : 11.4,
+                                                                  animText ??
+                                                                      textFg,
+                                                                  weight:
+                                                                      slot.active
+                                                                      ? FontWeight
+                                                                            .w700
+                                                                      : FontWeight
+                                                                            .w600,
+                                                                  letterSpacing:
+                                                                      -0.15,
+                                                                  height: 1.0,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                            if (slot.delay !=
+                                                                null) ...[
+                                                              const SizedBox(
+                                                                width: 4,
+                                                              ),
+                                                              Text(
+                                                                '${slot.delay}',
+                                                                maxLines: 1,
+                                                                textHeightBehavior:
+                                                                    _evenBox,
+                                                                style: _softText(
+                                                                  spacious
+                                                                      ? 10.8
+                                                                      : 10.2,
+                                                                  animPing ??
+                                                                      pingFg,
+                                                                  weight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  height: 1.0,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                              ),
+                                        ),
+                                      );
+                                      if (slot.active) return pillBody;
+                                      return SoftPress(
+                                        pressedScale: 0.96,
+                                        haptic: false,
+                                        onTap: () => _switchTo(
+                                          slot.tag,
+                                          previous: frontTag,
+                                          dir: slot.dir,
+                                        ),
+                                        child: pillBody,
+                                      );
+                                    }(),
                                   ),
+                                ],
                               ],
                             ),
-                            const SizedBox(width: 8),
-                            if (nextItem != null)
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerRight,
-                                  child: SoftPress(
-                                    pressedScale: 0.96,
-                                    onTap: () => _switchTo(
-                                      nextItem.tag,
-                                      previous: frontTag,
-                                      dir: 1,
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.center,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              '${nextItem.key} · ${nextItem.delay} мс',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              textHeightBehavior: _evenBox,
-                                              strutStyle: _softStrut(
-                                                spacious ? 13.5 : 12.5,
-                                              ),
-                                              style: _softText(
-                                                spacious ? 13.5 : 12.5,
-                                                muted,
-                                                weight: FontWeight.w600,
-                                                letterSpacing: -0.15,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Icon(
-                                            Icons.chevron_right_rounded,
-                                            size: spacious ? 18 : 16,
-                                            color: muted,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ],
                 if (showStats) ...[
@@ -2464,19 +2683,25 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
       );
     }
 
-    Widget buildSideCountryTile(String? tag, Map<String, int?> delays) {
+    Widget buildSideCountryTile(
+      String? tag,
+      Map<String, int?> delays, {
+      int dir = 1,
+    }) {
       if (tag == null) return const SizedBox.shrink();
       final n = ServerName.of(tag);
       final title = n.whitelist ? n.title : n.country;
       final d = delays[tag];
       final pingText = (d == null || d <= 0 || d >= 65000) ? '—' : '$d мс';
+      final tileKey = ValueKey(title);
       return Semantics(
         button: s.on,
         label: '$title, $pingText',
         child: SoftPress(
           pressedScale: 0.96,
+          haptic: false,
           onTap: s.on
-              ? () => _switchTo(tag, previous: frontTag, dir: 1)
+              ? () => _switchTo(tag, previous: frontTag, dir: dir)
               : null,
           child: SoftRaised(
             radius: 20,
@@ -2487,54 +2712,84 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                   : const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               opacity: s.on ? 1.0 : 0.72,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  SoftFlagMedallion(flag: n.flag, size: 30),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textHeightBehavior: _evenBox,
-                            strutStyle: _softStrut(13.5, height: 1.08),
-                            style: _softText(
-                              13.5,
-                              ink,
-                              weight: FontWeight.w700,
-                              letterSpacing: -0.25,
-                              height: 1.08,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Flexible(
-                          child: Text(
-                            pingText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textHeightBehavior: _evenBox,
-                            strutStyle: _softStrut(11.5, height: 1.05),
-                            style: _softText(
-                              11.5,
-                              muted,
-                              weight: FontWeight.w600,
-                              letterSpacing: -0.1,
-                              height: 1.05,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+              child: ClipRect(
+                child: AnimatedSwitcher(
+                  duration: reduceMotionNow
+                      ? Duration.zero
+                      : const Duration(milliseconds: 360),
+                  switchInCurve: Curves.easeOutQuart,
+                  switchOutCurve: Curves.easeInOutCubic,
+                  layoutBuilder: (currentChild, previous) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previous, ?currentChild],
                   ),
-                ],
+                  transitionBuilder: (child, anim) {
+                    final incoming = child.key == tileKey;
+                    final beginOffset = incoming
+                        ? const Offset(0, 0.24)
+                        : const Offset(0, -0.20);
+                    return FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: beginOffset,
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: Row(
+                    key: tileKey,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      SoftFlagMedallion(flag: n.flag, size: 30),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textHeightBehavior: _evenBox,
+                                strutStyle: _softStrut(13.5, height: 1.08),
+                                style: _softText(
+                                  13.5,
+                                  ink,
+                                  weight: FontWeight.w700,
+                                  letterSpacing: -0.25,
+                                  height: 1.08,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Flexible(
+                              child: Text(
+                                pingText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textHeightBehavior: _evenBox,
+                                strutStyle: _softStrut(11.5, height: 1.05),
+                                style: _softText(
+                                  11.5,
+                                  muted,
+                                  weight: FontWeight.w600,
+                                  letterSpacing: -0.1,
+                                  height: 1.05,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -2590,7 +2845,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
           final leftTags = sideTags.sublist(0, half);
           final rightTags = sideTags.sublist(half);
 
-          Widget sideColumn(List<String> tags) => SizedBox(
+          Widget sideColumn(List<String> tags, {int dir = 1}) => SizedBox(
             width: sideColW,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2601,6 +2856,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                     child: buildSideCountryTile(
                       i < tags.length ? tags[i] : null,
                       delays,
+                      dir: dir,
                     ),
                   ),
                 ],
@@ -2659,11 +2915,11 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
-                                        sideColumn(leftTags),
+                                        sideColumn(leftTags, dir: -1),
                                         const SizedBox(width: 12),
                                         Expanded(child: centerHero),
                                         const SizedBox(width: 12),
-                                        sideColumn(rightTags),
+                                        sideColumn(rightTags, dir: 1),
                                       ],
                                     ),
                             ),
@@ -2737,6 +2993,7 @@ class _SoftHomeState extends ConsumerState<SoftHome> {
                                                   ? sideTags[i]
                                                   : null,
                                               delays,
+                                              dir: -1,
                                             ),
                                           ),
                                         ],
