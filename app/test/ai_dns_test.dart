@@ -24,6 +24,66 @@ void main() {
     },
   );
 
+  test('default AI countries are empty (auto by ping)', () {
+    const r = RuleSettings();
+    expect(r.aiWifi, isEmpty);
+    expect(r.aiLte, isEmpty);
+  });
+
+  test(
+    'AI failover candidates skip auto/bad/cooled-down servers, prefer alive ones, and keep order',
+    () {
+      final now = DateTime(2026, 12, 28, 17, 30);
+      final all = [
+        'ai-auto-mobile',
+        '🇫🇮 FI',
+        '🇩🇪 DE',
+        '🇸🇪 SE',
+        '🇳🇱 NL',
+        '🇬🇧 GB',
+        '🇫🇷 FR',
+        '🇵🇱 PL',
+      ];
+      final failed = {
+        '🇩🇪 DE': now.subtract(const Duration(minutes: 5)), // active cooldown
+        '🇳🇱 NL': now.subtract(const Duration(minutes: 25)), // expired cooldown
+      };
+      final delays = <String, int?>{
+        '🇫🇮 FI': 120,
+        '🇩🇪 DE': 100,
+        '🇸🇪 SE': 115,
+        '🇳🇱 NL': null,
+        '🇬🇧 GB': 140,
+        '🇫🇷 FR': 130,
+        '🇵🇱 PL': null,
+      };
+      expect(
+        Engine.pickAiFailoverCandidates(
+          all: all,
+          autoTag: 'ai-auto-mobile',
+          bad: '🇫🇮 FI',
+          failed: failed,
+          delays: delays,
+          now: now,
+          limit: 4,
+        ),
+        ['🇸🇪 SE', '🇬🇧 GB', '🇫🇷 FR', '🇳🇱 NL'],
+      );
+      expect(
+        Engine.pickAiFailoverCandidates(
+          all: all,
+          autoTag: 'ai-auto-mobile',
+          bad: '🇫🇮 FI',
+          failed: failed,
+          delays: delays,
+          now: now,
+          limit: 2,
+        ),
+        ['🇸🇪 SE', '🇬🇧 GB'],
+      );
+    },
+  );
+
   test(
     'the ping that counts as slow is the network\'s own: 400 on Wi-Fi, 500 on mobile data',
     () {

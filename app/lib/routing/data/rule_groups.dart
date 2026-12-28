@@ -36,6 +36,10 @@ const _aiSites = [
   'proactivebackend-pa.googleapis.com',
   'robinfrontend-pa.googleapis.com',
   'waa-pa.googleapis.com',
+  'assistant-s3-pa.googleapis.com',
+  'geller-pa.googleapis.com',
+  'gemini.googleapis.com',
+  'aiplatform.googleapis.com',
   'perplexity.ai',
   'pplx.ai',
   'x.ai',
@@ -502,6 +506,7 @@ const aiApps = [
   'com.openai.chatgpt',
   'com.anthropic.claude',
   'com.google.android.apps.bard', // Gemini
+  'com.google.android.googlequicksearchbox', // Google app hosts Gemini UI/voice/geo check
   'com.google.android.apps.labs.whisk', // Google Flow
   'com.google.android.apps.labs.language.tailwind', // NotebookLM
   'ai.perplexity.app.android',

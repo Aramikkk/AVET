@@ -82,8 +82,8 @@ class RuleSettings {
     this.pingTimeout = 10,
     this.pingTimeoutLte = 10,
     this.dnsAuto = true,
-    this.aiWifi = const ['SE', 'FI', 'DE'],
-    this.aiLte = const ['SE', 'FI', 'DE'],
+    this.aiWifi = const [],
+    this.aiLte = const [],
     this.appMode = 0,
     this.apps = const [],
     this.europeOnly = false,
@@ -3438,6 +3438,8 @@ class Engine extends Notifier<EngineState> {
   Future<void> stop() async {
     _stoppedAt = DateTime.now();
     _temp = null;
+    _aiFailed.clear();
+    _aiFailoverBusy.clear();
     _writeTemp();
     await _vpn.invokeMethod('stop');
     _stopLive();
@@ -3670,6 +3672,8 @@ class Engine extends Notifier<EngineState> {
   /// Starts the tunnel. Whatever goes wrong while the config is made or the service is asked to start ends in the
   /// off state with the reason shown, never in a connecting state that does not end.
   Future<void> start() async {
+    _aiFailed.clear();
+    _aiFailoverBusy.clear();
     try {
       await _start().timeout(const Duration(seconds: 60));
     } catch (e) {
@@ -4669,10 +4673,118 @@ class Engine extends Notifier<EngineState> {
   /// how many rounds in a row each service has been slow (red)
   final _slowRounds = <String, int>{};
 
+  /// per-network cooldown map of servers where an AI service was silent (`net` -> `tag` -> timestamp)
+  final _aiFailed = <String, Map<String, DateTime>>{};
+
+  /// networks currently running an active AI failover probe
+  final _aiFailoverBusy = <String>{};
+
+  /// Picks fallback candidates for an AI group when a specific AI service is silent on [bad].
+  /// Excludes [autoTag], [bad], and servers still within [cooldown] in [failed], keeps relative order from [all]
+  /// (which already reflects chosen AI country priority), and prefers servers with a known [delays] latency.
+  static List<String> pickAiFailoverCandidates({
+    required List<String> all,
+    required String autoTag,
+    required String? bad,
+    required Map<String, DateTime> failed,
+    required Map<String, int?> delays,
+    required DateTime now,
+    Duration cooldown = const Duration(minutes: 20),
+    int limit = 4,
+  }) {
+    final alive = <String>[];
+    final unknown = <String>[];
+    for (final tag in all) {
+      if (tag == autoTag || tag == bad) continue;
+      final failedAt = failed[tag];
+      if (failedAt != null && now.difference(failedAt) < cooldown) continue;
+      if (delays[tag] != null) {
+        alive.add(tag);
+      } else {
+        unknown.add(tag);
+      }
+    }
+    return [...alive, ...unknown].take(limit).toList();
+  }
+
   /// Whether a multi-server service needs an immediate group retest: silent, severely degraded (>=2000ms), or
   /// slow for two consecutive rounds.
   static bool siteNeedsRetest(int? ms, int slowRounds) =>
       ms == null || ms >= 2000 || slowRounds >= 2;
+
+  /// Switches the AI selector (`ai-<net>`) to a working fallback when a specific AI service (such as Gemini) is silent
+  /// on [badServer] even though `chatgpt.com/cdn-cgi/trace` still responds. Probes through a fresh tunnel HTTP client
+  /// instead of `/proxies/{leaf}/delay` so global `auto-wifi`/`auto-mobile` delay history is never polluted.
+  Future<void> _failoverAi(
+    Control c, {
+    required String serviceKey,
+    required String serviceUrl,
+    required String net,
+    required String badServer,
+  }) async {
+    if (!_aiFailoverBusy.add(net)) return;
+    final selectorTag = 'ai-$net';
+    final autoTag = 'ai-auto-$net';
+    try {
+      final now = DateTime.now();
+      final failed = _aiFailed.putIfAbsent(net, () => <String, DateTime>{});
+      failed[badServer] = now;
+      final all = await c.groupAll(selectorTag);
+      final delays = {for (final s in state.states) s.tag: s.delay};
+      final candidates = pickAiFailoverCandidates(
+        all: all,
+        autoTag: autoTag,
+        bad: badServer,
+        failed: failed,
+        delays: delays,
+        now: now,
+      );
+      if (candidates.isEmpty) {
+        diag(
+          'sites: $serviceKey silent on $badServer, no fallback candidate in $selectorTag',
+        );
+        return;
+      }
+      for (final cand in candidates) {
+        if (!state.on ||
+            c != _control ||
+            (state.network == 'mobile') != (net == 'mobile')) {
+          return;
+        }
+        await c.choose(cand, select: selectorTag);
+        final probe = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 5)
+          ..findProxy = ((_) => 'DIRECT');
+        int? delay;
+        try {
+          delay = await _siteDelay(probe, serviceUrl);
+        } finally {
+          probe.close(force: true);
+        }
+        if (delay != null) {
+          diag(
+            'sites: $serviceKey silent on $badServer -> $selectorTag switched to $cand ($delay ms)',
+          );
+          if (state.on && c == _control) {
+            state = state.copyWith(sites: {...state.sites, serviceKey: delay});
+            await _refresh();
+          }
+          return;
+        }
+        failed[cand] = DateTime.now();
+      }
+      if (state.on && c == _control) {
+        await c.choose(autoTag, select: selectorTag);
+        await _refresh();
+        diag(
+          'sites: $serviceKey silent on all tested fallbacks in $selectorTag, kept $autoTag',
+        );
+      }
+    } catch (_) {
+    } finally {
+      _aiFailoverBusy.remove(net);
+    }
+  }
 
   /// A service that did not answer through its own server, jumped to >= 2000 ms, or has been slow (red) two rounds in
   /// a row (multi-server mode): its group compares its servers now, not at its next check (up to two minutes away),
@@ -4700,6 +4812,7 @@ class Engine extends Notifier<EngineState> {
       final ai = svc != null && svc.ai && state.rules.aiGroup;
       if (!ai && !multi) continue;
       final tag = ai ? 'ai-$net' : 'site-${e.key}-$net';
+      final groupTag = ai ? 'ai-auto-$net' : tag;
       final testUrl = ai
           ? 'https://chatgpt.com/cdn-cgi/trace'
           : (customApp ? ConfigBuilder.testUrl : svc!.url);
@@ -4716,7 +4829,7 @@ class Engine extends Notifier<EngineState> {
       final before = state.siteServers[e.key];
       final smart = state.rules.strategy == 3;
       final groupPath =
-          '/group/${Uri.encodeComponent(tag)}/delay?url=${Uri.encodeQueryComponent(testUrl)}&timeout=8000';
+          '/group/${Uri.encodeComponent(groupTag)}/delay?url=${Uri.encodeQueryComponent(testUrl)}&timeout=8000';
       unawaited(() async {
         try {
           await c.call('GET', groupPath);
@@ -4732,6 +4845,20 @@ class Engine extends Notifier<EngineState> {
               await c.call('GET', groupPath);
               await _refresh();
             }
+          }
+          if (ai &&
+              ms == null &&
+              before != null &&
+              state.on &&
+              c == _control &&
+              state.siteServers[e.key] == before) {
+            await _failoverAi(
+              c,
+              serviceKey: e.key,
+              serviceUrl: svc.url,
+              net: net,
+              badServer: before,
+            );
           }
         } catch (_) {}
       }());

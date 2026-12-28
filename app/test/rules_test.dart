@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:avet/config/config_builder.dart';
 import 'package:avet/config/rules.dart';
+import 'package:avet/routing/data/rule_groups.dart';
 import 'package:avet/subscription/links.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,6 +40,118 @@ void main() {
     );
     expect(Rules.abroad(['LTE Only - Россия']), ['LTE Only - Россия']);
   });
+
+  test(
+    'AI servers exclude unsupported regions and fall back to abroad if none remain',
+    () {
+      expect(
+        Rules.forAi([
+          '🇷🇺 Россия',
+          '🇧🇾 Беларусь',
+          '🇭🇰 Гонконг',
+          '🇨🇳 Китай',
+          '🇲🇴 Макао',
+          '🇮🇷 Иран',
+          '🇰🇵 Северная Корея',
+          '🇦🇶 Антарктида',
+          'Антартида',
+          '🇳🇱 Нидерланды',
+          '🇬🇧 Великобритания',
+          '🇺🇸 США',
+          '🇩🇪 Германия',
+        ]),
+        [
+          '🇳🇱 Нидерланды',
+          '🇬🇧 Великобритания',
+          '🇺🇸 США',
+          '🇩🇪 Германия',
+        ],
+      );
+      expect(
+        Rules.forAi(['🇷🇺 Россия', '🇦🇶 Антартида', '🇭🇰 Гонконг']),
+        ['🇦🇶 Антартида', '🇭🇰 Гонконг'],
+      );
+    },
+  );
+
+  test(
+    'Gemini service and AI routing groups include the Google app host and API domains',
+    () {
+      final gemini = services.firstWhere((s) => s.key == 'gemini');
+      expect(
+        gemini.packages,
+        contains('com.google.android.googlequicksearchbox'),
+      );
+      expect(
+        gemini.domains,
+        containsAll([
+          'assistant-s3-pa.googleapis.com',
+          'geller-pa.googleapis.com',
+          'gemini.googleapis.com',
+          'aiplatform.googleapis.com',
+        ]),
+      );
+      expect(aiApps, contains('com.google.android.googlequicksearchbox'));
+      expect(
+        aiDomains,
+        containsAll([
+          'assistant-s3-pa.googleapis.com',
+          'geller-pa.googleapis.com',
+          'gemini.googleapis.com',
+          'aiplatform.googleapis.com',
+        ]),
+      );
+    },
+  );
+
+  test(
+    'AI group excludes unsupported countries, orders chosen countries first, and prioritizes them over fallbacks',
+    () {
+      final wifiServers = Links.parseSubscription(
+        [
+          'trojan://p@a.example.com:443#🇩🇪 Германия',
+          'trojan://p@b.example.com:443#🇦🇶 Антартида',
+          'trojan://p@c.example.com:443#🇭🇰 Гонконг',
+          'trojan://p@d.example.com:443#🇬🇧 Великобритания',
+          'trojan://p@e.example.com:443#🇳🇱 Нидерланды',
+        ].join('\n'),
+      );
+      final mobileServers = Links.parseSubscription(
+        'trojan://p@f.example.com:443#LTE Only - 🇺🇸 США',
+      );
+      final base = ConfigBuilder.buildForNetworks(
+        wifi: wifiServers,
+        mobile: mobileServers,
+      );
+      final c = Rules.apply(
+        base,
+        const RuleOptions(aiGroup: true, aiWifi: ['NL', 'GB']),
+        wifi: [for (final s in wifiServers) s['tag']! as String],
+        mobile: [for (final s in mobileServers) s['tag']! as String],
+      );
+      final outbounds = (c['outbounds']! as List).cast<Map>();
+      final aiSelector = outbounds.firstWhere((o) => o['tag'] == 'ai-wifi');
+      expect(aiSelector['type'], 'selector');
+      expect(aiSelector['default'], 'ai-auto-wifi');
+      expect(aiSelector['interrupt_exist_connections'], isFalse);
+      expect(aiSelector['outbounds'], [
+        'ai-auto-wifi',
+        '🇳🇱 Нидерланды',
+        '🇬🇧 Великобритания',
+        '🇩🇪 Германия',
+      ]);
+      final ai = outbounds.firstWhere((o) => o['tag'] == 'ai-auto-wifi');
+      expect(ai['type'], 'urltest');
+      expect(ai['outbounds'], [
+        '🇳🇱 Нидерланды',
+        '🇬🇧 Великобритания',
+        '🇩🇪 Германия',
+      ]);
+      expect(ai['tolerance'], 5000);
+      expect(ai['priority_tags'], ['🇳🇱 Нидерланды', '🇬🇧 Великобритания']);
+      expect(ai['priority_margin'], 10000);
+    },
+  );
 
   test('a typed address becomes a domain', () {
     expect(
@@ -175,11 +288,14 @@ void main() {
       final tags = [
         for (final o in (c['outbounds']! as List).cast<Map>()) o['tag'],
       ];
-      expect(tags, containsAll(['ai-wifi', 'ai-mobile']));
+      expect(tags, containsAll(['ai-wifi', 'ai-auto-wifi', 'ai-mobile', 'ai-auto-mobile']));
       expect(tags.where((t) => '$t'.startsWith('site-chatgpt')), isEmpty);
-      final ai = (c['outbounds']! as List).cast<Map>().firstWhere(
-        (o) => o['tag'] == 'ai-wifi',
-      );
+      final outbounds = (c['outbounds']! as List).cast<Map>();
+      final aiSel = outbounds.firstWhere((o) => o['tag'] == 'ai-wifi');
+      expect(aiSel['type'], 'selector');
+      expect(aiSel['default'], 'ai-auto-wifi');
+      final ai = outbounds.firstWhere((o) => o['tag'] == 'ai-auto-wifi');
+      expect(ai['type'], 'urltest');
       expect(ai['tolerance'], 5000);
       final rules = ((c['route']! as Map)['rules']! as List).cast<Map>();
       expect(

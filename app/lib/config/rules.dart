@@ -194,10 +194,15 @@ const services = [
       'alkalimakersuite-pa.googleapis.com',
       'proactivebackend-pa.googleapis.com',
       'robinfrontend-pa.googleapis.com',
-      'waa-pa.googleapis.com', //
+      'waa-pa.googleapis.com',
+      'assistant-s3-pa.googleapis.com',
+      'geller-pa.googleapis.com',
+      'gemini.googleapis.com',
+      'aiplatform.googleapis.com', //
     ],
     packages: [
       'com.google.android.apps.bard',
+      'com.google.android.googlequicksearchbox',
       'com.google.android.apps.labs.whisk', // Google Flow
       'com.google.android.apps.labs.language.tailwind', // NotebookLM
     ],
@@ -240,6 +245,12 @@ abstract final class Rules {
     unicode: true,
   );
 
+  static final _aiBlockedThere = RegExp(
+    r'росси|russia|беларус|belarus|гонконг|hong\s*kong|китай|china|макао|macau|иран|iran|северн.*коре|north\s*korea|антаркт|антартид|antarct|🇷🇺|🇧🇾|🇭🇰|🇨🇳|🇲🇴|🇮🇷|🇰🇵|🇦🇶',
+    caseSensitive: false,
+    unicode: true,
+  );
+
   /// The servers the foreign services can be reached through: not in Russia or Belarus (they block those services,
   /// or the services block them). None left: all of them.
   static List<String> abroad(List<String> servers) {
@@ -248,6 +259,16 @@ abstract final class Rules {
         if (!_blockedThere.hasMatch(s)) s,
     ];
     return out.isEmpty ? servers : out;
+  }
+
+  /// The servers AI services can be reached through: excludes Russia, Belarus and regions where Gemini/OpenAI/Claude
+  /// are officially unsupported (Hong Kong, China, Macau, Iran, North Korea, Antarctica). Falls back to [abroad] if none left.
+  static List<String> forAi(List<String> servers) {
+    final out = [
+      for (final s in servers)
+        if (!_aiBlockedThere.hasMatch(s)) s,
+    ];
+    return out.isEmpty ? abroad(servers) : out;
   }
 
   /// The two-letter country code from the flag in a server's name ('' when there is none).
@@ -269,8 +290,9 @@ abstract final class Rules {
     if (prefs.isEmpty) return servers;
     final out = <String>[];
     for (final code in prefs) {
+      final upper = code.toUpperCase();
       for (final s in servers) {
-        if (countryCode(s) == code && !out.contains(s)) out.add(s);
+        if (countryCode(s) == upper && !out.contains(s)) out.add(s);
       }
     }
     for (final s in servers) {
@@ -437,8 +459,10 @@ abstract final class Rules {
       String tag,
       String url,
       List<String> servers,
-      int tolerance,
-    ) => {
+      int tolerance, {
+      List<String>? preferTags,
+      int? preferMargin,
+    }) => {
       'type': 'urltest',
       'tag': tag,
       'outbounds': servers,
@@ -450,11 +474,14 @@ abstract final class Rules {
       'tolerance': tolerance,
       // what's open stays where it is (a call, a video); new connections go through the new server
       'interrupt_exist_connections': false,
-      // the servers of the main subscription are preferred: any others have to be faster by the margin
+      // the servers of the main subscription (or chosen AI countries) are preferred: others have to beat them by the margin
       ...ConfigBuilder.priorityFor(
         servers,
-        tag.endsWith('-mobile') ? (priorityMobileTags ?? priority) : priority,
-        tag.endsWith('-mobile') ? priorityMobile : priorityWifi,
+        preferTags ??
+            (tag.endsWith('-mobile')
+                ? (priorityMobileTags ?? priority)
+                : priority),
+        preferMargin ?? (tag.endsWith('-mobile') ? priorityMobile : priorityWifi),
       ),
       // the smart choice lets most servers sleep: the best ones (and a few in turn) are tested, the rest rest
       if (tag.startsWith('site-') &&
@@ -473,19 +500,49 @@ abstract final class Rules {
       bool wifiOn = true,
       bool mobileOn = true,
     }) {
-      for (final (network, found, types) in [
-        ('wifi', abroad(wifi), const ['wifi', 'ethernet', 'other']),
-        ('mobile', abroad(mobile), const ['cellular']),
+      for (final (network, raw, types) in [
+        ('wifi', wifi, const ['wifi', 'ethernet', 'other']),
+        ('mobile', mobile, const ['cellular']),
       ]) {
+        final found = tagPrefix == 'ai' ? forAi(raw) : abroad(raw);
+        final prefs = tagPrefix == 'ai'
+            ? (network == 'wifi' ? o.aiWifi : o.aiMobile)
+            : const <String>[];
         // the AI group takes its servers in the order of the countries chosen (the group keeps the first that answers)
-        final servers = tagPrefix == 'ai'
-            ? ordered(found, network == 'wifi' ? o.aiWifi : o.aiMobile)
-            : found;
+        final servers = tagPrefix == 'ai' ? ordered(found, prefs) : found;
         if (servers.isEmpty) continue;
         if (network == 'wifi' ? !wifiOn : !mobileOn) continue;
         final tag = '$tagPrefix-$network';
         if (!groups.any((g) => g['tag'] == tag)) {
-          groups.add(group(tag, url, servers, tolerance));
+          if (tagPrefix == 'ai') {
+            final autoTag = 'ai-auto-$network';
+            final prefsUpper = {for (final p in prefs) p.toUpperCase()};
+            final aiPrefer = prefsUpper.isNotEmpty
+                ? [
+                    for (final s in servers)
+                      if (prefsUpper.contains(countryCode(s))) s,
+                  ]
+                : const <String>[];
+            groups.addAll([
+              {
+                'type': 'selector',
+                'tag': tag,
+                'outbounds': [autoTag, ...servers],
+                'default': autoTag,
+                'interrupt_exist_connections': false,
+              },
+              group(
+                autoTag,
+                url,
+                servers,
+                tolerance,
+                preferTags: aiPrefer.isNotEmpty ? aiPrefer : null,
+                preferMargin: aiPrefer.isNotEmpty ? tolerance * 2 : null,
+              ),
+            ]);
+          } else {
+            groups.add(group(tag, url, servers, tolerance));
+          }
         }
         serviceRules.addAll([
           if (s.packages.isNotEmpty)

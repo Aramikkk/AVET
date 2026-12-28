@@ -82,6 +82,17 @@ class Control {
       );
     }
 
+    String? resolve(String tag) {
+      if (!proxies.containsKey(tag)) return null;
+      var cur = tag;
+      for (var i = 0; i < 4; i++) {
+        final next = (proxies[cur] as Map?)?['now'];
+        if (next is! String || next.isEmpty || next == cur) break;
+        cur = next;
+      }
+      return cur;
+    }
+
     return (
       selected: group['now'] as String,
       autoNow: (proxies[auto] as Map?)?['now'] as String?,
@@ -94,8 +105,8 @@ class Control {
             '${e.key}'.substring(5, '${e.key}'.length - suffix.length):
                 (e.value as Map)['now'] as String,
       },
-      // the server of the one group of the AI services
-      ai: (proxies['ai$suffix'] as Map?)?['now'] as String?,
+      // the leaf server of the AI group (walks selector `ai-<net>` -> `ai-auto-<net>` or a pinned server)
+      ai: resolve('ai$suffix'),
       servers: [
         for (final tag in (group['all'] as List).cast<String>())
           if (!tag.startsWith('auto'))
@@ -118,6 +129,14 @@ class Control {
       null,
       wait + const Duration(seconds: 10),
     );
+  }
+
+  /// Returns the member tags of a proxy group (e.g. selector or urltest).
+  Future<List<String>> groupAll(String tag) async {
+    final m = (await call('GET', '/proxies/${Uri.encodeComponent(tag)}')) as Map?;
+    final all = m?['all'];
+    if (all is! List) return const [];
+    return [for (final x in all) '$x'];
   }
 
   Future<void> choose(String tag, {String select = 'select'}) async {
