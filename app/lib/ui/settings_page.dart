@@ -39,6 +39,87 @@ part 'dns_part.dart';
 part 'games_part.dart';
 part 'backup_part.dart';
 
+void _haptic() {
+  if (hapticsNow && !reduceMotionNow) {
+    unawaited(HapticFeedback.selectionClick());
+  }
+}
+
+/// Smoothly expands/collapses dependent settings blocks with zero active tickers at rest.
+class _Reveal extends StatefulWidget {
+  const _Reveal({required this.show, required this.child});
+
+  final bool show;
+  final Widget child;
+
+  @override
+  State<_Reveal> createState() => _RevealState();
+}
+
+class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: widget.show ? 1.0 : 0.0,
+    );
+    _anim = CurvedAnimation(
+      parent: _ctrl,
+      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      reverseCurve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _Reveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.show != widget.show) {
+      if (reduceMotionNow) {
+        _ctrl.stop();
+        _ctrl.value = widget.show ? 1.0 : 0.0;
+      } else if (widget.show) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _ctrl,
+    builder: (context, child) {
+      final v = _anim.value;
+      if (v <= 0.001) return const SizedBox.shrink();
+      return ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: v,
+          child: Opacity(
+            opacity: v,
+            child: IgnorePointer(
+              ignoring: !widget.show,
+              child: child,
+            ),
+          ),
+        ),
+      );
+    },
+    child: widget.child,
+  );
+}
+
 /// The head of a page opened over the tabs: the way back and the name.
 class PageHeader extends StatelessWidget {
   const PageHeader(this.title, {super.key, this.trailing});
@@ -65,7 +146,9 @@ class PageHeader extends StatelessWidget {
                   circle: true,
                   width: 42,
                   height: 42,
-                  onTap: () => Navigator.of(context).maybePop(),
+                  onTap: () {
+                    Navigator.of(context).maybePop();
+                  },
                   child: Center(
                     child: Icon(Icons.arrow_back_rounded, size: 21, color: ink),
                   ),
@@ -76,7 +159,10 @@ class PageHeader extends StatelessWidget {
             IconButton(
               iconSize: 28,
               icon: Icon(Icons.arrow_back_rounded, color: ink),
-              onPressed: () => Navigator.of(context).maybePop(),
+              onPressed: () {
+                _haptic();
+                Navigator.of(context).maybePop();
+              },
             ),
           SizedBox(width: softStyle ? 14 : 18),
           Expanded(
@@ -167,7 +253,13 @@ class _MenuRow extends StatelessWidget {
             radius: 14,
             color: SoftTokens.well(dark),
             child: Center(
-              child: Icon(icon, size: 23, color: Palette.mark(dark)),
+              child: Icon(
+                icon,
+                size: 23,
+                color: SoftTokens.m3
+                    ? SoftTokens.accentTint(dark, Palette.mark(dark))
+                    : Palette.mark(dark),
+              ),
             ),
           )
         else
@@ -224,6 +316,9 @@ class _MenuRow extends StatelessWidget {
         ),
       ],
     );
+    void fire() {
+      onTap();
+    }
     if (softStyle) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
@@ -231,16 +326,16 @@ class _MenuRow extends StatelessWidget {
           height: 76,
           radius: 26,
           padding: const EdgeInsets.fromLTRB(13, 0, 14, 0),
-          onTap: onTap,
+          onTap: fire,
           child: rowInner,
         ),
       );
     }
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+      child: SoftPress(
+        pressedScale: 0.98,
+        onTap: fire,
         child: Container(
           // (a twentieth smaller than before)
           height: 74,
@@ -289,9 +384,13 @@ class _BigButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+    return SoftPress(
+      pressedScale: 0.97,
+      onTap: onTap == null
+          ? null
+          : () {
+              onTap!();
+            },
       child: Opacity(
         opacity: onTap == null ? .5 : 1,
         child: Container(
@@ -475,29 +574,41 @@ class _SwitchTile extends StatelessWidget {
   final String? hint;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 12, 14, 12),
-    child: Row(
-      children: [
-        if (icon != null) ...[
-          Icon(icon, size: 26, color: Palette.ink(isDark(context))),
-          const SizedBox(width: 14),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: mono(context, 14.5, weight: FontWeight.w700)),
-              if (hint != null) ...[
-                const SizedBox(height: 4),
-                Text(hint!, style: desc(context, 11.5)),
+  Widget build(BuildContext context) => SoftPress(
+    pressedScale: 0.99,
+    onTap: () {
+      onChanged(!value);
+    },
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(18, 12, 14, 12),
+      child: Row(
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 26, color: Palette.ink(isDark(context))),
+            const SizedBox(width: 14),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: mono(context, 14.5, weight: FontWeight.w700)),
+                if (hint != null) ...[
+                  const SizedBox(height: 4),
+                  Text(hint!, style: desc(context, 11.5)),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Switch(value: value, onChanged: onChanged),
-      ],
+          const SizedBox(width: 12),
+          Switch(
+            value: value,
+            onChanged: (v) {
+              _haptic();
+              onChanged(v);
+            },
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -968,45 +1079,59 @@ class _Inbound extends ConsumerWidget {
           hint:
               'Несколько потоков в одном соединении: страницы открываются быстрее. Не работает с Vision. Со следующего подключения.',
         ),
-        if (r.mux) ...[
-          const SizedBox(height: 10),
-          SegmentedChoice(
-            height: 40,
-            compact: true,
-            labels: const ['h2mux', 'smux', 'yamux'],
-            icons: const [Icons.circle, Icons.circle, Icons.circle],
-            selected: r.muxProtocol.clamp(0, 2),
-            onChanged: (i) => engine.setRules(r.copyWith(muxProtocol: i)),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Потоков в соединении',
-            style: mono(context, 13, weight: FontWeight.w700),
-          ),
-          const SizedBox(height: 10),
-          SegmentedChoice(
-            height: 40,
-            compact: true,
-            labels: const ['2', '4', '8', '16'],
-            icons: const [
-              Icons.circle,
-              Icons.circle,
-              Icons.circle,
-              Icons.circle,
+        _Reveal(
+          show: r.mux,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 10),
+              SegmentedChoice(
+                height: 40,
+                compact: true,
+                labels: const ['h2mux', 'smux', 'yamux'],
+                icons: const [Icons.circle, Icons.circle, Icons.circle],
+                selected: r.muxProtocol.clamp(0, 2),
+                onChanged: (i) => engine.setRules(r.copyWith(muxProtocol: i)),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Потоков в соединении',
+                style: mono(context, 13, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              SegmentedChoice(
+                height: 40,
+                compact: true,
+                labels: const ['2', '4', '8', '16'],
+                icons: const [
+                  Icons.circle,
+                  Icons.circle,
+                  Icons.circle,
+                  Icons.circle,
+                ],
+                selected: const [2, 4, 8, 16].indexOf(r.muxStreams).clamp(0, 3),
+                onChanged: (i) => engine.setRules(
+                  r.copyWith(muxStreams: const [2, 4, 8, 16][i]),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Paper(
+                  radius: 22,
+                  padding: EdgeInsets.zero,
+                  child: _switch(
+                    context,
+                    'Выравнивание (padding)',
+                    r.muxPadding,
+                    (v) => engine.setRules(r.copyWith(muxPadding: v)),
+                    hint:
+                        'Пакеты выравниваются по размеру: по длине их труднее опознать.',
+                  ),
+                ),
+              ),
             ],
-            selected: const [2, 4, 8, 16].indexOf(r.muxStreams).clamp(0, 3),
-            onChanged: (i) =>
-                engine.setRules(r.copyWith(muxStreams: const [2, 4, 8, 16][i])),
           ),
-          _switch(
-            context,
-            'Выравнивание (padding)',
-            r.muxPadding,
-            (v) => engine.setRules(r.copyWith(muxPadding: v)),
-            hint:
-                'Пакеты выравниваются по размеру: по длине их труднее опознать.',
-          ),
-        ],
+        ),
       ],
     );
   }
@@ -1776,27 +1901,33 @@ class _SiteServersState extends ConsumerState<_SiteServers> {
             hint:
                 'То же для мобильной сети. Переключается и кнопкой на главном экране.',
           ),
-        if (r.siteGroups || r.siteGroupsLte) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Менять сервер, если другой быстрее на',
-            style: mono(context, 14, weight: FontWeight.w700),
+        _Reveal(
+          show: r.siteGroups || r.siteGroupsLte,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
+              Text(
+                'Менять сервер, если другой быстрее на',
+                style: mono(context, 14, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              SegmentedChoice(
+                height: 40,
+                compact: true,
+                labels: const ['40 мс', '80 мс', '150 мс'],
+                icons: const [Icons.circle, Icons.circle, Icons.circle],
+                selected: const [40, 80, 150].indexOf(r.siteTol).clamp(0, 2),
+                onChanged: (i) =>
+                    engine.setRules(r.copyWith(siteTol: const [40, 80, 150][i])),
+              ),
+              _hint(
+                context,
+                'Чем больше значение, тем реже смена сервера и меньше обрывов.',
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          SegmentedChoice(
-            height: 40,
-            compact: true,
-            labels: const ['40 мс', '80 мс', '150 мс'],
-            icons: const [Icons.circle, Icons.circle, Icons.circle],
-            selected: const [40, 80, 150].indexOf(r.siteTol).clamp(0, 2),
-            onChanged: (i) =>
-                engine.setRules(r.copyWith(siteTol: const [40, 80, 150][i])),
-          ),
-          _hint(
-            context,
-            'Чем больше значение, тем реже смена сервера и меньше обрывов.',
-          ),
-        ],
+        ),
         const SizedBox(height: 18),
         Text(
           'НА ГЛАВНОЙ (до шести)',
@@ -3469,148 +3600,190 @@ class _AutoChoice extends ConsumerWidget {
                   lte ? r.copyWith(strategyLte: i) : r.copyWith(strategy: i),
                 ),
               ),
-              if (strategy == 3) ...[
-                const SizedBox(height: 14),
-                Row(
+              _Reveal(
+                show: strategy == 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Самообучение',
-                            style: mono(context, 13, weight: FontWeight.w700),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Самообучение',
+                                style: mono(context, 13, weight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Страны, которыми вы пользуетесь чаще, получают плюс в очках. Скорость главнее.',
+                                style: desc(context, 11.5),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            'Страны, которыми вы пользуетесь чаще, получают плюс в очках. Скорость главнее.',
-                            style: desc(context, 11.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: r.habit > 0,
-                      onChanged: (v) =>
-                          engine.setRules(r.copyWith(habit: v ? 2 : 0)),
-                    ),
-                  ],
-                ),
-                if (r.habit > 0) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Сила привычки',
-                    style: mono(context, 13, weight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 10),
-                  SegmentedChoice(
-                    height: 40,
-                    compact: true,
-                    labels: const ['Слабая', 'Средняя', 'Сильная'],
-                    icons: const [Icons.circle, Icons.circle, Icons.circle],
-                    selected: (r.habit - 1).clamp(0, 2),
-                    onChanged: (i) => engine.setRules(r.copyWith(habit: i + 1)),
-                  ),
-                  const SizedBox(height: 8),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: engine.resetHabits,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        'Сбросить обучение',
-                        style: mono(
-                          context,
-                          12.5,
-                          weight: FontWeight.w700,
-                          colour: Palette.red,
                         ),
-                      ),
+                        Switch(
+                          value: r.habit > 0,
+                          onChanged: (v) {
+                            _haptic();
+                            engine.setRules(r.copyWith(habit: v ? 2 : 0));
+                          },
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
+                    _Reveal(
+                      show: r.habit > 0,
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          const SizedBox(height: 10),
                           Text(
-                            'Спящие серверы',
+                            'Сила привычки',
                             style: mono(context, 13, weight: FontWeight.w700),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            onComputer
-                                ? 'Проверяются только лучшие серверы, остальные спят.'
-                                : 'Проверяются только лучшие серверы, остальные спят и не тратят батарею.',
-                            style: desc(context, 11.5),
+                          const SizedBox(height: 10),
+                          SegmentedChoice(
+                            height: 40,
+                            compact: true,
+                            labels: const ['Слабая', 'Средняя', 'Сильная'],
+                            icons: const [
+                              Icons.circle,
+                              Icons.circle,
+                              Icons.circle,
+                            ],
+                            selected: (r.habit - 1).clamp(0, 2),
+                            onChanged: (i) =>
+                                engine.setRules(r.copyWith(habit: i + 1)),
+                          ),
+                          const SizedBox(height: 8),
+                          SoftPress(
+                            pressedScale: 0.97,
+                            onTap: () {
+                              engine.resetHabits();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                'Сбросить обучение',
+                                style: mono(
+                                  context,
+                                  12.5,
+                                  weight: FontWeight.w700,
+                                  colour: (Palette.style == 4 && SoftTokens.m3)
+                                      ? SoftTokens.accentTint(
+                                          isDark(context),
+                                          Palette.mark(isDark(context)),
+                                        )
+                                      : Palette.red,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    Switch(
-                      value: lte ? r.sleepLte : r.sleepWifi,
-                      onChanged: (v) => engine.setRules(
-                        lte
-                            ? r.copyWith(sleepLte: v)
-                            : r.copyWith(sleepWifi: v),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Спящие серверы',
+                                style: mono(context, 13, weight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                onComputer
+                                    ? 'Проверяются только лучшие серверы, остальные спят.'
+                                    : 'Проверяются только лучшие серверы, остальные спят и не тратят батарею.',
+                                style: desc(context, 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: lte ? r.sleepLte : r.sleepWifi,
+                          onChanged: (v) {
+                            _haptic();
+                            engine.setRules(
+                              lte
+                                  ? r.copyWith(sleepLte: v)
+                                  : r.copyWith(sleepWifi: v),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                    _Reveal(
+                      show: lte ? r.sleepLte : r.sleepWifi,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: 10),
+                          Text(
+                            'Сколько серверов проверять',
+                            style: mono(context, 13, weight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 10),
+                          SegmentedChoice(
+                            height: 40,
+                            compact: true,
+                            labels: const ['5', '10', '15', '20'],
+                            icons: const [
+                              Icons.circle,
+                              Icons.circle,
+                              Icons.circle,
+                              Icons.circle,
+                            ],
+                            selected: const [5, 10, 15, 20]
+                                .indexOf(lte ? r.sleepCountLte : r.sleepCount)
+                                .clamp(0, 3),
+                            onChanged: (i) => engine.setRules(
+                              lte
+                                  ? r.copyWith(
+                                      sleepCountLte: const [5, 10, 15, 20][i],
+                                    )
+                                  : r.copyWith(
+                                      sleepCount: const [5, 10, 15, 20][i],
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                if (lte ? r.sleepLte : r.sleepWifi) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Сколько серверов проверять',
-                    style: mono(context, 13, weight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 10),
-                  SegmentedChoice(
-                    height: 40,
-                    compact: true,
-                    labels: const ['5', '10', '15', '20'],
-                    icons: const [
-                      Icons.circle,
-                      Icons.circle,
-                      Icons.circle,
-                      Icons.circle,
-                    ],
-                    selected: const [
-                      5,
-                      10,
-                      15,
-                      20,
-                    ].indexOf(lte ? r.sleepCountLte : r.sleepCount).clamp(0, 3),
-                    onChanged: (i) => engine.setRules(
-                      lte
-                          ? r.copyWith(sleepCountLte: const [5, 10, 15, 20][i])
-                          : r.copyWith(sleepCount: const [5, 10, 15, 20][i]),
+              ),
+              _Reveal(
+                show: strategy == 0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 14),
+                    Text(
+                      'Менять сервер, если другой быстрее на',
+                      style: mono(context, 13, weight: FontWeight.w700),
                     ),
-                  ),
-                ],
-              ],
-              if (strategy == 0) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Менять сервер, если другой быстрее на',
-                  style: mono(context, 13, weight: FontWeight.w700),
+                    const SizedBox(height: 10),
+                    SegmentedChoice(
+                      height: 40,
+                      compact: true,
+                      labels: [for (final v in _tols) '$v мс'],
+                      icons: [for (final _ in _tols) Icons.circle],
+                      selected: _tols.indexOf(tol).clamp(0, 3),
+                      onChanged: (i) => engine.setRules(
+                        lte
+                            ? r.copyWith(autoTolLte: _tols[i])
+                            : r.copyWith(autoTol: _tols[i]),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                SegmentedChoice(
-                  height: 40,
-                  compact: true,
-                  labels: [for (final v in _tols) '$v мс'],
-                  icons: [for (final _ in _tols) Icons.circle],
-                  selected: _tols.indexOf(tol).clamp(0, 3),
-                  onChanged: (i) => engine.setRules(
-                    lte
-                        ? r.copyWith(autoTolLte: _tols[i])
-                        : r.copyWith(autoTol: _tols[i]),
-                  ),
-                ),
-              ],
+              ),
             ],
           ),
         ),
@@ -4106,24 +4279,32 @@ class _Themes extends ConsumerWidget {
                   : chosenAccent,
               onPick: (i) => engine.setRules(r.copyWith(accent: i)),
             ),
-            if (r.style == 3) ...[
-              const SizedBox(height: 10),
-              Row(
+            _Reveal(
+              show: r.style == 3,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Мягкий оттенок',
-                      style: mono(context, 12, colour: soft, spacing: 0),
-                    ),
-                  ),
-                  Switch(
-                    value: r.softAccent,
-                    onChanged: (v) =>
-                        engine.setRules(r.copyWith(softAccent: v)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Мягкий оттенок',
+                          style: mono(context, 12, colour: soft, spacing: 0),
+                        ),
+                      ),
+                      Switch(
+                        value: r.softAccent,
+                        onChanged: (v) {
+                          _haptic();
+                          engine.setRules(r.copyWith(softAccent: v));
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -4193,46 +4374,54 @@ class _Themes extends ConsumerWidget {
                     'Glass: прозрачные блоки на мягком цветном фоне, один акцент.',
                 }, style: desc(context, 11.5)),
               ),
-              if (r.style == 4) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Container(
-                    height: 1,
-                    color: SoftTokens.divider(dark),
-                  ),
-                ),
-                Row(
+              _Reveal(
+                show: r.style == 4,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Material 3',
-                            style: mono(
-                              context,
-                              13,
-                              weight: FontWeight.w800,
-                              spacing: 0,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Плоские тональные блоки, связные кнопки и парящая панель вкладок',
-                            style: desc(context, 11.5),
-                          ),
-                        ],
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Container(
+                        height: 1,
+                        color: SoftTokens.divider(dark),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Switch(
-                      value: r.sandM3,
-                      onChanged: (v) =>
-                          engine.setRules(r.copyWith(sandM3: v)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Material 3',
+                                style: mono(
+                                  context,
+                                  13,
+                                  weight: FontWeight.w800,
+                                  spacing: 0,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Плоские тональные блоки, связные кнопки и парящая панель вкладок',
+                                style: desc(context, 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Switch(
+                          value: r.sandM3,
+                          onChanged: (v) {
+                            _haptic();
+                            engine.setRules(r.copyWith(sandM3: v));
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ],
           ),
         ),
@@ -4354,8 +4543,10 @@ class _Themes extends ConsumerWidget {
                       color: ink.withValues(alpha: .08),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Text(
-                      '${(r.fontScale * 100).round()}%',
+                    child: RollTicker(
+                      text: '${(r.fontScale * 100).round()}%',
+                      numericValue: r.fontScale,
+                      alignment: Alignment.center,
                       style: mono(context, 12.5, weight: FontWeight.w800),
                     ),
                   ),
@@ -4365,11 +4556,14 @@ class _Themes extends ConsumerWidget {
               Row(
                 children: [
                   IconButton.outlined(
-                    onPressed: () => engine.setRules(
-                      r.copyWith(
-                        fontScale: (r.fontScale - .05).clamp(.8, 1.25),
-                      ),
-                    ),
+                    onPressed: () {
+                      _haptic();
+                      engine.setRules(
+                        r.copyWith(
+                          fontScale: (r.fontScale - .05).clamp(.8, 1.25),
+                        ),
+                      );
+                    },
                     icon: const Icon(Icons.remove_rounded),
                   ),
                   Expanded(
@@ -4377,18 +4571,26 @@ class _Themes extends ConsumerWidget {
                       min: .8,
                       max: 1.25,
                       divisions: 9,
-                      activeColor: Palette.red,
+                      activeColor: (Palette.style == 4 && SoftTokens.m3)
+                          ? SoftTokens.accentTint(
+                              isDark(context),
+                              Palette.mark(isDark(context)),
+                            )
+                          : Palette.red,
                       value: r.fontScale.clamp(.8, 1.25),
                       onChanged: (v) =>
                           engine.setRules(r.copyWith(fontScale: v)),
                     ),
                   ),
                   IconButton.outlined(
-                    onPressed: () => engine.setRules(
-                      r.copyWith(
-                        fontScale: (r.fontScale + .05).clamp(.8, 1.25),
-                      ),
-                    ),
+                    onPressed: () {
+                      _haptic();
+                      engine.setRules(
+                        r.copyWith(
+                          fontScale: (r.fontScale + .05).clamp(.8, 1.25),
+                        ),
+                      );
+                    },
                     icon: const Icon(Icons.add_rounded),
                   ),
                 ],
@@ -4397,9 +4599,16 @@ class _Themes extends ConsumerWidget {
                 children: [
                   for (final p in const [.8, .9, 1.0, 1.1, 1.25])
                     Expanded(
-                      child: GestureDetector(
-                        onTap: () => engine.setRules(r.copyWith(fontScale: p)),
-                        child: Container(
+                      child: SoftPress(
+                        pressedScale: 0.96,
+                        onTap: () {
+                          engine.setRules(r.copyWith(fontScale: p));
+                        },
+                        child: AnimatedContainer(
+                          duration: reduceMotionNow
+                              ? Duration.zero
+                              : const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
                           margin: const EdgeInsets.symmetric(horizontal: 3),
                           padding: const EdgeInsets.symmetric(vertical: 9),
                           alignment: Alignment.center,
@@ -4451,9 +4660,16 @@ class _Themes extends ConsumerWidget {
                 childAspectRatio: 3.2,
                 children: [
                   for (final (i, (face, _, grow)) in Palette.textFonts.indexed)
-                    GestureDetector(
-                      onTap: () => engine.setRules(r.copyWith(textFont: i)),
-                      child: Container(
+                    SoftPress(
+                      pressedScale: 0.96,
+                      onTap: () {
+                        engine.setRules(r.copyWith(textFont: i));
+                      },
+                      child: AnimatedContainer(
+                        duration: reduceMotionNow
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
                         alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         decoration: Palette.style == 4
@@ -4560,133 +4776,154 @@ class _Themes extends ConsumerWidget {
         // Объём moved lower down per user request
         ...volumeBlock,
         // the figures, the pattern of dots and the tone of the sheet belong to the Dot Matrix look only: the others have no use for them
-        if (r.style == 0) ...[
-          _caption(context, 'ЦИФРЫ'),
-          Paper(
-            radius: 18,
-            padding: const EdgeInsets.all(10),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
-              decoration: BoxDecoration(
-                color: dark ? const Color(0xFF151515) : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  for (final (i, d) in DigitStyle.values.indexed)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => engine.setRules(r.copyWith(digits: i)),
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: r.digits == i
-                                ? (dark
-                                      ? const Color(0xFF2A2A2A)
-                                      : const Color(0xFFEDEBE6))
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            children: [
-                              _DigitSample(d),
-                              const SizedBox(height: 8),
-                              Text(
-                                d.label,
-                                style: mono(
-                                  context,
-                                  11,
-                                  spacing: 0,
-                                  weight: r.digits == i
-                                      ? FontWeight.w800
-                                      : FontWeight.w500,
-                                  colour: r.digits == i ? ink : soft,
-                                ),
+        _Reveal(
+          show: r.style == 0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _caption(context, 'ЦИФРЫ'),
+              Paper(
+                radius: 18,
+                padding: const EdgeInsets.all(10),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+                  decoration: BoxDecoration(
+                    color: dark ? const Color(0xFF151515) : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final (i, d) in DigitStyle.values.indexed)
+                        Expanded(
+                          child: SoftPress(
+                            pressedScale: 0.96,
+                            onTap: () {
+                              engine.setRules(r.copyWith(digits: i));
+                            },
+                            child: AnimatedContainer(
+                              duration: reduceMotionNow
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: r.digits == i
+                                    ? (dark
+                                          ? const Color(0xFF2A2A2A)
+                                          : const Color(0xFFEDEBE6))
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          _caption(context, 'ФОН'),
-          Paper(
-            radius: 18,
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final i in Backdrops.order)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => ref
-                            .read(engineProvider.notifier)
-                            .setRules(r.copyWith(bg: i)),
-                        child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: r.bg == i
-                                ? Palette.red
-                                : Palette.ink(
-                                    isDark(context),
-                                  ).withValues(alpha: .08),
-                            borderRadius: BorderRadius.circular(19),
-                          ),
-                          child: Text(
-                            Backdrops.names[i],
-                            style: mono(
-                              context,
-                              12.5,
-                              weight: FontWeight.w700,
-                              colour: r.bg == i
-                                  ? Palette.onAccent
-                                  : Palette.ink(isDark(context)),
+                              child: Column(
+                                children: [
+                                  _DigitSample(d),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    d.label,
+                                    style: mono(
+                                      context,
+                                      11,
+                                      spacing: 0,
+                                      weight: r.digits == i
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                      colour: r.digits == i ? ink : soft,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
-                  child: Text(
-                    '${Backdrops.descriptions[r.bg.clamp(0, Backdrops.names.length - 1)]} ${Backdrops.events}',
-                    style: desc(context, 11.5),
+                    ],
                   ),
                 ),
-                Divider(height: 18, color: ink.withValues(alpha: .14)),
-                Text(
-                  'Оттенок',
-                  style: mono(context, 14, weight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                SegmentedChoice(
-                  height: 38,
-                  compact: true,
-                  labels: const ['Нейтральный', 'Тёплый', 'Холодный'],
-                  icons: const [
-                    Icons.circle_outlined,
-                    Icons.circle_outlined,
-                    Icons.circle_outlined,
+              ),
+              _caption(context, 'ФОН'),
+              Paper(
+                radius: 18,
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final i in Backdrops.order)
+                          SoftPress(
+                            pressedScale: 0.96,
+                            onTap: () {
+                              ref
+                                  .read(engineProvider.notifier)
+                                  .setRules(r.copyWith(bg: i));
+                            },
+                            child: AnimatedContainer(
+                              duration: reduceMotionNow
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              height: 38,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: r.bg == i
+                                    ? Palette.red
+                                    : Palette.ink(
+                                        isDark(context),
+                                      ).withValues(alpha: .08),
+                                borderRadius: BorderRadius.circular(19),
+                              ),
+                              child: Text(
+                                Backdrops.names[i],
+                                style: mono(
+                                  context,
+                                  12.5,
+                                  weight: FontWeight.w700,
+                                  colour: r.bg == i
+                                      ? Palette.onAccent
+                                      : Palette.ink(isDark(context)),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 10, 2, 0),
+                      child: Text(
+                        '${Backdrops.descriptions[r.bg.clamp(0, Backdrops.names.length - 1)]} ${Backdrops.events}',
+                        style: desc(context, 11.5),
+                      ),
+                    ),
+                    Divider(height: 18, color: ink.withValues(alpha: .14)),
+                    Text(
+                      'Оттенок',
+                      style: mono(context, 14, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedChoice(
+                      height: 38,
+                      compact: true,
+                      labels: const ['Нейтральный', 'Тёплый', 'Холодный'],
+                      icons: const [
+                        Icons.circle_outlined,
+                        Icons.circle_outlined,
+                        Icons.circle_outlined,
+                      ],
+                      selected: r.paperTone,
+                      onChanged: (i) =>
+                          engine.setRules(r.copyWith(paperTone: i)),
+                    ),
                   ],
-                  selected: r.paperTone,
-                  onChanged: (i) => engine.setRules(r.copyWith(paperTone: i)),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
         const SizedBox(height: 10),
         // (the icon on a phone's desktop; Windows' is the program's own)
         if (!onComputer)
@@ -4726,7 +4963,14 @@ class _Themes extends ConsumerWidget {
       _ => 0,
     };
     final on = r.style == styleOf;
-    final inner = Container(
+    final accentCol = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.red;
+    final inner = AnimatedContainer(
+      duration: reduceMotionNow
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
       decoration: softStyle
           ? (on
@@ -4734,7 +4978,7 @@ class _Themes extends ConsumerWidget {
                     dark,
                     radius: 20,
                     color: SoftTokens.pillOn(dark),
-                    borderColor: Palette.red,
+                    borderColor: accentCol,
                     borderWidth: 1.8,
                   )
                 : SoftTokens.recessedDeco(dark, radius: 20))
@@ -4742,8 +4986,9 @@ class _Themes extends ConsumerWidget {
               color: Palette.ink(dark).withValues(alpha: .04),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color:
-                    on ? Palette.red : Palette.ink(dark).withValues(alpha: .2),
+                color: on
+                    ? accentCol
+                    : Palette.ink(dark).withValues(alpha: .2),
                 width: on ? 2.4 : 1,
               ),
             ),
@@ -4758,7 +5003,7 @@ class _Themes extends ConsumerWidget {
                 painter: _StylePreview(
                   e.$1,
                   dark: dark,
-                  m3: e.$1 == 4 ? r.sandM3 : false,
+                  m3: e.$1 == 5 ? r.sandM3 : false,
                 ),
                 size: Size.infinite,
               ),
@@ -4788,7 +5033,7 @@ class _Themes extends ConsumerWidget {
                     width: 6,
                     height: 6,
                     decoration: BoxDecoration(
-                      color: Palette.red,
+                      color: accentCol,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -4799,18 +5044,13 @@ class _Themes extends ConsumerWidget {
         ],
       ),
     );
-    return softStyle
-        ? SoftPress(
-            pressedScale: 0.96,
-            onTap: () => engine.setRules(r.switchedTo(styleOf)),
-            child: inner,
-          )
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            // every look keeps its own volume, accent and sheet (and begins with its preset)
-            onTap: () => engine.setRules(r.switchedTo(styleOf)),
-            child: inner,
-          );
+    return SoftPress(
+      pressedScale: 0.96,
+      onTap: () {
+        engine.setRules(r.switchedTo(styleOf));
+      },
+      child: inner,
+    );
   }
 }
 
@@ -4930,7 +5170,11 @@ class _CountriesState extends ConsumerState<_Countries> {
               color: Palette.ink(dark).withValues(alpha: .05),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Opacity(
+            child: AnimatedOpacity(
+              duration: reduceMotionNow
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
               opacity: list.contains(c) ? .5 : 1,
               child: Row(
                 children: [
@@ -4980,7 +5224,10 @@ class _CountriesState extends ConsumerState<_Countries> {
                     ),
                   Switch(
                     value: !list.contains(c),
-                    onChanged: (v) => toggle(c, v, spare: spare),
+                    onChanged: (v) {
+                      _haptic();
+                      toggle(c, v, spare: spare);
+                    },
                   ),
                 ],
               ),
@@ -5083,7 +5330,9 @@ class _CountriesState extends ConsumerState<_Countries> {
                           ),
                           AnimatedRotation(
                             turns: open ? .5 : 0,
-                            duration: const Duration(milliseconds: 240),
+                            duration: reduceMotionNow
+                                ? Duration.zero
+                                : const Duration(milliseconds: 240),
                             child: Icon(
                               Icons.keyboard_arrow_down_rounded,
                               color: soft,
@@ -5492,7 +5741,9 @@ class _CollapsibleState extends State<_Collapsible> {
                   ),
                   AnimatedRotation(
                     turns: _open ? .5 : 0,
-                    duration: const Duration(milliseconds: 220),
+                    duration: reduceMotionNow
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
                     child: Icon(Icons.keyboard_arrow_down_rounded, color: soft),
                   ),
                 ],
@@ -5501,7 +5752,9 @@ class _CollapsibleState extends State<_Collapsible> {
           ),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 240),
+          duration: reduceMotionNow
+              ? Duration.zero
+              : const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: _open
@@ -5578,88 +5831,100 @@ class _AccentStripState extends State<_AccentStrip> {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
-    if (!_open) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          _at = _order.indexOf(widget.chosen).clamp(0, _order.length - 1);
-          _wheel?.dispose();
-          _wheel = FixedExtentScrollController(initialItem: _at);
-          setState(() => _open = true);
-        },
-        child: Stack(
-          alignment: Alignment.centerRight,
-          children: [
-            _bar(widget.chosen, dark, height: 52),
-            Padding(
-              padding: const EdgeInsets.only(right: 14),
-              child: Icon(
-                Icons.unfold_more_rounded,
-                color:
-                    Palette.accentFor(
-                          widget.chosen,
-                          Palette.style,
-                          dark,
-                        ).computeLuminance() >
-                        .5
-                    ? const Color(0xFF151515)
-                    : Colors.white,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return SizedBox(
-      height: _extent * 5,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          NotificationListener<ScrollEndNotification>(
-            onNotification: (_) {
-              widget.onPick(_order[_at]);
-              return false;
-            },
-            child: ListWheelScrollView.useDelegate(
-              controller: _wheel,
-              itemExtent: _extent,
-              diameterRatio: 100,
-              perspective: .0001,
-              overAndUnderCenterOpacity: .5,
-              physics: const FixedExtentScrollPhysics(),
-              onSelectedItemChanged: (n) => _at = n,
-              childDelegate: ListWheelChildBuilderDelegate(
-                childCount: _order.length,
-                builder: (context, n) => GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (n == _at) {
-                      widget.onPick(_order[n]);
-                      setState(() => _open = false);
-                    } else {
-                      _wheel?.animateToItem(
-                        n,
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOut,
-                      );
-                    }
-                  },
-                  child: AnimatedBuilder(
-                    animation: _wheel!,
-                    builder: (context, _) {
-                      final at = _wheel!.hasClients
-                          ? _wheel!.offset / _extent
-                          : _at.toDouble();
-                      final near = (1 - (at - n).abs()).clamp(0.0, 1.0);
-                      return _bar(_order[n], dark, near: near);
-                    },
+    return AnimatedSize(
+      duration: reduceMotionNow
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
+      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      alignment: Alignment.topCenter,
+      child: !_open
+          ? SoftPress(
+              pressedScale: 0.97,
+              onTap: () {
+                _at = _order.indexOf(widget.chosen).clamp(0, _order.length - 1);
+                _wheel?.dispose();
+                _wheel = FixedExtentScrollController(initialItem: _at);
+                setState(() => _open = true);
+              },
+              child: Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  _bar(widget.chosen, dark, height: 52),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: Icon(
+                      Icons.unfold_more_rounded,
+                      color:
+                          Palette.accentFor(
+                                widget.chosen,
+                                Palette.style,
+                                dark,
+                              ).computeLuminance() >
+                              .5
+                          ? const Color(0xFF151515)
+                          : Colors.white,
+                    ),
                   ),
-                ),
+                ],
+              ),
+            )
+          : SizedBox(
+              height: _extent * 5,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  NotificationListener<ScrollEndNotification>(
+                    onNotification: (_) {
+                      widget.onPick(_order[_at]);
+                      return false;
+                    },
+                    child: ListWheelScrollView.useDelegate(
+                      controller: _wheel,
+                      itemExtent: _extent,
+                      diameterRatio: 100,
+                      perspective: .0001,
+                      overAndUnderCenterOpacity: .5,
+                      physics: const FixedExtentScrollPhysics(),
+                      onSelectedItemChanged: (n) {
+                        if (n != _at) _haptic();
+                        _at = n;
+                      },
+                      childDelegate: ListWheelChildBuilderDelegate(
+                        childCount: _order.length,
+                        builder: (context, n) => GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            _haptic();
+                            if (n == _at) {
+                              widget.onPick(_order[n]);
+                              setState(() => _open = false);
+                            } else {
+                              _wheel?.animateToItem(
+                                n,
+                                duration: reduceMotionNow
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 220),
+                                curve: Curves.easeOut,
+                              );
+                            }
+                          },
+                          child: AnimatedBuilder(
+                            animation: _wheel!,
+                            builder: (context, _) {
+                              final at = _wheel!.hasClients
+                                  ? _wheel!.offset / _extent
+                                  : _at.toDouble();
+                              final near = (1 - (at - n).abs()).clamp(0.0, 1.0);
+                              return _bar(_order[n], dark, near: near);
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
-      ),
     );
   }
 }

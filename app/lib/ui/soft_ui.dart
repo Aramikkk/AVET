@@ -408,7 +408,7 @@ class _SoftPressState extends State<SoftPress> {
       onTap: widget.onTap == null
           ? null
           : () {
-              if (widget.haptic && !reduceMotionNow) {
+              if (widget.haptic && hapticsNow && !reduceMotionNow) {
                 HapticFeedback.selectionClick();
               }
               widget.onTap!();
@@ -417,7 +417,7 @@ class _SoftPressState extends State<SoftPress> {
           ? null
           : () {
               setState(() => _down = false);
-              if (widget.haptic && !reduceMotionNow) {
+              if (widget.haptic && hapticsNow && !reduceMotionNow) {
                 HapticFeedback.mediumImpact();
               }
               widget.onLongPress!();
@@ -1826,7 +1826,7 @@ class _SoftDialState extends State<SoftDial> with TickerProviderStateMixin {
       onTapCancel: () => setState(() => _pressed = false),
       onTapUp: (_) {
         setState(() => _pressed = false);
-        if (!reduceMotionNow) HapticFeedback.lightImpact();
+        if (hapticsNow && !reduceMotionNow) HapticFeedback.lightImpact();
         widget.onTap();
       },
       child: AnimatedScale(

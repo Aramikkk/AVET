@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:avet/data/app_names.dart';
@@ -5,8 +6,11 @@ import 'package:avet/data/flows.dart';
 import 'package:avet/data/treemap.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/app_icon.dart';
+import 'package:avet/ui/motion.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The session's traffic: how much went through the VPN and how much direct, and a tile for each app as big as its share.
@@ -122,9 +126,36 @@ class TrafficPage extends ConsumerWidget {
                                   return Stack(
                                     children: [
                                       for (final (rect, tile) in laid)
-                                        Positioned.fromRect(
-                                          rect: rect.deflate(4),
-                                          child: _TileView(tile: tile),
+                                        AnimatedPositioned.fromRect(
+                                          key: ValueKey(
+                                            tile.group?.key ?? '__more__',
+                                          ),
+                                          duration: reduceMotionNow
+                                              ? Duration.zero
+                                              : const Duration(
+                                                  milliseconds: 340,
+                                                ),
+                                          curve: const Cubic(
+                                            0.22,
+                                            1.0,
+                                            0.36,
+                                            1.0,
+                                          ),
+                                          rect: Rect.fromLTWH(
+                                            math.min(rect.left + 4, rect.center.dx),
+                                            math.min(rect.top + 4, rect.center.dy),
+                                            math.max(0.0, rect.width - 8),
+                                            math.max(0.0, rect.height - 8),
+                                          ),
+                                          child: _TileView(
+                                            tile: tile,
+                                            totalBytes:
+                                                flows.vpnBytes +
+                                                flows.directBytes,
+                                            restGroups: tile.group == null
+                                                ? rest
+                                                : const [],
+                                          ),
                                         ),
                                     ],
                                   );
@@ -163,6 +194,9 @@ class _Total extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = isDark(context);
     final parts = bytesText(bytes).split(' ');
+    final accentCol = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.red;
     return Paper(
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
       child: Column(
@@ -173,17 +207,23 @@ class _Total extends StatelessWidget {
             style: mono(
               context,
               11,
-              colour: accent ? Palette.red : Palette.soft(dark),
+              colour: accent ? accentCol : Palette.soft(dark),
               spacing: 1,
               weight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 3),
-          Text.rich(
-            TextSpan(
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                TextSpan(
+                RollTicker(
                   text: parts.first,
+                  numericValue: bytes.toDouble(),
                   style: TextStyle(
                     fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
                     fontWeight: Palette.style == 4
@@ -191,11 +231,11 @@ class _Total extends StatelessWidget {
                         : FontWeight.w800,
                     fontSize: 22,
                     letterSpacing: Palette.style == 4 ? -0.5 : 0,
-                    color: Palette.ink(isDark(context)),
+                    color: Palette.ink(dark),
                   ),
                 ),
-                TextSpan(
-                  text: ' ${parts.last}',
+                Text(
+                  ' ${parts.last}',
                   style: mono(context, 11, colour: Palette.soft(dark)),
                 ),
               ],
@@ -208,9 +248,31 @@ class _Total extends StatelessWidget {
 }
 
 class _TileView extends StatelessWidget {
-  const _TileView({required this.tile});
+  const _TileView({
+    required this.tile,
+    required this.totalBytes,
+    this.restGroups = const [],
+  });
 
   final _Tile tile;
+  final int totalBytes;
+  final List<FlowGroup> restGroups;
+
+  void _openDetails(BuildContext context) {
+    if (hapticsNow && !reduceMotionNow) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    showSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Palette.plate(isDark(context)),
+      builder: (ctx) => _TrafficDetailSheet(
+        tile: tile,
+        totalBytes: totalBytes,
+        restGroups: restGroups,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -218,9 +280,16 @@ class _TileView extends StatelessWidget {
     final g = tile.group;
     // mostly through the VPN: the accent; mostly direct: grey
     final accent = g == null ? false : g.vpnShare >= .5;
-    final colour = accent ? Palette.red : Palette.soft(dark);
+    final accentCol = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.red;
+    final colour = accent ? accentCol : Palette.soft(dark);
     final parts = bytesText(tile.bytes).split(' ');
-    return Container(
+    return SoftPress(
+      pressedScale: 0.97,
+      haptic: false,
+      onTap: () => _openDetails(context),
+      child: Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -384,6 +453,200 @@ class _TileView extends StatelessWidget {
             ],
           );
         },
+      ),
+      ),
+    );
+  }
+}
+
+class _TrafficDetailSheet extends StatelessWidget {
+  const _TrafficDetailSheet({
+    required this.tile,
+    required this.totalBytes,
+    required this.restGroups,
+  });
+
+  final _Tile tile;
+  final int totalBytes;
+  final List<FlowGroup> restGroups;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = isDark(context);
+    final ink = Palette.ink(dark);
+    final soft = Palette.soft(dark);
+    final accentCol = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.red;
+    final g = tile.group;
+    final share = totalBytes <= 0 ? 0 : (tile.bytes * 100 / totalBytes).round();
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: ink.withValues(alpha: .18),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (g != null) ...[
+              Row(
+                children: [
+                  AppIcon(g.key, size: 42),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppNames.label(g.key),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: mono(context, 16, weight: FontWeight.w800),
+                        ),
+                        Text(
+                          '${bytesText(tile.bytes)} · $share% сессии',
+                          style: mono(context, 12, colour: soft),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 8,
+                  child: Row(
+                    children: [
+                      if (g.vpnBytes > 0)
+                        Expanded(
+                          flex: math.max(1, (g.vpnShare * 100).round()),
+                          child: Container(color: accentCol),
+                        ),
+                      if (g.directBytes > 0)
+                        Expanded(
+                          flex: math.max(1, ((1 - g.vpnShare) * 100).round()),
+                          child: Container(color: soft.withValues(alpha: .35)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'VPN ${bytesText(g.vpnBytes)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: mono(
+                        context,
+                        11.5,
+                        colour: accentCol,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      'Обход ${bytesText(g.directBytes)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: mono(context, 11.5, colour: soft),
+                    ),
+                  ),
+                ],
+              ),
+              if (g.others.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'ТОП САЙТОВ',
+                  style: mono(context, 10.5, colour: soft, spacing: 1.2),
+                ),
+                const SizedBox(height: 6),
+                for (final e
+                    in (g.others.entries.toList()
+                          ..sort((a, b) => b.value.compareTo(a.value)))
+                        .take(5))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: mono(context, 12.5),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          bytesText(e.value),
+                          style: mono(context, 12.5, weight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ] else ...[
+              Text(
+                'Ещё ${tile.more} прилож.',
+                style: mono(context, 16, weight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${bytesText(tile.bytes)} · $share% сессии',
+                style: mono(context, 12, colour: soft),
+              ),
+              const SizedBox(height: 12),
+              for (final rg in restGroups.take(8))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      AppIcon(rg.key, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          AppNames.label(rg.key),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: mono(context, 12.5),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        bytesText(rg.bytes),
+                        style: mono(context, 12.5, weight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
+        ),
       ),
     );
   }

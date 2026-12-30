@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
     private var prepareAskedAt = 0L
     private var lastPrepareAutoRejected = false
     private var pendingBackupPick: MethodChannel.Result? = null
+    private val iconPool = java.util.concurrent.Executors.newFixedThreadPool(2)
 
     /** the tile (or a shortcut) asked to connect: the Dart side takes it once */
     private var wantConnect = false
@@ -33,6 +34,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        iconPool.shutdownNow()
         AvetService.screens--
         super.onDestroy()
     }
@@ -156,72 +158,201 @@ class MainActivity : FlutterActivity() {
                 }
                 // the names of the apps by their uids (the core names a connection's app by its uid)
                 "appLabels" -> {
-                    val out = HashMap<String, String>()
-                    for (uid in call.argument<List<Int>>("uids").orEmpty()) {
-                        val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull()
-                        if (pkg == null) {
-                            // the system's own uids (below 10000) have no package
-                            if (uid < 10000) out[uid.toString()] = "Система"
-                            continue
+                    val uids = call.argument<List<Int>>("uids").orEmpty()
+                    val pm = applicationContext.packageManager
+                    try {
+                        iconPool.execute {
+                            val out = HashMap<String, String>()
+                            try {
+                                for (uid in uids) {
+                                    val pkg = try {
+                                        pm.getPackagesForUid(uid)?.firstOrNull()
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    if (pkg == null) {
+                                        // the system's own uids (below 10000) have no package
+                                        if (uid < 10000) out[uid.toString()] = "Система"
+                                        continue
+                                    }
+                                    out[uid.toString()] = try {
+                                        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                                    } catch (_: Exception) {
+                                        pkg
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                runOnUiThread { result.success(out) }
+                            }
                         }
-                        out[uid.toString()] = try {
-                            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-                        } catch (e: Exception) {
-                            pkg
-                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        result.success(HashMap<String, String>())
                     }
-                    result.success(out)
                 }
                 // the apps' icons by their uids, as small PNGs
                 "appIcons" -> {
-                    val out = HashMap<String, ByteArray>()
-                    for (uid in call.argument<List<Int>>("uids").orEmpty()) {
-                        val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: continue
-                        try {
-                            val d = packageManager.getApplicationIcon(pkg)
-                            val size = 96
-                            val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                    val uids = call.argument<List<Int>>("uids").orEmpty()
+                    val pm = applicationContext.packageManager
+                    try {
+                        iconPool.execute {
+                            val out = HashMap<String, ByteArray>()
                             try {
-                                d.setBounds(0, 0, size, size)
-                                d.draw(android.graphics.Canvas(bmp))
-                                val bytes = java.io.ByteArrayOutputStream()
-                                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
-                                out[uid.toString()] = bytes.toByteArray()
-                            } finally {
-                                bmp.recycle()
-                            }
-                        } catch (e: Exception) {
-                        }
-                    }
-                    result.success(out)
-                }
-                // the launchable apps: package, name and a small icon
-                "installedApps" -> {
-                    Thread {
-                        val list = ArrayList<HashMap<String, Any>>()
-                        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                        for (info in packageManager.queryIntentActivities(intent, 0)) {
-                            val pkg = info.activityInfo.packageName
-                            if (pkg == packageName) continue
-                            try {
-                                val d = info.loadIcon(packageManager)
-                                val size = 72
-                                val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-                                val iconBytes = try {
-                                    d.setBounds(0, 0, size, size)
-                                    d.draw(android.graphics.Canvas(bmp))
-                                    val bytes = java.io.ByteArrayOutputStream()
-                                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
-                                    bytes.toByteArray()
-                                } finally {
-                                    bmp.recycle()
+                                for (uid in uids) {
+                                    val pkg = try {
+                                        pm.getPackagesForUid(uid)?.firstOrNull()
+                                    } catch (_: Exception) {
+                                        null
+                                    } ?: continue
+                                    val png = renderAppIconPng(pm, pkg, 96)
+                                    if (png != null) out[uid.toString()] = png
                                 }
-                                list.add(hashMapOf("pkg" to pkg, "label" to info.loadLabel(packageManager).toString(), "icon" to iconBytes))
-                            } catch (e: Exception) {
+                            } catch (_: Exception) {
+                            } finally {
+                                runOnUiThread { result.success(out) }
                             }
                         }
-                        runOnUiThread { result.success(list) }
-                    }.start()
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        result.success(HashMap<String, ByteArray>())
+                    }
+                }
+                // both labels and icons for a set of uids in one background call
+                "appMeta" -> {
+                    val uids = call.argument<List<Int>>("uids").orEmpty()
+                    val pm = applicationContext.packageManager
+                    try {
+                        iconPool.execute {
+                            val labels = HashMap<String, String>()
+                            val icons = HashMap<String, ByteArray>()
+                            try {
+                                for (uid in uids) {
+                                    val pkg = try {
+                                        pm.getPackagesForUid(uid)?.firstOrNull()
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    if (pkg == null) {
+                                        if (uid < 10000) labels[uid.toString()] = "Система"
+                                        continue
+                                    }
+                                    val key = uid.toString()
+                                    labels[key] = try {
+                                        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                                    } catch (_: Exception) {
+                                        pkg
+                                    }
+                                    val png = renderAppIconPng(pm, pkg, 96)
+                                    if (png != null) icons[key] = png
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                runOnUiThread {
+                                    result.success(hashMapOf("labels" to labels, "icons" to icons))
+                                }
+                            }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        result.success(hashMapOf("labels" to HashMap<String, String>(), "icons" to HashMap<String, ByteArray>()))
+                    }
+                }
+                // lightweight launcher labels without rendering bitmaps
+                "installedLabels" -> {
+                    val pm = applicationContext.packageManager
+                    val selfPkg = applicationContext.packageName
+                    try {
+                        iconPool.execute {
+                            val out = HashMap<String, String>()
+                            try {
+                                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                for (info in pm.queryIntentActivities(intent, 0)) {
+                                    val pkg = info.activityInfo.packageName
+                                    if (pkg == selfPkg || out.containsKey(pkg)) continue
+                                    try {
+                                        val label = info.loadLabel(pm).toString()
+                                        if (label.isNotEmpty()) out[pkg] = label
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                runOnUiThread { result.success(out) }
+                            }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        result.success(HashMap<String, String>())
+                    }
+                }
+                // the launchable apps: package, name and a small cached icon
+                "installedApps" -> {
+                    val pm = applicationContext.packageManager
+                    val selfPkg = applicationContext.packageName
+                    val appCacheDir = applicationContext.cacheDir
+                    try {
+                        iconPool.execute {
+                            val list = ArrayList<HashMap<String, Any>>()
+                            val seen = HashSet<String>()
+                            try {
+                                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                val iconCacheDir = File(appCacheDir, "picker_icons")
+                                if (!iconCacheDir.exists()) iconCacheDir.mkdirs()
+                                for (info in pm.queryIntentActivities(intent, 0)) {
+                                    val pkg = info.activityInfo.packageName
+                                    if (pkg == selfPkg || !seen.add(pkg)) continue
+                                    try {
+                                        val lastUpdated = try {
+                                            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                                pm.getPackageInfo(
+                                                    pkg,
+                                                    android.content.pm.PackageManager.PackageInfoFlags.of(0),
+                                                ).lastUpdateTime
+                                            } else {
+                                                @Suppress("DEPRECATION")
+                                                pm.getPackageInfo(pkg, 0).lastUpdateTime
+                                            }
+                                        } catch (_: Exception) {
+                                            0L
+                                        }
+                                        val safePkg = pkg.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                        val cacheFile = File(iconCacheDir, "$safePkg.png")
+                                        val cachedBytes = if (cacheFile.exists() && cacheFile.length() >= 8 && cacheFile.lastModified() >= lastUpdated) {
+                                            try {
+                                                val b = cacheFile.readBytes()
+                                                if (isPngBytes(b)) b else null
+                                            } catch (_: Exception) {
+                                                null
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                        val iconBytes = cachedBytes ?: run {
+                                            val rendered = renderDrawablePng(info.loadIcon(pm), 96)
+                                            if (rendered != null && isPngBytes(rendered)) {
+                                                try {
+                                                    val tmp = File.createTempFile("ico_", ".tmp", iconCacheDir)
+                                                    tmp.writeBytes(rendered)
+                                                    if (!tmp.renameTo(cacheFile)) {
+                                                        cacheFile.delete()
+                                                        if (!tmp.renameTo(cacheFile)) tmp.delete()
+                                                    }
+                                                } catch (_: Exception) {
+                                                }
+                                            }
+                                            rendered
+                                        }
+                                        if (iconBytes != null) {
+                                            list.add(hashMapOf("pkg" to pkg, "label" to info.loadLabel(pm).toString(), "icon" to iconBytes))
+                                        }
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                runOnUiThread { result.success(list) }
+                            }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        result.success(ArrayList<HashMap<String, Any>>())
+                    }
                 }
                 "notice" -> {
                     val text = call.argument<String>("text") ?: ""
@@ -742,5 +873,37 @@ class MainActivity : FlutterActivity() {
             }
         }
         return true
+    }
+
+    private fun isPngBytes(b: ByteArray): Boolean =
+        b.size >= 8 &&
+            b[0] == 0x89.toByte() &&
+            b[1] == 0x50.toByte() &&
+            b[2] == 0x4E.toByte() &&
+            b[3] == 0x47.toByte()
+
+    private fun renderAppIconPng(
+        pm: android.content.pm.PackageManager,
+        pkg: String,
+        size: Int = 96,
+    ): ByteArray? = try {
+        renderDrawablePng(pm.getApplicationIcon(pkg), size)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun renderDrawablePng(d: android.graphics.drawable.Drawable, size: Int = 96): ByteArray? = try {
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            d.setBounds(0, 0, size, size)
+            d.draw(android.graphics.Canvas(bmp))
+            val bytes = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+            bytes.toByteArray()
+        } finally {
+            bmp.recycle()
+        }
+    } catch (e: Exception) {
+        null
     }
 }

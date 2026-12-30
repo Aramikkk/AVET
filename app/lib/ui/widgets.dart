@@ -8,6 +8,8 @@ import 'package:avet/ui/soft_ui.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 
 /// Apple/macOS continuous-curvature squircle decoration (native GPU `RoundedSuperellipseBorder`).
 ShapeDecoration squircleDeco({
@@ -912,13 +914,18 @@ String clockText(Duration d) {
       : '${two(d.inMinutes)}:${two(d.inSeconds % 60)}';
 }
 
-/// The animation of the sheets and the dialogs: the same as the pages' (see [kOpenMotion]).
-final sheetMotion = AnimationStyle(
-  duration: kOpenMotion,
-  reverseDuration: kCloseMotion,
-  curve: kOpenCurve,
-  reverseCurve: kCloseCurve,
-);
+/// The animation of the sheets and the dialogs: quick magnetic settle respecting [reduceMotionNow].
+AnimationStyle get sheetMotion => reduceMotionNow
+    ? const AnimationStyle(
+        duration: Duration.zero,
+        reverseDuration: Duration.zero,
+      )
+    : const AnimationStyle(
+        duration: Duration(milliseconds: 340),
+        reverseDuration: Duration(milliseconds: 260),
+        curve: Cubic(0.22, 1.0, 0.36, 1.0),
+        reverseCurve: Cubic(0.4, 0, 1, 1),
+      );
 
 /// A sheet from the bottom, with the app's one motion.
 Future<T?> showSheet<T>({
@@ -1089,7 +1096,83 @@ class EdgeFade extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-class SegmentedChoice extends StatelessWidget {
+/// Directional vertical odometer ticker (inspired by Habitastic): slides up on increase, down on decrease,
+/// zero active tickers at rest, instant swap under [reduceMotionNow].
+class RollTicker extends StatefulWidget {
+  const RollTicker({
+    super.key,
+    required this.text,
+    required this.style,
+    this.numericValue,
+    this.alignment = Alignment.centerLeft,
+  });
+
+  final String text;
+  final TextStyle style;
+  final double? numericValue;
+  final Alignment alignment;
+
+  @override
+  State<RollTicker> createState() => _RollTickerState();
+}
+
+class _RollTickerState extends State<RollTicker> {
+  int _dir = 1;
+
+  @override
+  void didUpdateWidget(covariant RollTicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.numericValue;
+    final prev = oldWidget.numericValue;
+    if (next != null && prev != null && next != prev) {
+      _dir = next > prev ? 1 : -1;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = ValueKey<String>(widget.text);
+    final textWidget = Text(
+      widget.text,
+      key: key,
+      maxLines: 1,
+      style: widget.style,
+    );
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: reduceMotionNow
+            ? Duration.zero
+            : const Duration(milliseconds: 170),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeOutCubic,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          alignment: widget.alignment,
+          children: [...previousChildren, ?currentChild],
+        ),
+        transitionBuilder: (child, animation) {
+          if (reduceMotionNow) return child;
+          final isIncoming = child.key == key;
+          final offsetTween = isIncoming
+              ? Tween<Offset>(
+                  begin: Offset(0, _dir * 0.34),
+                  end: Offset.zero,
+                )
+              : Tween<Offset>(
+                  begin: Offset(0, -_dir * 0.30),
+                  end: Offset.zero,
+                );
+          return SlideTransition(
+            position: offsetTween.animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          );
+        },
+        child: textWidget,
+      ),
+    );
+  }
+}
+
+class SegmentedChoice extends StatefulWidget {
   const SegmentedChoice({
     super.key,
     this.height = 40,
@@ -1110,86 +1193,314 @@ class SegmentedChoice extends StatelessWidget {
   final bool compact;
 
   @override
+  State<SegmentedChoice> createState() => _SegmentedChoiceState();
+}
+
+class _SegmentedChoiceState extends State<SegmentedChoice>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pos;
+  bool _dragging = false;
+  int _lastTickIdx = -1;
+  double _target = 0;
+
+  int get _count => widget.labels.length;
+
+  double _clampedIdx(int idx) =>
+      _count <= 0 ? 0.0 : idx.clamp(0, _count - 1).toDouble();
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = _clampedIdx(widget.selected);
+    _target = initial;
+    _pos = AnimationController.unbounded(vsync: this, value: initial);
+    _lastTickIdx = initial.round();
+  }
+
+  @override
+  void didUpdateWidget(covariant SegmentedChoice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_dragging) return;
+    final target = _clampedIdx(widget.selected);
+    if ((target - _target).abs() > 1e-3 ||
+        (!_pos.isAnimating && (_pos.value - target).abs() > 1e-3)) {
+      _lastTickIdx = target.round();
+      _animateTo(target, velocity: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pos.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(double target, {double velocity = 0.0}) {
+    _target = target;
+    if (reduceMotionNow || _count < 2) {
+      _pos.stop();
+      _pos.value = target;
+      return;
+    }
+    final sim = SpringSimulation(
+      fluidSpring(damping: 0.92, response: 0.28),
+      _pos.value,
+      target,
+      velocity,
+      tolerance: const Tolerance(distance: 1e-3, velocity: 1e-3),
+    );
+    _pos.animateWith(sim);
+  }
+
+  void _tickIfChanged(int idx) {
+    if (idx != _lastTickIdx) {
+      _lastTickIdx = idx;
+      if (hapticsNow && !reduceMotionNow) {
+        unawaited(HapticFeedback.selectionClick());
+      }
+    }
+  }
+
+  void _onDragStart(DragStartDetails d, double trackWidth) {
+    if (_count < 2 || trackWidth <= 1) return;
+    _dragging = true;
+    _pos.stop();
+    final slotW = trackWidth / _count;
+    final next = ((d.localPosition.dx - slotW / 2) / math.max(1.0, trackWidth - slotW))
+        .clamp(0.0, 1.0) *
+        (_count - 1);
+    _pos.value = next;
+    _tickIfChanged(next.round().clamp(0, _count - 1));
+  }
+
+  void _onDragUpdate(DragUpdateDetails d, double trackWidth) {
+    if (!_dragging || _count < 2 || trackWidth <= 1) return;
+    final slotW = trackWidth / _count;
+    final next = ((d.localPosition.dx - slotW / 2) / math.max(1.0, trackWidth - slotW))
+        .clamp(0.0, 1.0) *
+        (_count - 1);
+    _pos.value = next;
+    _tickIfChanged(next.round().clamp(0, _count - 1));
+  }
+
+  void _onDragEnd(DragEndDetails d, double trackWidth) {
+    if (!_dragging) return;
+    _dragging = false;
+    final maxIdx = math.max(0, _count - 1);
+    final slotW = trackWidth / math.max(1, _count);
+    final travel = math.max(1.0, trackWidth - slotW);
+    final vPx = d.velocity.pixelsPerSecond.dx;
+    final vIdx = (vPx / travel) * maxIdx;
+    final projected = (_pos.value + vIdx * 0.08).clamp(0.0, maxIdx.toDouble());
+    final target = projected.round().clamp(0, maxIdx);
+    _animateTo(target.toDouble(), velocity: vIdx.clamp(-12.0, 12.0));
+    if (target != widget.selected) {
+      widget.onChanged(target);
+    }
+  }
+
+  void _onDragCancel() {
+    if (!_dragging) return;
+    _dragging = false;
+    _animateTo(_clampedIdx(widget.selected), velocity: 0.0);
+  }
+
+  void _onTap(int i) {
+    if (i == widget.selected) {
+      _animateTo(i.toDouble(), velocity: 0.0);
+      return;
+    }
+    if (hapticsNow && !reduceMotionNow) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    _lastTickIdx = i;
+    _animateTo(i.toDouble(), velocity: 0.0);
+    widget.onChanged(i);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
-    final count = labels.length;
+    final count = _count;
     const inset = 3.0;
-    // the place to press is 48 high at least (the track keeps its own height, in the middle of it)
-    final total = math.max(height, 48.0);
-    if (Palette.style == 4) {
-      final trackH = math.max(height, 44.0);
-      final muted = SoftTokens.muted(dark);
-      return SizedBox(
-        height: math.max(total, trackH),
-        child: Stack(
-          children: [
-            Center(
-              child: SoftRecessed(
-                height: trackH,
-                radius: trackH / 2,
-                color: SoftTokens.well(dark),
-                padding: const EdgeInsets.all(4),
-                child: AnimatedAlign(
-                  duration: reduceMotionNow
-                      ? Duration.zero
-                      : const Duration(milliseconds: 250),
-                  curve: const Cubic(0.32, 0.72, 0, 1),
-                  alignment: Alignment(
-                    count < 2
-                        ? 0
-                        : -1 + 2 * selected.clamp(0, count - 1) / (count - 1),
-                    0,
-                  ),
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / count,
-                    heightFactor: 1,
-                    child: SoftPill(radius: (trackH - 8) / 2, child: const SizedBox.expand()),
-                  ),
-                ),
-              ),
-            ),
-            Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < count; i++)
-                      Expanded(
-                        child: SoftPress(
-                          pressedScale: 0.96,
-                          onTap: () => onChanged(i),
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (!compact) ...[
-                                    Icon(
-                                      icons[i],
-                                      size: 18,
-                                      color: selected == i
-                                          ? Palette.mark(dark)
-                                          : muted,
-                                    ),
-                                    const SizedBox(width: 7),
-                                  ],
-                                  Flexible(
-                                    child: Text(
-                                      labels[i],
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: 'Manrope',
-                                        fontSize: compact ? 12.5 : 13.5,
-                                        fontWeight: selected == i
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                        letterSpacing: -0.15,
-                                        color: selected == i ? ink : muted,
+    final total = math.max(widget.height, 48.0);
+    final compact = widget.compact;
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final trackWidth = math.max(1.0, box.maxWidth - 8.0);
+        if (Palette.style == 4) {
+          final trackH = math.max(widget.height, 44.0);
+          final muted = SoftTokens.muted(dark);
+          final activeAccent = SoftTokens.m3
+              ? SoftTokens.accentTint(dark, Palette.mark(dark))
+              : Palette.mark(dark);
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (d) => _onDragStart(d, trackWidth),
+            onHorizontalDragUpdate: (d) => _onDragUpdate(d, trackWidth),
+            onHorizontalDragEnd: (d) => _onDragEnd(d, trackWidth),
+            onHorizontalDragCancel: _onDragCancel,
+            child: SizedBox(
+              height: math.max(total, trackH),
+              child: AnimatedBuilder(
+                animation: _pos,
+                builder: (context, _) {
+                  final pos = _pos.value.clamp(
+                    0.0,
+                    math.max(0, count - 1).toDouble(),
+                  );
+                  final alignX = count < 2 ? 0.0 : -1.0 + 2.0 * pos / (count - 1);
+                  return Stack(
+                    children: [
+                      Center(
+                        child: SoftRecessed(
+                          height: trackH,
+                          radius: trackH / 2,
+                          color: SoftTokens.well(dark),
+                          padding: const EdgeInsets.all(4),
+                          child: Align(
+                            alignment: Alignment(alignX, 0),
+                            child: FractionallySizedBox(
+                              widthFactor: 1 / math.max(1, count),
+                              heightFactor: 1,
+                              child: SoftPill(
+                                radius: (trackH - 8) / 2,
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Row(
+                            children: [
+                              for (var i = 0; i < count; i++)
+                                Expanded(
+                                  child: SoftPress(
+                                    pressedScale: 0.96,
+                                    haptic: false,
+                                    onTap: () => _onTap(i),
+                                    child: Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                        ),
+                                        child: Builder(
+                                          builder: (context) {
+                                            final t = (1.0 - (pos - i).abs())
+                                                .clamp(0.0, 1.0);
+                                            final iconCol = Color.lerp(
+                                              muted,
+                                              activeAccent,
+                                              t,
+                                            )!;
+                                            final textCol = Color.lerp(
+                                              muted,
+                                              ink,
+                                              t,
+                                            )!;
+                                            return Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (!compact) ...[
+                                                  Icon(
+                                                    widget.icons[i],
+                                                    size: 18,
+                                                    color: iconCol,
+                                                  ),
+                                                  const SizedBox(width: 7),
+                                                ],
+                                                Flexible(
+                                                  child: Text(
+                                                    widget.labels[i],
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontFamily: 'Manrope',
+                                                      fontSize: compact
+                                                          ? 12.5
+                                                          : 13.5,
+                                                      fontWeight: t >= 0.5
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w600,
+                                                      letterSpacing: -0.15,
+                                                      color: textCol,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                        ),
                                       ),
                                     ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          );
+        }
+
+        // Non-Sand styles: sliding accent pill with direct scrub & spring settle
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (d) => _onDragStart(d, trackWidth),
+          onHorizontalDragUpdate: (d) => _onDragUpdate(d, trackWidth),
+          onHorizontalDragEnd: (d) => _onDragEnd(d, trackWidth),
+          onHorizontalDragCancel: _onDragCancel,
+          child: SizedBox(
+            height: total,
+            child: AnimatedBuilder(
+              animation: _pos,
+              builder: (context, _) {
+                final pos = _pos.value.clamp(
+                  0.0,
+                  math.max(0, count - 1).toDouble(),
+                );
+                final alignX = count < 2 ? 0.0 : -1.0 + 2.0 * pos / (count - 1);
+                return Stack(
+                  children: [
+                    Center(
+                      child: Container(
+                        height: widget.height,
+                        padding: const EdgeInsets.all(inset),
+                        decoration: BoxDecoration(
+                          color: ink.withValues(alpha: dark ? .07 : .06),
+                          borderRadius: BorderRadius.circular(widget.height / 2),
+                          border: Border.all(
+                            color: ink.withValues(alpha: dark ? .10 : .09),
+                          ),
+                        ),
+                        child: Align(
+                          alignment: Alignment(alignX, 0),
+                          child: FractionallySizedBox(
+                            widthFactor: 1 / math.max(1, count),
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Palette.red,
+                                borderRadius: BorderRadius.circular(
+                                  widget.height / 2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Palette.red.withValues(
+                                      alpha: dark ? .38 : .30,
+                                    ),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 3),
                                   ),
                                 ],
                               ),
@@ -1197,111 +1508,71 @@ class SegmentedChoice extends StatelessWidget {
                           ),
                         ),
                       ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    // the track is a pill with a faint fill; the chosen segment is a pill of the accent that slides to it
-    return SizedBox(
-      height: total,
-      child: Stack(
-        children: [
-          Center(
-            child: Container(
-              height: height,
-              padding: const EdgeInsets.all(inset),
-              decoration: BoxDecoration(
-                color: ink.withValues(alpha: dark ? .07 : .06),
-                borderRadius: BorderRadius.circular(height / 2),
-                border: Border.all(
-                  color: ink.withValues(alpha: dark ? .10 : .09),
-                ),
-              ),
-              child: AnimatedAlign(
-                duration: reduceMotionNow
-                    ? Duration.zero
-                    : const Duration(milliseconds: 260),
-                curve: const Cubic(0.32, 0.72, 0, 1),
-                alignment: Alignment(
-                  count < 2
-                      ? 0
-                      : -1 + 2 * selected.clamp(0, count - 1) / (count - 1),
-                  0,
-                ),
-                child: FractionallySizedBox(
-                  widthFactor: 1 / count,
-                  heightFactor: 1,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Palette.red,
-                      borderRadius: BorderRadius.circular(height / 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Palette.red.withValues(
-                            alpha: dark ? .38 : .30,
-                          ),
-                          blurRadius: 12,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
                     ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: inset),
-              child: Row(
-                children: [
-                  for (var i = 0; i < count; i++)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onChanged(i),
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!compact) ...[
-                                Icon(
-                                  icons[i],
-                                  size: 20,
-                                  color: selected == i ? Palette.onAccent : ink,
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  labels[i],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: mono(
-                                    context,
-                                    compact ? 12 : 13,
-                                    weight: FontWeight.w700,
-                                    colour: selected == i
-                                        ? Palette.onAccent
-                                        : ink,
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: inset),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < count; i++)
+                              Expanded(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _onTap(i),
+                                  child: Center(
+                                    child: Builder(
+                                      builder: (context) {
+                                        final t = (1.0 - (pos - i).abs()).clamp(
+                                          0.0,
+                                          1.0,
+                                        );
+                                        final col = Color.lerp(
+                                          ink,
+                                          Palette.onAccent,
+                                          t,
+                                        )!;
+                                        return Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (!compact) ...[
+                                              Icon(
+                                                widget.icons[i],
+                                                size: 20,
+                                                color: col,
+                                              ),
+                                              const SizedBox(width: 8),
+                                            ],
+                                            Flexible(
+                                              child: Text(
+                                                widget.labels[i],
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: mono(
+                                                  context,
+                                                  compact ? 12 : 13,
+                                                  weight: FontWeight.w700,
+                                                  colour: col,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ],
+                );
+              },
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

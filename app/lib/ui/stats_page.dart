@@ -27,6 +27,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   void _selectRange(Range r) {
     if (_range == r) return;
+    if (hapticsNow && !reduceMotionNow) {
+      unawaited(HapticFeedback.selectionClick());
+    }
     setState(() {
       _range = r;
       _speedIdx = null;
@@ -68,7 +71,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final ping = history?.ping.series(_range) ?? const <PingBucket>[];
     final moved = history?.traffic.total(_range) ?? Moved();
     final lossTotal = history?.ping.total(_range) ?? PingBucket();
-    final answers = lossTotal.average;
 
     final List<int?> barSamples;
     final List<double> barLosses;
@@ -84,6 +86,27 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           b.count == 0 ? 0 : (b.average ?? (b.lost > 0 ? null : 0)),
       ];
       barLosses = [for (final b in ping) b.count == 0 ? 0.0 : b.lost / b.count];
+    }
+
+    final int? answers;
+    final int periodLost;
+    if (_range == Range.minute && barSamples.isNotEmpty) {
+      var sum = 0;
+      var cnt = 0;
+      var lost = 0;
+      for (final v in barSamples) {
+        if (v == null) {
+          lost++;
+        } else if (v > 0) {
+          sum += v;
+          cnt++;
+        }
+      }
+      answers = cnt == 0 ? null : (sum / cnt).round();
+      periodLost = lost;
+    } else {
+      answers = lossTotal.average;
+      periodLost = lossTotal.lost;
     }
 
     final episodes =
@@ -167,7 +190,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             losses: barLosses,
             range: _range,
             average: answers,
-            periodLost: lossTotal.lost,
+            periodLost: periodLost,
             episodes: episodes,
             online: s.on,
             offline: s.offline,
@@ -252,19 +275,40 @@ class _RangeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Range rangeAt(double dx, double width) {
+      if (width <= 1) return range;
+      final idx = ((dx / width) * Range.values.length)
+          .floor()
+          .clamp(0, Range.values.length - 1);
+      return Range.values[idx];
+    }
+
+    Widget wrapSwipe(Widget child) => LayoutBuilder(
+      builder: (context, box) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (d) =>
+            onSelect(rangeAt(d.localPosition.dx, box.maxWidth)),
+        onHorizontalDragUpdate: (d) =>
+            onSelect(rangeAt(d.localPosition.dx, box.maxWidth)),
+        child: child,
+      ),
+    );
+
     if (Palette.style == 4 && SoftTokens.m3) {
       final rawAccent = Palette.mark(dark);
       final tonalBg = SoftTokens.tonalContainer(dark, rawAccent);
       final onTonal = SoftTokens.onTonalContainer(dark, rawAccent);
       final well = SoftTokens.well(dark);
-      return SizedBox(
-        height: 40,
-        child: Row(
+      return wrapSwipe(
+        SizedBox(
+          height: 40,
+          child: Row(
           children: [
             for (final (i, r) in Range.values.indexed) ...[
               Expanded(
                 child: SoftPress(
                   pressedScale: 0.94,
+                  haptic: false,
                   onTap: () => onSelect(r),
                   child: AnimatedContainer(
                     duration: reduceMotionNow
@@ -308,13 +352,15 @@ class _RangeBar extends StatelessWidget {
             ],
           ],
         ),
+      ),
       );
     }
     if (Palette.style == 4) {
       final idx = Range.values.indexOf(range);
       final count = Range.values.length;
       final alignX = count <= 1 ? 0.0 : -1.0 + 2.0 * idx / (count - 1);
-      return SoftRecessed(
+      return wrapSwipe(
+        SoftRecessed(
         height: 44,
         radius: 22,
         color: SoftTokens.well(dark),
@@ -339,6 +385,7 @@ class _RangeBar extends StatelessWidget {
                   Expanded(
                     child: SoftPress(
                       pressedScale: 0.95,
+                      haptic: false,
                       onTap: () => onSelect(r),
                       child: Container(
                         color: Colors.transparent,
@@ -368,10 +415,12 @@ class _RangeBar extends StatelessWidget {
             ),
           ],
         ),
+      ),
       );
     }
 
-    return Row(
+    return wrapSwipe(
+      Row(
       children: [
         for (final r in Range.values) ...[
           Expanded(
@@ -438,31 +487,69 @@ class _RangeBar extends StatelessWidget {
           if (r != Range.values.last) const SizedBox(width: 6),
         ],
       ],
+    ),
     );
   }
 }
 
-class _HeroValue extends StatelessWidget {
+class _HeroValue extends StatefulWidget {
   const _HeroValue({
     required this.value,
     required this.dark,
     required this.soft,
     this.color,
+    this.numericValue,
   });
 
   final String value;
   final bool dark;
   final Color soft;
   final Color? color;
+  final double? numericValue;
+
+  @override
+  State<_HeroValue> createState() => _HeroValueState();
+}
+
+class _HeroValueState extends State<_HeroValue> {
+  int _dir = 1;
+
+  @override
+  void didUpdateWidget(covariant _HeroValue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.numericValue;
+    final prev = oldWidget.numericValue;
+    if (next != null && prev != null && next != prev) {
+      _dir = next > prev ? 1 : -1;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final value = widget.value;
+    final dark = widget.dark;
+    final soft = widget.soft;
+    final color = widget.color;
     final i = value.lastIndexOf(' ');
     final hasUnit =
         i > 0 && value != 'нет сети' && value != 'потеря' && value != '—';
     final figure = hasUnit ? value.substring(0, i) : value;
     final unit = hasUnit ? value.substring(i + 1) : '';
     final isSand = Palette.style == 4;
+    final figKey = ValueKey<String>(figure);
+    final figureText = Text(
+      figure,
+      key: figKey,
+      maxLines: 1,
+      style: TextStyle(
+        fontFamily: isSand ? 'Manrope' : 'Unbounded',
+        fontWeight: FontWeight.w800,
+        fontSize: hasUnit ? (isSand ? 30 : 28) : (isSand ? 22 : 20),
+        letterSpacing: isSand ? -0.9 : -0.3,
+        color: color ?? Palette.ink(dark),
+        height: 1.05,
+      ),
+    );
     return FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
@@ -471,16 +558,35 @@ class _HeroValue extends StatelessWidget {
         textBaseline: TextBaseline.alphabetic,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            figure,
-            maxLines: 1,
-            style: TextStyle(
-              fontFamily: isSand ? 'Manrope' : 'Unbounded',
-              fontWeight: FontWeight.w800,
-              fontSize: hasUnit ? (isSand ? 30 : 28) : (isSand ? 22 : 20),
-              letterSpacing: isSand ? -0.9 : -0.3,
-              color: color ?? Palette.ink(dark),
-              height: 1.05,
+          ClipRect(
+            child: AnimatedSwitcher(
+              duration: reduceMotionNow
+                  ? Duration.zero
+                  : const Duration(milliseconds: 170),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeOutCubic,
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                alignment: Alignment.centerLeft,
+                children: [...previousChildren, ?currentChild],
+              ),
+              transitionBuilder: (child, animation) {
+                if (reduceMotionNow) return child;
+                final isIncoming = child.key == figKey;
+                final offsetTween = isIncoming
+                    ? Tween<Offset>(
+                        begin: Offset(0, _dir * 0.36),
+                        end: Offset.zero,
+                      )
+                    : Tween<Offset>(
+                        begin: Offset(0, -_dir * 0.30),
+                        end: Offset.zero,
+                      );
+                return SlideTransition(
+                  position: offsetTween.animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
+                );
+              },
+              child: figureText,
             ),
           ),
           if (unit.isNotEmpty) ...[
@@ -626,6 +732,7 @@ class _SpeedCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     _HeroValue(
                       value: bytesText(shownDown.round(), perSecond: true),
+                      numericValue: shownDown,
                       dark: dark,
                       soft: soft,
                     ),
@@ -751,10 +858,11 @@ class _PingCard extends StatelessWidget {
       jitter = diffSum / (answered.length - 1);
     }
     final maxPing = answered.isEmpty ? null : answered.reduce(math.max);
-    final hasLoss = episodes.isNotEmpty || periodLost > 0;
+    final hasLoss = periodLost > 0;
     final scrubbing = selectedIndex != null && selectedIndex! < samples.length;
 
     String heroText;
+    double? heroNumeric;
     Color? heroColor;
     if (scrubbing) {
       final v = samples[selectedIndex!];
@@ -764,6 +872,7 @@ class _PingCard extends StatelessWidget {
         heroColor = Palette.alert;
       } else if (v > 0) {
         heroText = '$v мс';
+        heroNumeric = v.toDouble();
         if (v >= slowAt) heroColor = accent;
       } else {
         heroText = '—';
@@ -773,6 +882,7 @@ class _PingCard extends StatelessWidget {
       heroColor = Palette.alert;
     } else if (online && livePing != null) {
       heroText = '$livePing мс';
+      heroNumeric = livePing!.toDouble();
     } else {
       heroText = '—';
     }
@@ -786,11 +896,7 @@ class _PingCard extends StatelessWidget {
 
     final badgeText = !online
         ? 'нет данных'
-        : hasLoss
-        ? (episodes.isNotEmpty
-              ? 'потери · ${episodes.length}'
-              : 'потери · $periodLost')
-        : '0 потерь';
+        : (hasLoss ? 'потери · $periodLost' : '0 потерь');
     final badgeColor = !online ? soft : (hasLoss ? Palette.alert : ok);
     final badgeBg = !online
         ? ink.withValues(alpha: dark ? .08 : .06)
@@ -812,6 +918,7 @@ class _PingCard extends StatelessWidget {
       ink: ink,
       soft: soft,
       accent: accent,
+      surface: Palette.plate(dark),
       lost: Palette.alert,
       onScrub: onScrub,
     );
@@ -864,6 +971,7 @@ class _PingCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     _HeroValue(
                       value: heroText,
+                      numericValue: heroNumeric,
                       dark: dark,
                       soft: soft,
                       color: heroColor,
@@ -950,17 +1058,35 @@ class _PingCard extends StatelessWidget {
                   : ink.withValues(alpha: .10),
             ),
             const SizedBox(height: 10),
-            Text(
-              'ПОТЕРИ ЗА СЕССИЮ',
-              style: TextStyle(
-                fontFamily: Palette.style == 4
-                    ? 'Manrope'
-                    : Palette.textFonts[Palette.textFont].$1,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                color: soft,
-              ),
+            Row(
+              children: [
+                Text(
+                  'ПОТЕРИ ЗА СЕССИЮ',
+                  style: TextStyle(
+                    fontFamily: Palette.style == 4
+                        ? 'Manrope'
+                        : Palette.textFonts[Palette.textFont].$1,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: soft,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  episodes.length > 4
+                      ? '4 из ${episodes.length}'
+                      : '${episodes.length}',
+                  style: TextStyle(
+                    fontFamily: Palette.style == 4
+                        ? 'Manrope'
+                        : Palette.textFonts[Palette.textFont].$1,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: soft,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 4),
             for (final e in episodes.reversed.take(4)) _LossRow(episode: e),
@@ -1009,32 +1135,32 @@ class _LossRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Flexible(
-            flex: 2,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                m <= 1
-                    ? _clock(episode.start)
-                    : '${_clock(episode.start)}–${_clock(episode.start.add(Duration(minutes: m)))}',
-                maxLines: 1,
-                style: mono(context, 14, weight: FontWeight.w800),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              lasted,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: mono(context, 11, colour: soft),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    m <= 1
+                        ? _clock(episode.start)
+                        : '${_clock(episode.start)}–${_clock(episode.start.add(Duration(minutes: m)))}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: mono(context, 14, weight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  lasted,
+                  maxLines: 1,
+                  style: mono(context, 11, colour: soft),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
           Text(
             percent,
+            textAlign: TextAlign.right,
             style: mono(context, 13, weight: FontWeight.w800, colour: soft),
           ),
         ],
@@ -1086,6 +1212,22 @@ double nicePingMax(double value) {
   return (v / 200.0).ceil() * 200.0;
 }
 
+/// Outlier-resistant ceiling for the Ping bar chart so one extreme spike does not crush normal bars flat.
+double pingChartPeak(List<int?> samples) {
+  final pos = [
+    for (final v in samples)
+      if (v != null && v > 0) v,
+  ]..sort();
+  if (pos.isEmpty) return nicePingMax(50.0);
+  if (pos.length < 5) return nicePingMax(pos.last.toDouble());
+  final refIdx = ((pos.length - 1) * 0.90).ceil().clamp(0, pos.length - 2);
+  final ref = pos[refIdx];
+  if (pos.last > math.max(ref, 120) * 2.5) {
+    return nicePingMax(math.max(ref * 1.25, 200.0));
+  }
+  return nicePingMax(pos.last.toDouble());
+}
+
 String _rate(double v) => bytesText(v, perSecond: true);
 
 class _AnimatedSpeedChart extends StatefulWidget {
@@ -1116,8 +1258,12 @@ class _AnimatedSpeedChart extends StatefulWidget {
 }
 
 class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _ctrl;
+  late final AnimationController _scrubMoveCtrl;
+  late final AnimationController _scrubVisCtrl;
+  double _fromScrubIdx = 0.0;
+  double _toScrubIdx = 0.0;
   late List<({double down, double up})> _fromSpeed;
   late List<({double down, double up})> _toSpeed;
   List<({double down, double up})>? _slideStrip;
@@ -1171,6 +1317,20 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
       duration: const Duration(milliseconds: 280),
       value: 1.0,
     );
+    _scrubMoveCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 115),
+      value: 1.0,
+    );
+    _scrubVisCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      value: widget.selectedIndex != null ? 1.0 : 0.0,
+    );
+    if (widget.selectedIndex != null) {
+      _fromScrubIdx = widget.selectedIndex!.toDouble();
+      _toScrubIdx = widget.selectedIndex!.toDouble();
+    }
     _fromSpeed = List.of(widget.speed);
     _toSpeed = List.of(widget.speed);
     final top = niceSpeedMax(_maxOf(widget.speed));
@@ -1181,7 +1341,14 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
   @override
   void dispose() {
     _ctrl.dispose();
+    _scrubMoveCtrl.dispose();
+    _scrubVisCtrl.dispose();
     super.dispose();
+  }
+
+  double _currentScrubIdx() {
+    final t = Curves.easeOutCubic.transform(_scrubMoveCtrl.value);
+    return _fromScrubIdx + (_toScrubIdx - _fromScrubIdx) * t;
   }
 
   double get _t => Curves.easeOutCubic.transform(_ctrl.value);
@@ -1205,6 +1372,46 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
   @override
   void didUpdateWidget(covariant _AnimatedSpeedChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex != oldWidget.selectedIndex) {
+      final prevIdx = oldWidget.selectedIndex;
+      final nextIdx = widget.selectedIndex;
+      if (nextIdx != null && prevIdx == null) {
+        _fromScrubIdx = nextIdx.toDouble();
+        _toScrubIdx = nextIdx.toDouble();
+        _scrubMoveCtrl.value = 1.0;
+        if (reduceMotionNow) {
+          _scrubVisCtrl.value = 1.0;
+        } else {
+          _scrubVisCtrl.forward();
+        }
+      } else if (nextIdx != null && prevIdx != null) {
+        if (reduceMotionNow) {
+          _fromScrubIdx = nextIdx.toDouble();
+          _toScrubIdx = nextIdx.toDouble();
+          _scrubMoveCtrl.value = 1.0;
+          _scrubVisCtrl.value = 1.0;
+        } else {
+          _fromScrubIdx = _currentScrubIdx();
+          _toScrubIdx = nextIdx.toDouble();
+          _scrubMoveCtrl.forward(from: 0.0);
+          if (_scrubVisCtrl.value < 1.0 &&
+              _scrubVisCtrl.status != AnimationStatus.forward) {
+            _scrubVisCtrl.forward();
+          }
+        }
+      } else if (nextIdx == null && prevIdx != null) {
+        final cur = _currentScrubIdx();
+        _fromScrubIdx = cur;
+        _toScrubIdx = cur;
+        _scrubMoveCtrl.value = 1.0;
+        if (reduceMotionNow) {
+          _scrubVisCtrl.value = 0.0;
+        } else {
+          _scrubVisCtrl.reverse();
+        }
+      }
+    }
+
     final next = widget.speed;
     final nextTop = niceSpeedMax(_maxOf(next));
     final rangeChanged = widget.range != oldWidget.range;
@@ -1261,9 +1468,10 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
     return LayoutBuilder(
       builder: (context, c) {
         final chartW = c.maxWidth - _SpeedPainter.rightPad;
+        final scrubActive = widget.selectedIndex != null && widget.speed.isNotEmpty;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: widget.speed.isEmpty
+          onTapUp: widget.speed.isEmpty
               ? null
               : (d) {
                   final idx = _indexForDx(
@@ -1277,6 +1485,24 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
                     widget.onScrub(idx, haptic: true);
                   }
                 },
+          onHorizontalDragStart: !scrubActive
+              ? null
+              : (d) => widget.onScrub(
+                  _indexForDx(d.localPosition.dx, chartW, widget.speed.length),
+                  haptic: true,
+                ),
+          onHorizontalDragUpdate: !scrubActive
+              ? null
+              : (d) => widget.onScrub(
+                  _indexForDx(d.localPosition.dx, chartW, widget.speed.length),
+                  haptic: true,
+                ),
+          onHorizontalDragEnd: !scrubActive
+              ? null
+              : (_) => widget.onScrub(null),
+          onHorizontalDragCancel: !scrubActive
+              ? null
+              : () => widget.onScrub(null),
           onLongPressStart: widget.speed.isEmpty
               ? null
               : (d) => widget.onScrub(
@@ -1297,11 +1523,13 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
               : () => widget.onScrub(null),
           child: RepaintBoundary(
             child: AnimatedBuilder(
-              animation: _ctrl,
+              animation: Listenable.merge([_ctrl, _scrubMoveCtrl, _scrubVisCtrl]),
               builder: (context, _) {
                 final t = _t;
                 final slideActive =
                     _sliding && _slideStrip != null && _ctrl.value < 1.0;
+                final vis = Curves.easeOutCubic.transform(_scrubVisCtrl.value);
+                final sIdx = vis > 0.01 ? _currentScrubIdx() : null;
                 return CustomPaint(
                   painter: _SpeedPainter(
                     speed: _currentSeries(),
@@ -1314,7 +1542,8 @@ class _AnimatedSpeedChartState extends State<_AnimatedSpeedChart>
                     soft: widget.soft,
                     accent: widget.accent,
                     surface: widget.surface,
-                    selectedIndex: widget.selectedIndex,
+                    scrubIndex: sIdx,
+                    scrubVis: vis,
                   ),
                   size: Size.infinite,
                 );
@@ -1340,7 +1569,8 @@ class _SpeedPainter extends CustomPainter {
     required this.soft,
     required this.accent,
     required this.surface,
-    required this.selectedIndex,
+    this.scrubIndex,
+    this.scrubVis = 0.0,
     this.slideStrip,
     this.slideProgress = 1.0,
   });
@@ -1360,7 +1590,8 @@ class _SpeedPainter extends CustomPainter {
   final Color soft;
   final Color accent;
   final Color surface;
-  final int? selectedIndex;
+  final double? scrubIndex;
+  final double scrubVis;
 
   static String ago(double seconds) {
     if (seconds >= 86400) return '-${(seconds / 86400).round()} д';
@@ -1592,46 +1823,126 @@ class _SpeedPainter extends CustomPainter {
 
     canvas.restore();
 
-    // 3. Live endpoint halo locked onto the curve, or interactive scrub cursor
-    if (selectedIndex != null && selectedIndex! < speed.length) {
-      final ptDn = Offset(
-        selectedIndex! * (w / (speed.length - 1)),
-        yFor(speed[selectedIndex!].down),
-      );
-      final ptUp = Offset(
-        ptDn.dx,
-        yFor(speed[selectedIndex!].up),
-      );
-      canvas.drawLine(
-        Offset(ptDn.dx, topPad),
-        Offset(ptDn.dx, baseY),
-        Paint()
-          ..color = ink.withValues(alpha: .26)
-          ..strokeWidth = 1.1,
-      );
-      if (speed[selectedIndex!].up > 0) {
-        canvas.drawCircle(ptUp, 2.8, Paint()..color = upStrokeCol);
+    // Helper to draw a dashed vertical scrub guide and compact floating pill tooltip.
+    void drawDashedVertical(double x, double yTop, double yBottom, double alpha) {
+      final p = Paint()
+        ..color = ink.withValues(alpha: alpha)
+        ..strokeWidth = 1.1;
+      var y = yTop;
+      while (y < yBottom) {
+        final yEnd = math.min(yBottom, y + 4.0);
+        canvas.drawLine(Offset(x, y), Offset(x, yEnd), p);
+        y += 8.0;
       }
-      canvas.drawCircle(ptDn, 8.0, Paint()..color = accent.withValues(alpha: .22));
-      canvas.drawCircle(ptDn, 4.2, Paint()..color = surface);
-      canvas.drawCircle(
-        ptDn,
-        4.2,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.3
-          ..color = accent,
+    }
+
+    void drawTooltipPill(
+      String text,
+      double centerX,
+      double topY,
+      Color bg,
+      Color fg,
+      double vis,
+    ) {
+      final fontFam = Palette.style == 4
+          ? 'Manrope'
+          : Palette.textFonts[Palette.textFont].$1;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: fontFam,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            color: fg.withValues(alpha: vis),
+            height: 1.0,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pillW = tp.width + 16.0;
+      const pillH = 21.0;
+      final left = (centerX - pillW / 2)
+          .clamp(2.0, math.max(2.0, w - pillW - 2.0))
+          .toDouble();
+      final rect = Rect.fromLTWH(left, topY, pillW, pillH);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(10)),
+        Paint()..color = bg.withValues(alpha: 0.92 * vis),
       );
-    } else {
+      tp.paint(canvas, Offset(left + 8.0, topY + (pillH - tp.height) / 2));
+      tp.dispose();
+    }
+
+    // 3. Live endpoint halo locked onto the curve, dimmed while scrubbing; smooth spring-tracked scrub cursor + pill.
+    final liveAlpha = (1.0 - scrubVis).clamp(0.0, 1.0);
+    if (liveAlpha > 0.01) {
       final Offset end = strip != null
           ? _sampleCubicAtX(dnPts, _monotoneTangents(dnPts), w)
           : dnPts.last;
       canvas.drawCircle(
         end,
         6.5,
-        Paint()..color = accent.withValues(alpha: .22),
+        Paint()..color = accent.withValues(alpha: .22 * liveAlpha),
       );
-      canvas.drawCircle(end, 3.2, Paint()..color = accent);
+      canvas.drawCircle(
+        end,
+        3.2,
+        Paint()..color = accent.withValues(alpha: liveAlpha),
+      );
+    }
+
+    if (scrubVis > 0.01 && scrubIndex != null && speed.length >= 2) {
+      final x = (scrubIndex! * (w / (speed.length - 1))).clamp(0.0, w);
+      final basePts = strip != null
+          ? [
+              for (var k = 0; k < speed.length; k++)
+                Offset(k * (w / (speed.length - 1)), yFor(speed[k].down)),
+            ]
+          : dnPts;
+      final ptDn = _sampleCubicAtX(basePts, _monotoneTangents(basePts), x);
+      final nearestIdx = scrubIndex!.round().clamp(0, speed.length - 1);
+      final ptUp = Offset(x, yFor(speed[nearestIdx].up));
+
+      drawDashedVertical(x, topPad, baseY, 0.28 * scrubVis);
+      if (speed[nearestIdx].up > 0) {
+        canvas.drawCircle(
+          ptUp,
+          2.8,
+          Paint()..color = upStrokeCol.withValues(alpha: upStrokeCol.a * scrubVis),
+        );
+      }
+      final markerScale = 0.65 + 0.35 * scrubVis;
+      canvas.drawCircle(
+        ptDn,
+        8.0 * markerScale,
+        Paint()..color = accent.withValues(alpha: .22 * scrubVis),
+      );
+      canvas.drawCircle(
+        ptDn,
+        4.2 * markerScale,
+        Paint()..color = surface.withValues(alpha: scrubVis),
+      );
+      canvas.drawCircle(
+        ptDn,
+        4.2 * markerScale,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.3
+          ..color = accent.withValues(alpha: scrubVis),
+      );
+
+      final tipTop = ptDn.dy < topPad + 28.0
+          ? math.min(baseY - 22.0, ptDn.dy + 11.0)
+          : ptDn.dy - 31.0;
+      drawTooltipPill(
+        _rate(speed[nearestIdx].down),
+        x,
+        tipTop.clamp(0.0, math.max(0.0, h - 22.0)).toDouble(),
+        ink,
+        surface,
+        scrubVis,
+      );
     }
   }
 
@@ -1643,7 +1954,8 @@ class _SpeedPainter extends CustomPainter {
         old.soft != soft ||
         old.accent != accent ||
         old.surface != surface ||
-        old.selectedIndex != selectedIndex ||
+        old.scrubIndex != scrubIndex ||
+        (old.scrubVis - scrubVis).abs() > 0.005 ||
         (old.top - top).abs() > 0.01 ||
         old.slideProgress != slideProgress ||
         old.slideStrip != slideStrip ||
@@ -1671,6 +1983,7 @@ class _AnimatedPingBars extends StatefulWidget {
     required this.ink,
     required this.soft,
     required this.accent,
+    required this.surface,
     required this.lost,
     required this.onScrub,
   });
@@ -1684,6 +1997,7 @@ class _AnimatedPingBars extends StatefulWidget {
   final Color ink;
   final Color soft;
   final Color accent;
+  final Color surface;
   final Color lost;
   final void Function(int? idx, {bool haptic}) onScrub;
 
@@ -1692,20 +2006,18 @@ class _AnimatedPingBars extends StatefulWidget {
 }
 
 class _AnimatedPingBarsState extends State<_AnimatedPingBars>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _ctrl;
+  late final AnimationController _scrubMoveCtrl;
+  late final AnimationController _scrubVisCtrl;
+  double _fromScrubIdx = 0.0;
+  double _toScrubIdx = 0.0;
   late double _fromPeak;
   late double _toPeak;
   late List<double> _fromValues;
   late List<double> _toValues;
 
-  static double _peakOf(List<int?> samples) {
-    var topVal = 0;
-    for (final v in samples) {
-      if (v != null && v > topVal) topVal = v;
-    }
-    return nicePingMax(topVal == 0 ? 50.0 : topVal.toDouble());
-  }
+  static double _peakOf(List<int?> samples) => pingChartPeak(samples);
 
   static List<double> _valuesOf(
     List<int?> samples,
@@ -1751,6 +2063,20 @@ class _AnimatedPingBarsState extends State<_AnimatedPingBars>
       duration: const Duration(milliseconds: 260),
       value: 1.0,
     );
+    _scrubMoveCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 115),
+      value: 1.0,
+    );
+    _scrubVisCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      value: widget.selectedIndex != null ? 1.0 : 0.0,
+    );
+    if (widget.selectedIndex != null) {
+      _fromScrubIdx = widget.selectedIndex!.toDouble();
+      _toScrubIdx = widget.selectedIndex!.toDouble();
+    }
     _toPeak = _peakOf(widget.samples);
     _fromPeak = _toPeak;
     _toValues = _valuesOf(widget.samples, widget.losses, _toPeak);
@@ -1760,7 +2086,14 @@ class _AnimatedPingBarsState extends State<_AnimatedPingBars>
   @override
   void dispose() {
     _ctrl.dispose();
+    _scrubMoveCtrl.dispose();
+    _scrubVisCtrl.dispose();
     super.dispose();
+  }
+
+  double _currentScrubIdx() {
+    final t = Curves.easeOutCubic.transform(_scrubMoveCtrl.value);
+    return _fromScrubIdx + (_toScrubIdx - _fromScrubIdx) * t;
   }
 
   double get _t => Curves.easeOutCubic.transform(_ctrl.value);
@@ -1782,6 +2115,46 @@ class _AnimatedPingBarsState extends State<_AnimatedPingBars>
   @override
   void didUpdateWidget(covariant _AnimatedPingBars oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex != oldWidget.selectedIndex) {
+      final prevIdx = oldWidget.selectedIndex;
+      final nextIdx = widget.selectedIndex;
+      if (nextIdx != null && prevIdx == null) {
+        _fromScrubIdx = nextIdx.toDouble();
+        _toScrubIdx = nextIdx.toDouble();
+        _scrubMoveCtrl.value = 1.0;
+        if (reduceMotionNow) {
+          _scrubVisCtrl.value = 1.0;
+        } else {
+          _scrubVisCtrl.forward();
+        }
+      } else if (nextIdx != null && prevIdx != null) {
+        if (reduceMotionNow) {
+          _fromScrubIdx = nextIdx.toDouble();
+          _toScrubIdx = nextIdx.toDouble();
+          _scrubMoveCtrl.value = 1.0;
+          _scrubVisCtrl.value = 1.0;
+        } else {
+          _fromScrubIdx = _currentScrubIdx();
+          _toScrubIdx = nextIdx.toDouble();
+          _scrubMoveCtrl.forward(from: 0.0);
+          if (_scrubVisCtrl.value < 1.0 &&
+              _scrubVisCtrl.status != AnimationStatus.forward) {
+            _scrubVisCtrl.forward();
+          }
+        }
+      } else if (nextIdx == null && prevIdx != null) {
+        final cur = _currentScrubIdx();
+        _fromScrubIdx = cur;
+        _toScrubIdx = cur;
+        _scrubMoveCtrl.value = 1.0;
+        if (reduceMotionNow) {
+          _scrubVisCtrl.value = 0.0;
+        } else {
+          _scrubVisCtrl.reverse();
+        }
+      }
+    }
+
     final changed = !_sameInts(oldWidget.samples, widget.samples) ||
         !_sameDoubles(oldWidget.losses, widget.losses);
     if (!changed) return;
@@ -1820,9 +2193,10 @@ class _AnimatedPingBarsState extends State<_AnimatedPingBars>
           return idx;
         }
 
+        final scrubActive = widget.selectedIndex != null && widget.samples.isNotEmpty;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: widget.samples.isEmpty
+          onTapUp: widget.samples.isEmpty
               ? null
               : (d) {
                   final idx = barForDx(d.localPosition.dx);
@@ -1832,6 +2206,18 @@ class _AnimatedPingBarsState extends State<_AnimatedPingBars>
                     widget.onScrub(idx, haptic: true);
                   }
                 },
+          onHorizontalDragStart: !scrubActive
+              ? null
+              : (d) => widget.onScrub(barForDx(d.localPosition.dx), haptic: true),
+          onHorizontalDragUpdate: !scrubActive
+              ? null
+              : (d) => widget.onScrub(barForDx(d.localPosition.dx), haptic: true),
+          onHorizontalDragEnd: !scrubActive
+              ? null
+              : (_) => widget.onScrub(null),
+          onHorizontalDragCancel: !scrubActive
+              ? null
+              : () => widget.onScrub(null),
           onLongPressStart: widget.samples.isEmpty
               ? null
               : (d) => widget.onScrub(barForDx(d.localPosition.dx), haptic: true),
@@ -1846,24 +2232,31 @@ class _AnimatedPingBarsState extends State<_AnimatedPingBars>
               : () => widget.onScrub(null),
           child: RepaintBoundary(
             child: AnimatedBuilder(
-              animation: _ctrl,
-              builder: (context, _) => CustomPaint(
-                painter: _PingBars(
-                  samples: widget.samples,
-                  losses: widget.losses,
-                  animatedValues: _currentValues(),
-                  peak: _currentPeak(),
-                  average: widget.average,
-                  slowAt: widget.slowAt,
-                  selectedIndex: widget.selectedIndex,
-                  dark: widget.dark,
-                  ink: widget.ink,
-                  soft: widget.soft,
-                  accent: widget.accent,
-                  lost: widget.lost,
-                ),
-                size: Size.infinite,
-              ),
+              animation: Listenable.merge([_ctrl, _scrubMoveCtrl, _scrubVisCtrl]),
+              builder: (context, _) {
+                final vis = Curves.easeOutCubic.transform(_scrubVisCtrl.value);
+                final sIdx = vis > 0.01 ? _currentScrubIdx() : null;
+                return CustomPaint(
+                  painter: _PingBars(
+                    samples: widget.samples,
+                    losses: widget.losses,
+                    animatedValues: _currentValues(),
+                    peak: _currentPeak(),
+                    average: widget.average,
+                    slowAt: widget.slowAt,
+                    selectedIndex: widget.selectedIndex,
+                    scrubIndex: sIdx,
+                    scrubVis: vis,
+                    dark: widget.dark,
+                    ink: widget.ink,
+                    soft: widget.soft,
+                    accent: widget.accent,
+                    surface: widget.surface,
+                    lost: widget.lost,
+                  ),
+                  size: Size.infinite,
+                );
+              },
             ),
           ),
         );
@@ -1886,7 +2279,10 @@ class _PingBars extends CustomPainter {
     required this.ink,
     required this.soft,
     required this.accent,
+    required this.surface,
     required this.lost,
+    this.scrubIndex,
+    this.scrubVis = 0.0,
   });
 
   static const rightPad = 58.0;
@@ -1898,10 +2294,13 @@ class _PingBars extends CustomPainter {
   final int? average;
   final int slowAt;
   final int? selectedIndex;
+  final double? scrubIndex;
+  final double scrubVis;
   final bool dark;
   final Color ink;
   final Color soft;
   final Color accent;
+  final Color surface;
   final Color lost;
 
   @override
@@ -1953,6 +2352,8 @@ class _PingBars extends CustomPainter {
         : Palette.ink(dark);
     final slowColor = accent.withValues(alpha: .85);
     final offset = slots - samples.length;
+    final activeIdx = scrubIndex?.round().clamp(0, math.max(0, samples.length - 1));
+    final dimFactor = (1.0 - 0.62 * scrubVis).clamp(0.38, 1.0);
 
     for (var k = 0; k < samples.length; k++) {
       final i = offset + k;
@@ -1963,12 +2364,13 @@ class _PingBars extends CustomPainter {
       final isHighlighted = selectedIndex == null
           ? k == samples.length - 1
           : selectedIndex == k;
+      final dim = scrubVis > 0.01 && activeIdx != null && k != activeIdx;
 
       if (sample != null && sample > 0) {
         final h = (size.height * (val / safePeak))
             .clamp(math.min(barWidth, size.height), size.height)
             .toDouble();
-        final Color col;
+        Color col;
         if (loss > 0) {
           col = lost;
         } else if (sample >= slowAt) {
@@ -1978,6 +2380,7 @@ class _PingBars extends CustomPainter {
         } else {
           col = normalColor;
         }
+        if (dim) col = col.withValues(alpha: col.a * dimFactor);
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, size.height - h, barWidth, h),
@@ -1985,16 +2388,24 @@ class _PingBars extends CustomPainter {
           ),
           Paint()..color = col,
         );
+        if (sample > safePeak) {
+          final breakY = math.min(barWidth + 2.5, size.height * 0.25);
+          canvas.drawRect(
+            Rect.fromLTWH(x - 0.5, breakY, barWidth + 1.0, 2.2),
+            Paint()..color = surface,
+          );
+        }
       } else if (loss > 0) {
         final h = (size.height * (val / safePeak))
             .clamp(math.min(barWidth, size.height), size.height)
             .toDouble();
+        final col = dim ? lost.withValues(alpha: lost.a * dimFactor) : lost;
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, size.height - h, barWidth, h),
             pillRadius,
           ),
-          Paint()..color = lost,
+          Paint()..color = col,
         );
       }
     }
@@ -2049,6 +2460,68 @@ class _PingBars extends CustomPainter {
         weight: FontWeight.w700,
       );
     }
+
+    // Smoothly tracked dashed scrub guide and floating pill tooltip
+    if (scrubVis > 0.01 && scrubIndex != null && samples.isNotEmpty) {
+      final idx = scrubIndex!.round().clamp(0, samples.length - 1);
+      final guideX = ((offset + scrubIndex! + 0.5) * slot).clamp(0.0, width);
+      final guidePaint = Paint()
+        ..color = ink.withValues(alpha: 0.26 * scrubVis)
+        ..strokeWidth = 1.1;
+      var y = 0.0;
+      while (y < size.height) {
+        final yEnd = math.min(size.height, y + 4.0);
+        canvas.drawLine(Offset(guideX, y), Offset(guideX, yEnd), guidePaint);
+        y += 8.0;
+      }
+
+      final v = samples[idx];
+      final l = losses[idx];
+      final isLoss = v == null || (v == 0 && l > 0) || l >= 0.5;
+      final tipText = isLoss ? 'потеря' : (v > 0 ? '$v мс' : '—');
+      final iVal = offset + idx;
+      final barVal = iVal < animatedValues.length ? animatedValues[iVal] : 0.0;
+      final barH = barVal > 0
+          ? (size.height * (barVal / safePeak))
+                .clamp(math.min(barWidth, size.height), size.height)
+                .toDouble()
+          : 0.0;
+      final barTop = size.height - barH;
+      final tipTop = (barTop - 27.0)
+          .clamp(2.0, math.max(2.0, size.height - 23.0))
+          .toDouble();
+
+      final fontFam = Palette.style == 4
+          ? 'Manrope'
+          : Palette.textFonts[Palette.textFont].$1;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: tipText,
+          style: TextStyle(
+            fontFamily: fontFam,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            color: (isLoss ? Colors.white : surface).withValues(alpha: scrubVis),
+            height: 1.0,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pillW = tp.width + 16.0;
+      const pillH = 21.0;
+      final pillLeft = (guideX - pillW / 2)
+          .clamp(2.0, math.max(2.0, width - pillW - 2.0))
+          .toDouble();
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(pillLeft, tipTop, pillW, pillH),
+          const Radius.circular(10),
+        ),
+        Paint()..color = (isLoss ? lost : ink).withValues(alpha: 0.92 * scrubVis),
+      );
+      tp.paint(canvas, Offset(pillLeft + 8.0, tipTop + (pillH - tp.height) / 2));
+      tp.dispose();
+    }
   }
 
   @override
@@ -2056,10 +2529,13 @@ class _PingBars extends CustomPainter {
     if (old.average != average ||
         old.slowAt != slowAt ||
         old.selectedIndex != selectedIndex ||
+        old.scrubIndex != scrubIndex ||
+        (old.scrubVis - scrubVis).abs() > 0.005 ||
         old.dark != dark ||
         old.ink != ink ||
         old.soft != soft ||
         old.accent != accent ||
+        old.surface != surface ||
         old.lost != lost ||
         (old.peak - peak).abs() > 0.05 ||
         old.samples.length != samples.length ||

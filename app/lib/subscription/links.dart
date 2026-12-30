@@ -53,11 +53,13 @@ abstract final class Links {
       final t = Map<String, Object?>.of(tls.cast<String, Object?>());
       final utls = t['utls'];
       if (utls is Map) {
-        final fp = '${utls['fingerprint']}'.toLowerCase();
-        if (!_fingerprints.contains(fp)) {
+        final raw = utls['fingerprint'];
+        final fp = '$raw'.trim().toLowerCase();
+        final valid = _fingerprints.contains(fp) ? fp : 'chrome';
+        if (raw != valid) {
           t['utls'] = {
             ...utls.cast<String, Object?>(),
-            'fingerprint': 'chrome',
+            'fingerprint': valid,
           };
         }
       }
@@ -423,7 +425,7 @@ abstract final class Links {
       return null;
     }
     final sni = q['sni'] ?? q['peer'] ?? q['servername'] ?? '';
-    final fp = q['fp'] ?? '';
+    final fp = (q['fp'] ?? '').trim().toLowerCase();
     return {
       'tls': {
         'enabled': true,

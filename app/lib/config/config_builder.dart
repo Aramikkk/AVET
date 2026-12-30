@@ -47,13 +47,12 @@ abstract final class ConfigBuilder {
   static const _nonProxyTypes = {
     'selector',
     'urltest',
-    'direct',
     'block',
     'dns',
   };
 
-  /// Sets TCP keepalive parameters on proxy outbounds so idle long-lived push connections (MTProto, WhatsApp,
-  /// FCM on LTE) aren't silently dropped by VPN servers' connIdle timeouts or carrier NAT.
+  /// Sets TCP keepalive parameters on proxy and direct outbounds so idle long-lived connections (Max, VK, MTProto,
+  /// WhatsApp, FCM on LTE/Wi-Fi) aren't silently dropped by NAT timeouts or servers' connIdle timeouts.
   static void addTcpKeepAlive(
     Map<String, Object?> config, {
     String idle = '90s',

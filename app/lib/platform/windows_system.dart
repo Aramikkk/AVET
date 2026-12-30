@@ -165,6 +165,45 @@ Future<bool?> autostartOn() async {
   return out.contains('yes') ? true : (out.contains('no') ? false : null);
 }
 
+/// Whether Windows IP forwarding (`IPEnableRouter`) is enabled in the registry.
+Future<bool> ipForwardingOn() async {
+  try {
+    final r = await Process.run('reg', [
+      'query',
+      r'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters',
+      '/v',
+      'IPEnableRouter',
+    ]);
+    if (r.exitCode != 0) return false;
+    return RegExp(
+      r'IPEnableRouter\s+REG_DWORD\s+0x0*[1-9a-f][0-9a-f]*\b',
+      caseSensitive: false,
+    ).hasMatch('${r.stdout}');
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Disables Windows IP forwarding (`IPEnableRouter=0`). Requires administrator privileges.
+Future<bool> disableIpForwarding() async {
+  try {
+    final r = await Process.run('reg', [
+      'add',
+      r'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters',
+      '/v',
+      'IPEnableRouter',
+      '/t',
+      'REG_DWORD',
+      '/d',
+      '0',
+      '/f',
+    ]);
+    return r.exitCode == 0;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// A file's SHA-256 in hex (by Windows' own certutil); empty when it could not be read.
 Future<String> fileSha256(String path) async {
   try {

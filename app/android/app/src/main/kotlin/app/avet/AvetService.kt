@@ -155,21 +155,84 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var lastBgServer = ""
     @Volatile private var lastBgNet = ""
     @Volatile private var lastBgPing: Int? = null
-    private var screenOnRegistered = false
+    @Volatile private var screenOnRegistered = false
     private var screenWatchRegistered = false
+    @Volatile private var screenOffAt = 0L
+    @Volatile private var wasDeviceIdle = false
+    @Volatile private var needsIdleReset = false
     private val startGen = java.util.concurrent.atomic.AtomicInteger(0)
 
     private fun isScreenOn(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
 
+    private fun runReload(task: () -> Unit) {
+        try {
+            reloads.execute { task() }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
     private val screenOnWatch = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
-            if (intent.action != Intent.ACTION_SCREEN_ON) return
-            if (running) {
-                AvetWidget.updateAll(this@AvetService, force = true)
-                refreshNotice()
-            } else if (pausedHome) {
-                AvetWidget.updateAll(this@AvetService, force = true)
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOffAt = android.os.SystemClock.elapsedRealtime()
+                }
+                android.os.PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
+                    val power = getSystemService(android.os.PowerManager::class.java)
+                    if (power?.isDeviceIdleMode == true) {
+                        wasDeviceIdle = true
+                        needsIdleReset = true
+                        runReload {
+                            if (!running) return@runReload
+                            try {
+                                server?.pause()
+                                Diag.log("I service: doze pause")
+                            } catch (_: Exception) {}
+                        }
+                    } else {
+                        wasDeviceIdle = false
+                        runReload {
+                            if (!running) return@runReload
+                            try { server?.wake() } catch (_: Exception) {}
+                        }
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val sleptMs = if (screenOffAt > 0L) (now - screenOffAt).coerceAtLeast(0L) else 0L
+                    screenOffAt = 0L
+                    if (running) {
+                        AvetWidget.updateAll(this@AvetService, force = true)
+                        refreshNotice()
+                        val doze = wasDeviceIdle || needsIdleReset
+                        if (doze || sleptMs >= 5 * 60_000L) {
+                            wasDeviceIdle = false
+                            val am = getSystemService(android.media.AudioManager::class.java)
+                            val mediaBusy = am != null &&
+                                (am.mode != android.media.AudioManager.MODE_NORMAL || am.isMusicActive)
+                            runReload {
+                                if (!running) return@runReload
+                                try {
+                                    server?.wake()
+                                    if (!mediaBusy) {
+                                        needsIdleReset = false
+                                        server?.resetNetwork()
+                                        Diag.log("I service: wake resetNetwork after ${sleptMs / 1000}s (doze=$doze)")
+                                    } else {
+                                        Diag.log("I service: screen on: skip resetNetwork (call/media active)")
+                                    }
+                                } catch (e: Exception) {
+                                    note("W", "wake resetNetwork failed", e)
+                                }
+                            }
+                        }
+                    } else if (pausedHome) {
+                        wasDeviceIdle = false
+                        needsIdleReset = false
+                        AvetWidget.updateAll(this@AvetService, force = true)
+                    }
+                }
             }
         }
     }
@@ -589,6 +652,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         running = false
         connecting = false
         pausedHome = true
+        screenOffAt = 0L
+        wasDeviceIdle = false
         recentPings = IntArray(0)
         lastBgServer = ""
         lastBgNet = ""
@@ -915,12 +980,16 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (userStop || gen != startGen.get() || !running) return@post
                 if (!screenOnRegistered) {
                     try {
-                        val filter = android.content.IntentFilter(Intent.ACTION_SCREEN_ON)
+                        val filter = android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+                            addAction(Intent.ACTION_SCREEN_OFF)
+                            addAction(android.os.PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                        }
                         if (Build.VERSION.SDK_INT >= 33) {
                             registerReceiver(screenOnWatch, filter, RECEIVER_NOT_EXPORTED)
                         } else {
                             registerReceiver(screenOnWatch, filter)
                         }
+                        screenOffAt = if (!isScreenOn()) android.os.SystemClock.elapsedRealtime() else 0L
                         screenOnRegistered = true
                     } catch (_: Exception) {}
                 }
@@ -1084,15 +1153,20 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         running = false
         connecting = false
         network = ""
+        screenOffAt = 0L
+        wasDeviceIdle = false
+        needsIdleReset = false
         currentPing = null
         currentLoss = 0
         recentPings = IntArray(0)
         lastBgServer = ""
         lastBgNet = ""
         lastBgPing = null
-        if (screenOnRegistered) {
-            try { unregisterReceiver(screenOnWatch) } catch (_: Exception) {}
-            screenOnRegistered = false
+        main.post {
+            if (screenOnRegistered) {
+                try { unregisterReceiver(screenOnWatch) } catch (_: Exception) {}
+                screenOnRegistered = false
+            }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         AvetWidget.updateAll(this, force = true)

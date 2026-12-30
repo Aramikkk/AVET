@@ -47,7 +47,7 @@ const (
 	modeStreamUp  = "stream-up"
 	modeStreamOne = "stream-one"
 
-	defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"
 )
 
 // endpoint is one way to the server: its address, its connections and the request's look.
@@ -55,6 +55,8 @@ type endpoint struct {
 	serverAddr M.Socksaddr
 	pool       *pool
 	stream     bool // HTTP/2 or HTTP/3: a request's body can be streamed
+	hasALPN    bool
+	alpnProto  atomic.Int32 // 0 = unknown, 1 = h2, 2 = http/1.1
 	scheme     string
 	hostHeader string
 	basePath   string
@@ -65,6 +67,7 @@ type Client struct {
 	ctx         context.Context
 	up, down    *endpoint
 	mode        string
+	autoMode    bool
 	noGRPC      bool
 	padMin      int
 	padMax      int
@@ -112,19 +115,25 @@ func newEndpoint(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, h
 		if len(tlsConfig.NextProtos()) == 0 {
 			tlsConfig.SetNextProtos([]string{http2.NextProtoTLS})
 		}
-		h2, h3 := false, false
+		h1, h2, h3 := false, false, false
 		for _, p := range tlsConfig.NextProtos() {
 			switch p {
 			case http2.NextProtoTLS:
 				h2 = true
 			case "h3":
 				h3 = true
+			default:
+				h1 = true
 			}
 		}
 		switch {
 		case h3 && !h2:
 			e.stream = true
 			make = func() (http.RoundTripper, error) { return newHTTP3Transport(dialer, tlsConfig) }
+		case h2 && h1:
+			e.stream = true
+			e.hasALPN = true
+			make = func() (http.RoundTripper, error) { return newALPNRoundTripper(dialer, tlsConfig, &e.alpnProto), nil }
 		case h2:
 			e.stream = true
 			tlsDialer := tls.NewDialer(dialer, tlsConfig)
@@ -207,6 +216,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	case modeStreamOne:
 		c.mode = modeStreamOne
 	default:
+		c.autoMode = true
 		if c.up.stream {
 			c.mode = modeStreamOne
 		} else {
@@ -279,7 +289,25 @@ func (c *Client) newRequest(ctx context.Context, e *endpoint, method, path strin
 }
 
 func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
-	switch c.mode {
+	mode := c.mode
+	if c.autoMode && c.up.hasALPN {
+		proto := c.up.alpnProto.Load()
+		if proto == 0 {
+			if pooled, err := c.up.pool.pick(); err == nil {
+				if alpn, ok := pooled.rt.(*alpnRoundTripper); ok {
+					if _, err := alpn.probe(ctx, c.up.serverAddr.String()); err != nil {
+						return nil, err
+					}
+				}
+			}
+			proto = c.up.alpnProto.Load()
+		}
+		// Never run full-duplex stream-one/stream-up over HTTP/1.1 CDNs/proxies: downgrade to packet-up.
+		if proto == 2 {
+			mode = modePacketUp
+		}
+	}
+	switch mode {
 	case modeStreamOne:
 		return c.dialStreamOne(ctx)
 	case modeStreamUp:
@@ -442,6 +470,158 @@ func closeRoundTripper(rt http.RoundTripper) {
 	if closer, ok := rt.(interface{ CloseIdleConnections() }); ok {
 		closer.CloseIdleConnections()
 	}
+}
+
+// alpnRoundTripper probes the server's negotiated ALPN once on first use and locks the transport
+// to HTTP/2 when the peer chooses "h2", or HTTP/1.1 otherwise (e.g., CDNs falling back to http/1.1).
+type alpnRoundTripper struct {
+	tlsDialer tls.Dialer
+	proto     *atomic.Int32
+	probeMu   sync.Mutex
+	mu        sync.Mutex
+	rt        http.RoundTripper
+	first     net.Conn
+	closed    bool
+}
+
+func newALPNRoundTripper(dialer N.Dialer, tlsConfig tls.Config, proto *atomic.Int32) *alpnRoundTripper {
+	return &alpnRoundTripper{
+		tlsDialer: tls.NewDialer(dialer, tlsConfig),
+		proto:     proto,
+	}
+}
+
+func (a *alpnRoundTripper) takeFirst() net.Conn {
+	a.mu.Lock()
+	c := a.first
+	a.first = nil
+	a.mu.Unlock()
+	return c
+}
+
+func (a *alpnRoundTripper) probe(ctx context.Context, host string) (http.RoundTripper, error) {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return nil, net.ErrClosed
+	}
+	if a.rt != nil {
+		rt := a.rt
+		a.mu.Unlock()
+		return rt, nil
+	}
+	a.mu.Unlock()
+
+	a.probeMu.Lock()
+	defer a.probeMu.Unlock()
+
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return nil, net.ErrClosed
+	}
+	if a.rt != nil {
+		rt := a.rt
+		a.mu.Unlock()
+		return rt, nil
+	}
+	a.mu.Unlock()
+
+	conn, err := a.tlsDialer.DialTLSContext(adapter.ContextForMultiplexSession(ctx), M.ParseSocksaddr(host))
+	if err != nil {
+		return nil, err
+	}
+	isH2 := conn.ConnectionState().NegotiatedProtocol == http2.NextProtoTLS
+
+	var chosen http.RoundTripper
+	if isH2 {
+		chosen = &http2.Transport{
+			DialTLSContext: func(ctx context.Context, network, addr string, cfg *tls.STDConfig) (net.Conn, error) {
+				if c := a.takeFirst(); c != nil {
+					return c, nil
+				}
+				return a.tlsDialer.DialTLSContext(adapter.ContextForMultiplexSession(ctx), M.ParseSocksaddr(addr))
+			},
+		}
+	} else {
+		chosen = &http.Transport{
+			DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if c := a.takeFirst(); c != nil {
+					return c, nil
+				}
+				return a.tlsDialer.DialTLSContext(ctx, M.ParseSocksaddr(addr))
+			},
+			MaxIdleConnsPerHost: 64,
+			DisableCompression:  true,
+		}
+	}
+
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		_ = conn.Close()
+		closeRoundTripper(chosen)
+		return nil, net.ErrClosed
+	}
+	a.first = conn
+	a.rt = chosen
+	if a.proto != nil {
+		if isH2 {
+			a.proto.Store(1)
+		} else {
+			a.proto.Store(2)
+		}
+	}
+	a.mu.Unlock()
+	return chosen, nil
+}
+
+func (a *alpnRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	chosen, err := a.probe(req.Context(), req.URL.Host)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := chosen.RoundTrip(req)
+	if err != nil {
+		if c := a.takeFirst(); c != nil {
+			_ = c.Close()
+		}
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (a *alpnRoundTripper) CloseIdleConnections() {
+	a.mu.Lock()
+	rt := a.rt
+	c := a.first
+	a.first = nil
+	a.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+	if rt != nil {
+		if closer, ok := rt.(interface{ CloseIdleConnections() }); ok {
+			closer.CloseIdleConnections()
+		}
+	}
+}
+
+func (a *alpnRoundTripper) Close() error {
+	a.mu.Lock()
+	a.closed = true
+	rt := a.rt
+	a.rt = nil
+	c := a.first
+	a.first = nil
+	a.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+	if rt != nil {
+		closeRoundTripper(rt)
+	}
+	return nil
 }
 
 func (p *pool) pick() (*conn, error) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:ui' show PathMetric;
@@ -8,12 +9,14 @@ import 'package:avet/data/flows.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/state/engine.dart';
 import 'package:avet/ui/app_icon.dart';
+import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/slow_clock.dart';
 import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Where the traffic goes: the lines (app, site, server) as they move now.
@@ -231,20 +234,23 @@ class _Layout {
     pillRight = pillLeft + pillW;
     pillH = (siteRowH - (siteRowH < 36.0 ? 6.0 : 8.0)).clamp(22.0, 48.0);
 
-    // 5) Vertical alignment for destination flags: start at river mean siteY, relax to avoid overlap.
+    // 5) Vertical alignment for destination flags: start at river mean siteY across unique hosts, relax to avoid overlap.
     final minY = flagSize / 2 + 2.0;
     final maxY = math.max(minY, size.height - flagSize / 2 - 2.0);
     final rawServerY = <double>[];
     for (final srv in servers) {
-      final matches = lines.where((f) => f.key.server == srv).toList();
-      if (matches.isEmpty) {
+      final uniqueHosts = <String>{
+        for (final f in lines)
+          if (f.key.server == srv) f.key.host,
+      };
+      if (uniqueHosts.isEmpty) {
         rawServerY.add(size.height / 2);
       } else {
         var sum = 0.0;
-        for (final f in matches) {
-          sum += siteY(siteIndex[f.key.host] ?? 0);
+        for (final h in uniqueHosts) {
+          sum += siteY(siteIndex[h] ?? 0);
         }
-        rawServerY.add((sum / matches.length).clamp(minY, maxY));
+        rawServerY.add((sum / uniqueHosts.length).clamp(minY, maxY));
       }
     }
 
@@ -279,43 +285,40 @@ class _Layout {
       _serverYs.add(placed[i].clamp(minY, maxY));
     }
 
-    // 6) Distribute vertical attachment ports so multiple curves on one icon/flag never pile onto one pixel.
-    final appFlows = <String, List<FlowLine>>{
-      for (final a in apps) a: <FlowLine>[],
+    // 6) Distribute vertical attachment ports across unique connected hosts so curves never duplicate or pile up.
+    final appHosts = <String, Set<String>>{
+      for (final a in apps) a: <String>{},
     };
-    final srvFlows = <String, List<FlowLine>>{
-      for (final s in servers) s: <FlowLine>[],
+    final srvHosts = <String, Set<String>>{
+      for (final s in servers) s: <String>{},
     };
     for (final f in lines) {
-      appFlows[f.key.app]?.add(f);
-      srvFlows[f.key.server]?.add(f);
+      appHosts[f.key.app]?.add(f.key.host);
+      srvHosts[f.key.server]?.add(f.key.host);
     }
 
     for (final (i, app) in apps.indexed) {
-      final list = appFlows[app]!
-        ..sort(
-          (a, b) => (siteIndex[a.key.host] ?? 0).compareTo(
-            siteIndex[b.key.host] ?? 0,
-          ),
-        );
+      final uniqueHosts = appHosts[app]!.toList()
+        ..sort((a, b) => (siteIndex[a] ?? 0).compareTo(siteIndex[b] ?? 0));
       final spread = math.min(18.0, iconSize * 0.48);
-      final ports = _distributedPorts(list.length, appY(i), spread, 6.5);
-      for (var k = 0; k < list.length; k++) {
-        _appPortY[list[k].key] = ports[k];
+      final ports = _distributedPorts(uniqueHosts.length, appY(i), spread, 6.5);
+      for (var k = 0; k < uniqueHosts.length; k++) {
+        _appPortY[(app, uniqueHosts[k])] = ports[k];
       }
     }
 
     for (final (i, srv) in servers.indexed) {
-      final list = srvFlows[srv]!
-        ..sort(
-          (a, b) => (siteIndex[a.key.host] ?? 0).compareTo(
-            siteIndex[b.key.host] ?? 0,
-          ),
-        );
+      final uniqueHosts = srvHosts[srv]!.toList()
+        ..sort((a, b) => (siteIndex[a] ?? 0).compareTo(siteIndex[b] ?? 0));
       final spread = math.min(22.0, flagSize * 0.56);
-      final ports = _distributedPorts(list.length, serverY(i), spread, 7.0);
-      for (var k = 0; k < list.length; k++) {
-        _serverPortY[list[k].key] = ports[k];
+      final ports = _distributedPorts(
+        uniqueHosts.length,
+        serverY(i),
+        spread,
+        7.0,
+      );
+      for (var k = 0; k < uniqueHosts.length; k++) {
+        _serverPortY[(uniqueHosts[k], srv)] = ports[k];
       }
     }
 
@@ -338,8 +341,8 @@ class _Layout {
   final sites = <String>[];
   final servers = <String>[];
   final _serverYs = <double>[];
-  final _appPortY = <FlowKey, double>{};
-  final _serverPortY = <FlowKey, double>{};
+  final _appPortY = <(String, String), double>{};
+  final _serverPortY = <(String, String), double>{};
   final _siteIndex = <String, int>{};
   final _appIndex = <String, int>{};
   final _serverIndex = <String, int>{};
@@ -379,7 +382,8 @@ class _Layout {
 
   Path first(FlowLine f) {
     final x0 = leftAnchorX;
-    final y0 = _appPortY[f.key] ?? appY(_appIndex[f.key.app] ?? 0);
+    final y0 =
+        _appPortY[(f.key.app, f.key.host)] ?? appY(_appIndex[f.key.app] ?? 0);
     final x1 = pillLeft;
     final y1 = siteY(_siteIndex[f.key.host] ?? 0);
     return _cubic(x0, y0, x1, y1);
@@ -389,7 +393,9 @@ class _Layout {
     final x0 = pillRight;
     final y0 = siteY(_siteIndex[f.key.host] ?? 0);
     final x1 = rightAnchorX;
-    final y1 = _serverPortY[f.key] ?? serverY(_serverIndex[f.key.server] ?? 0);
+    final y1 =
+        _serverPortY[(f.key.host, f.key.server)] ??
+        serverY(_serverIndex[f.key.server] ?? 0);
     return _cubic(x0, y0, x1, y1);
   }
 
@@ -494,7 +500,10 @@ class _FlowPictureState extends State<_FlowPicture> {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
-    final accent = Palette.mark(dark);
+    final rawAccent = Palette.mark(dark);
+    final accent = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, rawAccent)
+        : rawAccent;
     final now = DateTime.now();
     // the lines that are open, or moved something in the last ten minutes (and at least 20 KB), the biggest first
     final lines =
@@ -516,7 +525,7 @@ class _FlowPictureState extends State<_FlowPicture> {
     final sel = _sel;
     final hasLive =
         shown.isNotEmpty && shown.any((f) => f.open > 0 && _matches(sel, f.key));
-    if (_tickerVisible && hasLive) {
+    if (_tickerVisible && hasLive && !reduceMotionNow) {
       _run.start();
     } else {
       _run.stop();
@@ -615,12 +624,21 @@ class _FlowPictureState extends State<_FlowPicture> {
                 box.biggest,
                 byTraffic: widget.byTraffic,
               );
-              Widget dim(bool on, Widget child) =>
-                  Opacity(opacity: on ? 1 : .3, child: child);
+              Widget dim(bool on, Widget child) => AnimatedOpacity(
+                duration: reduceMotionNow
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                opacity: on ? 1 : .3,
+                child: child,
+              );
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (d) {
                   final h = lay.hit(d.localPosition);
+                  if (h != null && hapticsNow && !reduceMotionNow) {
+                    unawaited(HapticFeedback.selectionClick());
+                  }
                   // a tap lights what it hit (and its data come up over the picture); the same again, or the empty room, lets go
                   setState(() => _sel = h == null || h == _sel ? null : h);
                 },
@@ -656,6 +674,7 @@ class _FlowPictureState extends State<_FlowPicture> {
                     ),
                     for (final (i, app) in lay.apps.indexed)
                       Positioned(
+                        key: ValueKey('app:$app'),
                         left: lay.appCx - lay.iconSize / 2,
                         top: lay.appY(i) - lay.iconSize / 2,
                         child: dim(
@@ -668,6 +687,7 @@ class _FlowPictureState extends State<_FlowPicture> {
                       ),
                     for (final (i, server) in lay.servers.indexed)
                       Positioned(
+                        key: ValueKey('srv:$server'),
                         left: lay.flagCx - lay.flagSize / 2,
                         top: lay.serverY(i) - lay.flagSize / 2,
                         width: lay.flagSize,
@@ -723,18 +743,54 @@ class _FlowPictureState extends State<_FlowPicture> {
                         ),
                       ),
                     // the data of the pick, over the picture: higher than a sheet at the bottom of the screen, and seen through
-                    if (sel != null)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: _RoutePanel(
-                          flows: widget.flows,
-                          sel: sel,
-                          home: widget.home,
-                          onClose: () => setState(() => _sel = null),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: AnimatedSwitcher(
+                        duration: reduceMotionNow
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                        switchInCurve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                        switchOutCurve: const Cubic(0.4, 0, 1, 1),
+                        layoutBuilder: (currentChild, previousChildren) => Stack(
+                          alignment: Alignment.bottomCenter,
+                          children: [
+                            ...previousChildren,
+                            ?currentChild,
+                          ],
                         ),
+                        transitionBuilder: (child, animation) {
+                          if (reduceMotionNow) return child;
+                          return FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.14),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: ScaleTransition(
+                                scale: Tween<double>(
+                                  begin: 0.96,
+                                  end: 1.0,
+                                ).animate(animation),
+                                alignment: Alignment.bottomCenter,
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
+                        child: sel == null
+                            ? const SizedBox.shrink(key: ValueKey('empty'))
+                            : _RoutePanel(
+                                key: ValueKey('${sel.kind}:${sel.key}'),
+                                flows: widget.flows,
+                                sel: sel,
+                                home: widget.home,
+                                onClose: () => setState(() => _sel = null),
+                              ),
                       ),
+                    ),
                   ],
                 ),
               );
@@ -750,6 +806,7 @@ class _FlowPictureState extends State<_FlowPicture> {
 /// site, server), the biggest first. The picture under it shows the same route lit.
 class _RoutePanel extends StatelessWidget {
   const _RoutePanel({
+    super.key,
     required this.flows,
     required this.sel,
     required this.home,
@@ -950,7 +1007,9 @@ class _Details extends StatelessWidget {
                 context,
                 14,
                 weight: FontWeight.w800,
-                colour: Palette.mark(dark),
+                colour: (Palette.style == 4 && SoftTokens.m3)
+                    ? SoftTokens.accentTint(dark, Palette.mark(dark))
+                    : Palette.mark(dark),
               ),
             ),
           ],
@@ -1029,19 +1088,42 @@ class _FlowPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..color = accent.withValues(alpha: .94);
 
+    // Deduplicate left (app, host) and right (host, server) segments so shared nodes draw single crisp curves.
+    final leftSegs = <(String, String), ({Path path, bool highlighted})>{};
+    final rightSegs = <(String, String), ({Path path, bool highlighted})>{};
     for (final f in lay.lines) {
-      if (isHighlighted(f)) continue;
-      canvas.drawPath(lay.first(f), idlePaint);
-      canvas.drawPath(lay.second(f), idlePaint);
+      final hi = isHighlighted(f);
+      final lk = (f.key.app, f.key.host);
+      final prevL = leftSegs[lk];
+      leftSegs[lk] = (
+        path: prevL?.path ?? lay.first(f),
+        highlighted: (prevL?.highlighted ?? false) || hi,
+      );
+      final rk = (f.key.host, f.key.server);
+      final prevR = rightSegs[rk];
+      rightSegs[rk] = (
+        path: prevR?.path ?? lay.second(f),
+        highlighted: (prevR?.highlighted ?? false) || hi,
+      );
     }
-    for (final f in lay.lines) {
-      if (!isHighlighted(f)) continue;
-      final p1 = lay.first(f);
-      final p2 = lay.second(f);
-      canvas.drawPath(p1, haloPaint);
-      canvas.drawPath(p2, haloPaint);
-      canvas.drawPath(p1, livePaint);
-      canvas.drawPath(p2, livePaint);
+
+    for (final seg in leftSegs.values) {
+      if (!seg.highlighted) canvas.drawPath(seg.path, idlePaint);
+    }
+    for (final seg in rightSegs.values) {
+      if (!seg.highlighted) canvas.drawPath(seg.path, idlePaint);
+    }
+    for (final seg in leftSegs.values) {
+      if (seg.highlighted) {
+        canvas.drawPath(seg.path, haloPaint);
+        canvas.drawPath(seg.path, livePaint);
+      }
+    }
+    for (final seg in rightSegs.values) {
+      if (seg.highlighted) {
+        canvas.drawPath(seg.path, haloPaint);
+        canvas.drawPath(seg.path, livePaint);
+      }
     }
 
     // 2) Draw matte squircle site capsules over thread endpoints so no line ever crosses text.
@@ -1216,6 +1298,8 @@ class _FlowPainter extends CustomPainter {
       final textTop = sy - totalTextH / 2;
       name.paint(canvas, Offset(textLeft, textTop));
       figure.paint(canvas, Offset(textLeft, textTop + name.height + gap));
+      name.dispose();
+      figure.dispose();
     }
   }
 
@@ -1226,8 +1310,20 @@ class _FlowPainter extends CustomPainter {
         old.byTraffic != byTraffic ||
         old.sel != sel ||
         old.lay.size != lay.size ||
-        old.lay.lines.length != lay.lines.length) {
+        old.lay.lines.length != lay.lines.length ||
+        old.lay.apps.length != lay.apps.length ||
+        old.lay.sites.length != lay.sites.length ||
+        old.lay.servers.length != lay.servers.length) {
       return true;
+    }
+    for (var i = 0; i < lay.apps.length; i++) {
+      if (old.lay.apps[i] != lay.apps[i]) return true;
+    }
+    for (var i = 0; i < lay.sites.length; i++) {
+      if (old.lay.sites[i] != lay.sites[i]) return true;
+    }
+    for (var i = 0; i < lay.servers.length; i++) {
+      if (old.lay.servers[i] != lay.servers[i]) return true;
     }
     for (var i = 0; i < lay.lines.length; i++) {
       final a = old.lay.lines[i];
@@ -1260,6 +1356,7 @@ class _FlowDots extends CustomPainter {
       final it2 = lay.second(f).computeMetrics().iterator;
       if (it1.moveNext() && it2.moveNext()) {
         _tracks.add((it1.current, it2.current, (idx * 0.29) % 1.0));
+        _liveKeys.add(f.key);
         idx++;
       }
     }
@@ -1271,10 +1368,11 @@ class _FlowDots extends CustomPainter {
   final Color accent;
   final ValueListenable<double> clock;
   final _tracks = <(PathMetric, PathMetric, double)>[];
+  final _liveKeys = <FlowKey>[];
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (_tracks.isEmpty) return;
+    if (reduceMotionNow || _tracks.isEmpty) return;
     final phase = clock.value;
     for (final (m1, m2, stagger) in _tracks) {
       final t = (phase + stagger) % 1.0;
@@ -1340,12 +1438,37 @@ class _FlowDots extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FlowDots old) =>
-      old.dark != dark ||
-      old.accent != accent ||
-      old.sel != sel ||
-      old.lay.size != lay.size ||
-      old.lay.lines.length != lay.lines.length;
+  bool shouldRepaint(_FlowDots old) {
+    if (old.dark != dark ||
+        old.accent != accent ||
+        old.sel != sel ||
+        old.lay.size != lay.size ||
+        old._liveKeys.length != _liveKeys.length ||
+        old.lay.apps.length != lay.apps.length ||
+        old.lay.sites.length != lay.sites.length ||
+        old.lay.servers.length != lay.servers.length ||
+        old.lay.lines.length != lay.lines.length) {
+      return true;
+    }
+    for (var i = 0; i < _liveKeys.length; i++) {
+      if (old._liveKeys[i] != _liveKeys[i]) return true;
+    }
+    for (var i = 0; i < lay.apps.length; i++) {
+      if (old.lay.apps[i] != lay.apps[i]) return true;
+    }
+    for (var i = 0; i < lay.sites.length; i++) {
+      if (old.lay.sites[i] != lay.sites[i]) return true;
+    }
+    for (var i = 0; i < lay.servers.length; i++) {
+      if (old.lay.servers[i] != lay.servers[i]) return true;
+    }
+    for (var i = 0; i < lay.lines.length; i++) {
+      final a = old.lay.lines[i];
+      final b = lay.lines[i];
+      if (a.key != b.key || (a.open > 0) != (b.open > 0)) return true;
+    }
+    return false;
+  }
 }
 
 /// The flag emoji of a two-letter country code.

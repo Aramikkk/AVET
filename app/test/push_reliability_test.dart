@@ -161,7 +161,6 @@ void main() {
         if (const {
           'selector',
           'urltest',
-          'direct',
           'block',
           'dns',
         }.contains(type)) {

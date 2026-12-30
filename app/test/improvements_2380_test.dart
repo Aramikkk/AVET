@@ -22,6 +22,8 @@ class _FixedEngine extends Engine {
 
   @override
   EngineState build() => _initial;
+
+  void bumpRev(int rev) => state = state.copyWith(rev: rev);
 }
 
 void main() {
@@ -369,6 +371,95 @@ proxies:
         }
       }
     });
+
+    testWidgets(
+      'repaints comet layer when live flows drop to zero at same length and handles shared прочее lines',
+      (tester) async {
+        final oldStyle = Palette.style;
+        Palette.style = 4;
+        addTearDown(() => Palette.style = oldStyle);
+
+        final now = DateTime.now();
+        final engine = _FixedEngine(
+          EngineState(
+            ready: true,
+            phase: Phase.on,
+            rev: 1,
+            homeCountry: 'RU',
+            rules: const RuleSettings(style: 4, sandM3: true),
+          ),
+        );
+
+        final entries = <(FlowKey, int, int)>[
+          (const FlowKey('com.instagram.android', 'прочее', 'direct'), 900000, 2),
+          (const FlowKey('com.threads.app', 'прочее', 'direct'), 800000, 1),
+          (const FlowKey('com.yandex.browser', 'прочее', 'direct'), 700000, 0),
+          (const FlowKey('com.telegram.app', 'прочее', '🇩🇪 Germany 1'), 650000, 0),
+          (const FlowKey('com.whatsapp', 'прочее', '🇩🇪 Germany 1'), 600000, 0),
+          (const FlowKey('com.google.android', 'a.example.com', '🇩🇪 Germany 1'), 500000, 0),
+          (const FlowKey('com.spotify.music', 'b.example.com', '🇩🇪 Germany 1'), 450000, 0),
+          (const FlowKey('com.twitter.android', '192.168.31.26', 'direct'), 400000, 0),
+        ];
+        for (final (k, b, o) in entries) {
+          engine.flows.flows[k] = FlowLine(k)
+            ..bytes = b
+            ..open = o
+            ..connections = o + 1
+            ..lastMoved = now;
+        }
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [engineProvider.overrideWith(() => engine)],
+            child: MaterialApp(
+              theme: ThemeData.dark(),
+              home: const Scaffold(body: TopologyPage()),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(tester.takeException(), isNull);
+
+        final beforePainters = [
+          for (final w in tester.widgetList<CustomPaint>(find.byType(CustomPaint)))
+            if (w.painter != null) w.painter!,
+        ];
+
+        // Drop all live flows to 0 while keeping the exact same 8 FlowLines.
+        for (final f in engine.flows.flows.values) {
+          f.open = 0;
+        }
+        engine.bumpRev(2);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(tester.takeException(), isNull);
+
+        final afterPainters = [
+          for (final w in tester.widgetList<CustomPaint>(find.byType(CustomPaint)))
+            if (w.painter != null) w.painter!,
+        ];
+
+        CustomPainter? beforeDots;
+        for (final p in beforePainters) {
+          if (p.runtimeType.toString() == '_FlowDots') beforeDots = p;
+        }
+        CustomPainter? afterDots;
+        for (final p in afterPainters) {
+          if (p.runtimeType.toString() == '_FlowDots') afterDots = p;
+        }
+        expect(beforeDots, isNotNull);
+        expect(afterDots, isNotNull);
+        expect(afterDots!.shouldRepaint(beforeDots!), isTrue);
+
+        // Tap shared прочее capsule area and clear.
+        final center = tester.getCenter(find.byType(TopologyPage));
+        await tester.tapAt(center);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.tapAt(center);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('HomeSubLine failed subscription indicator', () {

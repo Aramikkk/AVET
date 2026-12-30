@@ -193,7 +193,7 @@ abstract final class Clash {
     final on = always || p['tls'] == true || reality is YamlMap;
     if (!on) return null;
     final sni = (p['servername'] ?? p['sni'])?.toString() ?? '';
-    final fp = p['client-fingerprint']?.toString() ?? '';
+    final fp = (p['client-fingerprint']?.toString() ?? '').trim().toLowerCase();
     final alpn = p['alpn'];
     return {
       'tls': {

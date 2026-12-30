@@ -1867,26 +1867,29 @@ class Engine extends Notifier<EngineState> {
   // the user's own WireGuard servers (with their private keys: only in the app's own folder)
   File get _wgFile => File('$_dir/wireguard.json');
 
+  bool _disposed = false;
+
   @override
   EngineState build() {
-    var disposed = false;
-    ref.onDispose(() => disposed = true);
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
     ref.onDispose(_stopLive);
     ref.onDispose(() {
       _autoTimer?.cancel();
       _homeTimer?.cancel();
     });
     unawaited(_load());
-    unawaited(
-      AppNames.loadInstalledLabels().then((_) {
-        if (!disposed) state = state.copyWith(rev: state.rev + 1);
-      }),
-    );
     return const EngineState();
   }
 
   Future<void> _load() async {
     _dir = await _vpn.invokeMethod<String>('dir');
+    if (_dir != null && _dir!.isNotEmpty) AppNames.initCache(_dir!);
+    unawaited(
+      AppNames.loadInstalledLabels().then((_) {
+        if (!_disposed) state = state.copyWith(rev: state.rev + 1);
+      }),
+    );
     var rules = const RuleSettings();
     final subs = <SubInfo>[];
     try {
@@ -4175,11 +4178,32 @@ class Engine extends Notifier<EngineState> {
     );
     _startLive();
     _saveSession();
+    if (defaultTargetPlatform == TargetPlatform.windows && !_ipForwardWarned) {
+      unawaited(_checkWindowsIpForwarding());
+    }
     unawaited(testAll());
     unawaited(_retryFailedSubscriptions());
     // (the phone's place, if it did not come at the launch: the new core sends the geo services direct)
     unawaited(Future<void>.delayed(const Duration(seconds: 3), _locate));
     _speedSoon();
+  }
+
+  bool _ipForwardWarned = false;
+
+  Future<void> _checkWindowsIpForwarding() async {
+    try {
+      if (await _vpn.invokeMethod<bool>('ipForwarding') == true &&
+          !_ipForwardWarned) {
+        _ipForwardWarned = true;
+        diag('warn: Windows IPEnableRouter=1');
+        if (state.on) {
+          state = state.copyWith(
+            note:
+                'В Windows включён IP forwarding — при проблемах с интернетом через VPN его стоит отключить',
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   /// The subscriptions that did not load without the VPN, loaded again through the tunnel just after it comes up.

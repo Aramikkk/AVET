@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:avet/data/app_names.dart';
 import 'package:avet/ui/figures.dart';
+import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
@@ -11,18 +12,17 @@ import 'package:flutter_svg/flutter_svg.dart';
 /// An app's icon from its picture [bytes], in the look of the figures' style: clean (the icon as it is, softly rounded)
 /// for the grotesk and mono figures; cells for the ground with the sign smoothed over them for the dotted ones; chunky
 /// squares for the pixel ones.
-Widget styledAppIcon(Uint8List bytes, double size) {
+Widget styledAppIcon(Uint8List bytes, double size, {Key? key}) {
   switch (digitStyleNow) {
     case DigitStyle.wide || DigitStyle.mono:
       return ClipRRect(
+        key: key,
         borderRadius: BorderRadius.circular(size * .24),
-        child: Image.memory(
-          bytes,
+        child: Image(
+          // Shared canonical provider across every tab so ImageCache never re-decodes per widget size.
+          image: AppNames.iconProvider(bytes),
           width: size,
           height: size,
-          // decoded at the size it is shown (with room for a dense screen), not at the full size of the picture: a long list
-          // of apps held a few hundred pictures of 512 points, and every frame took them down to a few dozen
-          cacheWidth: (size * 3).round(),
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
         ),
@@ -30,6 +30,7 @@ Widget styledAppIcon(Uint8List bytes, double size) {
     case DigitStyle.blocks:
       // decoded at a dozen pixels and drawn with no smoothing: every pixel is a square
       return ClipRRect(
+        key: key,
         borderRadius: BorderRadius.circular(size * .12),
         child: Image.memory(
           bytes,
@@ -41,7 +42,7 @@ Widget styledAppIcon(Uint8List bytes, double size) {
         ),
       );
     case DigitStyle.dots:
-      return DotsAppIcon(icon: bytes, size: size);
+      return DotsAppIcon(key: key, icon: bytes, size: size);
   }
 }
 
@@ -52,6 +53,27 @@ class AppIcon extends StatelessWidget {
 
   final String app;
   final double size;
+
+  Widget _letterPlate(BuildContext context, String name, bool dark) =>
+      Container(
+        key: ValueKey('ph:$app'),
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Palette.ink(dark).withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(size * .27),
+        ),
+        child: Text(
+          name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+          style: TextStyle(
+            fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
+            fontWeight: FontWeight.w800,
+            fontSize: size * .42,
+            color: Palette.ink(dark),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -68,25 +90,16 @@ class AppIcon extends StatelessWidget {
       return _AndroidIcon(size);
     }
     final bytes = AppNames.iconOf(app);
-    if (bytes != null) return styledAppIcon(bytes, size);
     final dark = isDark(context);
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Palette.ink(dark).withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(size * .27),
-      ),
-      child: Text(
-        name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-        style: TextStyle(
-          fontFamily: Palette.style == 4 ? 'Manrope' : 'Unbounded',
-          fontWeight: FontWeight.w800,
-          fontSize: size * .42,
-          color: Palette.ink(dark),
-        ),
-      ),
+    return AnimatedSwitcher(
+      duration: reduceMotionNow
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOut,
+      child: bytes != null
+          ? styledAppIcon(bytes, size, key: ValueKey('img:$app'))
+          : _letterPlate(context, name, dark),
     );
   }
 }

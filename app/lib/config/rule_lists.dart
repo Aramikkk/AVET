@@ -6,6 +6,31 @@ import 'dart:io';
 abstract final class RuleLists {
   static const maxAge = Duration(hours: 24);
 
+  /// Valid sing-box binary rule-set header: ASCII "SRS" + version 1..5 + valid zlib header bytes.
+  static bool isValidSrs(List<int> bytes) =>
+      bytes.length >= 6 &&
+      bytes[0] == 0x53 &&
+      bytes[1] == 0x52 &&
+      bytes[2] == 0x53 &&
+      bytes[3] >= 1 &&
+      bytes[3] <= 5 &&
+      (bytes[4] & 0x0F) == 8 &&
+      (((bytes[4] << 8) | bytes[5]) % 31 == 0);
+
+  static bool _hasValidSrsHeader(File file) {
+    RandomAccessFile? raf;
+    try {
+      raf = file.openSync();
+      return isValidSrs(raf.readSync(6));
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        raf?.closeSync();
+      } catch (_) {}
+    }
+  }
+
   /// The local copies of [lists] (tag → address) in [dir]: tag → file path, for every list there is a copy of. Copies
   /// older than [maxAge] are fetched again; when that fails the old copy serves.
   static Future<Map<String, String>> ensure(
@@ -16,11 +41,12 @@ abstract final class RuleLists {
     final out = <String, String>{};
     for (final MapEntry(key: tag, value: url) in lists.entries) {
       final file = File('${folder.path}/$tag.srs');
+      final validLocal = file.existsSync() && _hasValidSrsHeader(file);
       final fresh =
-          file.existsSync() &&
+          validLocal &&
           DateTime.now().difference(file.lastModifiedSync()) < maxAge;
       if (!fresh) await _fetch(url, file);
-      if (file.existsSync() && file.lengthSync() > 0) out[tag] = file.path;
+      if (file.existsSync() && _hasValidSrsHeader(file)) out[tag] = file.path;
     }
     return out;
   }
@@ -37,7 +63,7 @@ abstract final class RuleLists {
       await for (final chunk in res) {
         bytes.addAll(chunk);
       }
-      if (bytes.isEmpty) return;
+      if (!isValidSrs(bytes)) return;
       final part = File('${to.path}.part')..writeAsBytesSync(bytes);
       part.renameSync(to.path);
     } catch (_) {

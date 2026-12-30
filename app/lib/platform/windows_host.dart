@@ -82,6 +82,10 @@ class WindowsHost {
         );
       case 'autostartState':
         return autostartOn();
+      case 'ipForwarding':
+        return ipForwardingOn();
+      case 'disableIpForwarding':
+        return disableIpForwarding();
       case 'updateDir':
         return (Directory('$dir/update')..createSync(recursive: true)).path;
       case 'sha256':
@@ -239,6 +243,13 @@ class WindowsHost {
       }
       _running = true;
       _diag('core: up');
+      unawaited(
+        ipForwardingOn().then((on) {
+          if (on) {
+            _diag('warn: Windows IPEnableRouter=1 (IP forwarding enabled)');
+          }
+        }),
+      );
       // the network's own automatic group from the start, as the Android service does
       if (control != null) {
         await _call(control, secret, 'PUT', '/proxies/select', {
