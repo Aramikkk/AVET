@@ -727,6 +727,16 @@
             </intent-filter>
         </receiver>
         <receiver
+            android:name=".VpnAutomationReceiver"
+            android:exported="true"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="${applicationId}.action.CONNECT" />
+                <action android:name="${applicationId}.action.DISCONNECT" />
+                <action android:name="${applicationId}.action.TOGGLE" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".AvetWidgetToggleReceiver"
             android:exported="false" />
         <service

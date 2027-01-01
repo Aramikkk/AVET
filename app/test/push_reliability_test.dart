@@ -44,6 +44,18 @@ void main() {
                 true &&
             (r['port'] as List?)?.contains(5228) == true,
       );
+      final fcmAnyAppPortIdx = rules.indexWhere(
+        (r) =>
+            r['outbound'] == ConfigBuilder.directTag &&
+            r['network'] == 'tcp' &&
+            r['package_name'] == null &&
+            (r['port'] as List?)?.contains(5228) == true,
+      );
+      final socialIdx = rules.indexWhere(
+        (r) =>
+            r['outbound'] == ConfigBuilder.selectTag &&
+            (r['package_name'] as List?)?.contains('com.whatsapp') == true,
+      );
       final googleDomainIdx = rules.indexWhere(
         (r) =>
             r['outbound'] == ConfigBuilder.selectTag &&
@@ -57,12 +69,35 @@ void main() {
 
       expect(fcmDomainIdx, isNonNegative);
       expect(fcmPortIdx, isNonNegative);
+      expect(fcmAnyAppPortIdx, isNonNegative);
+      expect(socialIdx, isNonNegative);
       expect(googleDomainIdx, isNonNegative);
       expect(googleAppIdx, isNonNegative);
       expect(fcmDomainIdx, lessThan(googleDomainIdx));
       expect(fcmDomainIdx, lessThan(googleAppIdx));
       expect(fcmPortIdx, lessThan(googleDomainIdx));
       expect(fcmPortIdx, lessThan(googleAppIdx));
+      expect(fcmAnyAppPortIdx, greaterThan(socialIdx));
+      expect(fcmAnyAppPortIdx, lessThan(googleDomainIdx));
+      expect(fcmAnyAppPortIdx, lessThan(googleAppIdx));
+      expect(rules[fcmAnyAppPortIdx]['network_type'], [
+        'wifi',
+        'ethernet',
+        'other',
+      ]);
+      expect(rules[fcmAnyAppPortIdx]['port'], [5228, 5229, 5230]);
+      expect(rules[fcmAnyAppPortIdx]['ip_cidr'], Routing.fcmGoogleCidrs);
+
+      final dnsRules = ((c['dns']! as Map)['rules']! as List).cast<Map>();
+      expect(
+        dnsRules.any(
+          (r) =>
+              r['server'] == 'local' &&
+              (r['domain'] as List?)?.contains('mtalk.google.com') == true &&
+              (r['network_type'] as List?)?.contains('wifi') == true,
+        ),
+        isTrue,
+      );
 
       expect(rules[fcmDomainIdx]['network_type'], [
         'wifi',
@@ -96,6 +131,12 @@ void main() {
         ),
         isFalse,
       );
+      // Every non-domain 5228-5230 rule surviving on Windows MUST be scoped to Google ip_cidr.
+      for (final r in rules) {
+        if ((r['port'] as List?)?.contains(5228) == true) {
+          expect(r['ip_cidr'], isNotEmpty);
+        }
+      }
     },
   );
 
@@ -125,6 +166,12 @@ void main() {
         ),
         isFalse,
       );
+      // Every non-domain 5228-5230 rule surviving on Windows MUST be scoped to Google ip_cidr.
+      for (final r in rules) {
+        if ((r['port'] as List?)?.contains(5228) == true) {
+          expect(r['ip_cidr'], isNotEmpty);
+        }
+      }
     },
   );
 

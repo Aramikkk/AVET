@@ -165,6 +165,30 @@ abstract final class Routing {
     ];
   }
 
+  /// Google ASN 15169 IPv4/IPv6 prefixes used by FCM/MTalk endpoints.
+  static const fcmGoogleCidrs = <String>[
+    '64.233.160.0/19',
+    '66.102.0.0/20',
+    '66.249.80.0/20',
+    '72.14.192.0/18',
+    '74.125.0.0/16',
+    '108.177.8.0/21',
+    '108.177.96.0/19',
+    '142.250.0.0/15',
+    '172.217.0.0/16',
+    '172.253.0.0/16',
+    '173.194.0.0/16',
+    '209.85.128.0/17',
+    '216.58.192.0/19',
+    '216.239.32.0/19',
+    '2001:4860:4000::/36',
+    '2404:6800:4000::/36',
+    '2607:f8b0:4000::/36',
+    '2800:3f0:4000::/36',
+    '2a00:1450:4000::/36',
+    '2c0f:fb50:4000::/36',
+  ];
+
   /// [config] with the routing list (when [list] is on) and, when [blockedOnly] is on, everything the list doesn't
   /// send through the VPN going direct, on Wi-Fi only: on mobile data everything goes through the VPN (the whitelist
   /// servers are the way out there). [testHost] always goes through the VPN, so the ping shows the VPN's latency.
@@ -215,9 +239,36 @@ abstract final class Routing {
           'outbound': ConfigBuilder.directTag,
         },
       ]);
+      final fcmCidrRule = <String, Object?>{
+        'network_type': ['wifi', 'ethernet', 'other'],
+        'network': 'tcp',
+        'port': [5228, 5229, 5230],
+        'ip_cidr': fcmGoogleCidrs,
+        'action': 'route',
+        'outbound': ConfigBuilder.directTag,
+      };
+      var fcmCidrAdded = false;
       for (final g in routeGroups.skip(1)) {
+        // Place Google-CIDR TCP 5228-5230 right before googleProxy even if googleProxy itself is switched off,
+        // so socialProxy (WhatsApp 5228), blockedProxy, aiProxy take precedence and foreignProxy/chinaProxy do not shadow it.
+        if (!fcmCidrAdded && g.key == 'googleProxy') {
+          rules.add(fcmCidrRule);
+          fcmCidrAdded = true;
+        }
         if (off.contains(g.key)) continue;
         rules.addAll(rulesOf(g));
+      }
+      if (!fcmCidrAdded) rules.add(fcmCidrRule);
+      // Resolve FCM domains locally on Wi-Fi/Ethernet so push sockets survive a stalled VPN tunnel.
+      final dns = config['dns'];
+      if (dns is Map && dns['rules'] is List) {
+        final dnsRules = List<Object?>.of(dns['rules'] as List);
+        dnsRules.insert(0, {
+          'network_type': ['wifi', 'ethernet', 'other'],
+          'domain': fcmDomains,
+          'server': 'local',
+        });
+        dns['rules'] = dnsRules;
       }
     }
     if (restDirect && list && !blockedOnly) {

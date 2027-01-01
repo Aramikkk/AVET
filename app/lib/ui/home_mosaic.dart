@@ -12,6 +12,7 @@ import 'package:avet/ui/home_page.dart';
 import 'package:avet/ui/sites_block.dart' show serviceNames;
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pull_ping.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:avet/ui/slow_clock.dart';
 import 'package:flutter/material.dart';
@@ -556,11 +557,14 @@ class _Servers extends ConsumerWidget {
       required VoidCallback onTap,
       required bool chosen,
       bool big = false,
+      bool? starred,
+      VoidCallback? onToggleStar,
     }) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
+        onLongPress: onToggleStar,
         child: Mosaic.box(
           context,
           Center(
@@ -582,14 +586,41 @@ class _Servers extends ConsumerWidget {
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   delay,
                   style: Mosaic.figure(big ? 21 : 18, Palette.ink(dark)),
                 ),
+                if (onToggleStar != null && starred != null) ...[
+                  const SizedBox(width: 2),
+                  Tooltip(
+                    message: starred ? 'Убрать из избранного' : 'В избранное',
+                    child: SoftPress(
+                      pressedScale: 0.85,
+                      onTap: onToggleStar,
+                      onLongPress: onToggleStar,
+                      child: SizedBox(
+                        width: 36,
+                        height: 40,
+                        child: Center(
+                          child: Icon(
+                            starred
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            size: 18,
+                            color: starred
+                                ? Palette.red
+                                : Palette.soft(dark).withValues(alpha: .55),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          padding: const EdgeInsets.fromLTRB(10, 0, 16, 0),
+          padding: EdgeInsets.fromLTRB(10, 0, onToggleStar != null ? 4 : 16, 0),
           radius: 24,
           highlight: chosen,
         ),
@@ -618,6 +649,7 @@ class _Servers extends ConsumerWidget {
       chosen: s.selected?.startsWith('auto') ?? false,
       big: true,
     );
+    final pinnedSet = s.rules.pinned.toSet();
     final servers = [
       for (final e in sorted.take(12))
         line(
@@ -627,6 +659,8 @@ class _Servers extends ConsumerWidget {
           onTap: () => unawaited(engine.choose(e.tag)),
           chosen: s.selected == e.tag,
           big: s.selected == e.tag || s.current == e.tag,
+          starred: pinnedSet.contains(e.tag),
+          onToggleStar: () => engine.togglePin(e.tag),
         ),
     ];
     return Column(

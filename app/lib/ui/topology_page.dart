@@ -879,7 +879,7 @@ class _RoutePanel extends StatelessWidget {
                           style: mono(context, 11),
                         ),
                         Text(
-                          '→ ${serverName(f.key.server)}',
+                          '→ ${serverName(f.key.server)} · ${formatRouteRule(f.rule, direct: f.key.server == 'direct', server: f.key.server)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: mono(context, 11, colour: soft),

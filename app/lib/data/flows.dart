@@ -13,6 +13,7 @@ class Conn {
     required this.direct,
     required this.up,
     required this.down,
+    this.rule = '',
   });
 
   final String id;
@@ -28,6 +29,9 @@ class Conn {
   final bool direct;
   final int up;
   final int down;
+
+  /// the sing-box rule and payload that matched this connection
+  final String rule;
 
   /// Reads the core's `/connections` list.
   /// this app's own uid (read once from the system's view of this process): its connections are not the user's
@@ -66,6 +70,28 @@ class Conn {
       final host = '${meta['host'] ?? ''}'.isNotEmpty
           ? '${meta['host']}'
           : '${meta['destinationIP'] ?? ''}';
+      final rawRule = '${c['rule'] ?? ''}'.trim();
+      final payload = '${c['rulePayload'] ?? ''}'.trim();
+      var rule = payload.isNotEmpty && !rawRule.contains(payload)
+          ? '$rawRule $payload'.trim()
+          : rawRule;
+      // sing-box prints full package_name=[...] lists (~5 KB for RU apps); cap while keeping `=> route(...)`
+      // intact and never splitting UTF-16 surrogate pairs.
+      if (rule.length > 160) {
+        final arrow = rule.lastIndexOf('=>');
+        var tailStart = (arrow > 0 && rule.length - arrow <= 96)
+            ? arrow
+            : rule.length - 48;
+        if (tailStart < rule.length &&
+            (rule.codeUnitAt(tailStart) & 0xFC00) == 0xDC00) {
+          tailStart++;
+        }
+        var headEnd = (157 - (rule.length - tailStart)).clamp(32, 96);
+        if (headEnd > 0 && (rule.codeUnitAt(headEnd - 1) & 0xFC00) == 0xD800) {
+          headEnd--;
+        }
+        rule = '${rule.substring(0, headEnd)} … ${rule.substring(tailStart)}';
+      }
       out.add(
         Conn(
           id: '${c['id']}',
@@ -75,6 +101,7 @@ class Conn {
           direct: node == 'direct',
           up: (c['upload'] as num?)?.toInt() ?? 0,
           down: (c['download'] as num?)?.toInt() ?? 0,
+          rule: rule,
         ),
       );
     }
@@ -132,8 +159,95 @@ class FlowLine {
   /// connections of this line since the session began (open or closed)
   int connections = 0;
 
+  /// the last matched sing-box rule and payload for this line
+  String rule = '';
+
   /// when the line last moved something
   DateTime lastMoved = DateTime.fromMillisecondsSinceEpoch(0);
+}
+
+final _aiRuleRe = RegExp(
+  r'anthropic|openai|chatgpt|gemini|claude|perplexity|deepseek',
+  caseSensitive: false,
+);
+final _ruSiteRuleRe = RegExp(
+  r'(^|[^a-z0-9])(ru|su|xn--p1ai)($|[^a-z0-9-])|yandex|sber|tbank|gosuslugi|vk\.',
+  caseSensitive: false,
+);
+
+/// Short Russian label explaining why a flow took its route.
+String formatRouteRule(
+  String raw, {
+  required bool direct,
+  required String server,
+}) {
+  final r = raw.trim();
+  final lower = r.toLowerCase();
+  if (lower.contains('mtalk') ||
+      ((lower.contains('port=') || lower.contains('port=[')) &&
+          (lower.contains('5228') ||
+              lower.contains('5229') ||
+              lower.contains('5230')))) {
+    return 'Google FCM';
+  }
+  if (lower.contains('route(site-app-') ||
+      server.startsWith('site-app-') ||
+      server.startsWith('app-')) {
+    return 'Свой сервер прил.';
+  }
+  if (lower.contains('route(site-') || server.startsWith('site-')) {
+    return 'Свой сервер сайта';
+  }
+  if (!direct &&
+      (lower.contains('route(ai-') ||
+          server.startsWith('ai-') ||
+          lower.contains('ai-chat.') ||
+          lower.contains('ai.com') ||
+          _aiRuleRe.hasMatch(lower))) {
+    return 'ИИ-группа';
+  }
+  if (lower.contains('ip_is_private')) return 'Локальная сеть';
+  if (lower.contains('protocol=quic')) return 'Блокировка QUIC';
+  if (lower.contains('rule_set') ||
+      lower.contains('=> reject') ||
+      server == 'block') {
+    return 'Блокировка рекламы';
+  }
+  if (lower.contains('package_name')) {
+    if (!direct) return 'Список приложений';
+    if (lower.contains('com.tencent.')) return 'Прямое прил.';
+    if (_ruSiteRuleRe.hasMatch(lower) ||
+        lower.contains('ru.') ||
+        lower.contains('sber') ||
+        lower.contains('vtb') ||
+        lower.contains('tinkoff') ||
+        lower.contains('ozon') ||
+        lower.contains('wildberries') ||
+        lower.contains('gosuslugi') ||
+        lower.contains('max.ru')) {
+      return 'Российские прил.';
+    }
+    return 'Прямое прил.';
+  }
+  if (lower.contains('process_path') || lower.contains('process_name')) {
+    return direct ? 'Прямая программа' : 'Список программ';
+  }
+  if (direct &&
+      lower.contains('domain_suffix') &&
+      _ruSiteRuleRe.hasMatch(lower)) {
+    return 'Российские сайты';
+  }
+  if (lower.contains('domain_suffix') ||
+      lower.contains('domain_keyword') ||
+      lower.contains('domain')) {
+    return direct ? 'Прямой сайт' : 'Список сайтов';
+  }
+  if (lower.contains('ip_cidr')) return 'Диапазон IP';
+  if (lower.contains('network_type')) return 'Режим Wi‑Fi';
+  if (r.isEmpty || lower == 'final') {
+    return direct ? 'Обход по умолчанию' : 'VPN по умолчанию';
+  }
+  return direct ? 'Прямое правило' : 'Правило VPN';
 }
 
 /// What the session's connections moved, by line (app, site, server), by server and through the VPN or direct: worked
@@ -178,6 +292,7 @@ class FlowTracker {
           f.bytes,
           f.connections,
           f.lastMoved.millisecondsSinceEpoch,
+          f.rule,
         ],
     ],
     'byServer': byServer,
@@ -191,7 +306,8 @@ class FlowTracker {
   void restore(Map<dynamic, dynamic> j) {
     reset();
     for (final e in (j['flows'] as List? ?? const [])) {
-      final l = e as List;
+      if (e is! List || e.length < 6) continue;
+      final l = e;
       // (the app's own lines kept by an older version: dropped)
       if ('${l[0]}'.startsWith('app.avet') || '${l[0]}' == Conn.ownUid) {
         continue;
@@ -201,7 +317,8 @@ class FlowTracker {
         ..connections = (l[4] as num).toInt()
         ..lastMoved = DateTime.fromMillisecondsSinceEpoch(
           (l[5] as num).toInt(),
-        );
+        )
+        ..rule = (l.length > 6 && l[6] is String) ? l[6] as String : '';
       flows[f.key] = f;
     }
     for (final e in ((j['byServer'] as Map?) ?? const {}).entries) {
@@ -226,6 +343,7 @@ class FlowTracker {
     final open = <FlowKey, int>{};
     final gained = <FlowKey, int>{};
     final fresh = <FlowKey, int>{};
+    final matchedRules = <FlowKey, String>{};
     final live = <String>{};
     for (final c in conns) {
       live.add(c.id);
@@ -234,6 +352,7 @@ class FlowTracker {
       seen[c.id] = total;
       final key = FlowKey(c.app, c.host, c.server);
       open[key] = (open[key] ?? 0) + 1;
+      if (c.rule.isNotEmpty) matchedRules[key] = c.rule;
       if (_counted.add(c.id)) fresh[key] = (fresh[key] ?? 0) + 1;
       if (delta > 0) {
         gained[key] = (gained[key] ?? 0) + delta;
@@ -251,6 +370,8 @@ class FlowTracker {
       f.speed = seconds > 0 ? g / seconds : 0;
       f.open = open[key] ?? 0;
       f.connections += fresh[key] ?? 0;
+      final r = matchedRules[key];
+      if (r != null && r.isNotEmpty) f.rule = r;
       if (g > 0) f.lastMoved = now;
     }
     for (final f in flows.values) {
@@ -273,6 +394,9 @@ class FlowTracker {
       flows.remove(f.key);
       final key = FlowKey(f.key.app, rest, f.key.server);
       final into = flows.putIfAbsent(key, () => FlowLine(key));
+      if (f.rule.isNotEmpty && (into.rule.isEmpty || f.bytes > into.bytes)) {
+        into.rule = f.rule;
+      }
       into.bytes += f.bytes;
       into.connections += f.connections;
       if (f.lastMoved.isAfter(into.lastMoved)) into.lastMoved = f.lastMoved;
@@ -298,6 +422,23 @@ class FlowGroup {
 
   /// the servers it went through (not "direct")
   final servers = <String>{};
+
+  /// human-readable matched route rules weighted by bytes
+  final rules = <String, int>{};
+
+  /// dominant matched rule label for this group
+  String? get topRule {
+    if (rules.isEmpty) return null;
+    String? best;
+    var bestW = -1;
+    for (final e in rules.entries) {
+      if (e.value > bestW) {
+        best = e.key;
+        bestW = e.value;
+      }
+    }
+    return best;
+  }
 
   int get bytes => vpnBytes + directBytes;
 
@@ -329,6 +470,12 @@ extension FlowGroups on FlowTracker {
       g.speed += f.speed;
       final other = byApp ? f.key.host : f.key.app;
       g.others[other] = (g.others[other] ?? 0) + f.bytes;
+      final ruleLabel = formatRouteRule(
+        f.rule,
+        direct: direct,
+        server: f.key.server,
+      );
+      g.rules[ruleLabel] = (g.rules[ruleLabel] ?? 0) + (f.bytes > 0 ? f.bytes : 1);
       if (!direct) g.servers.add(f.key.server);
     }
     return map.values.toList()..sort((a, b) => b.bytes.compareTo(a.bytes));

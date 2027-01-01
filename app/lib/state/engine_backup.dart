@@ -10,10 +10,11 @@ typedef ParsedBackup = ({
 /// Full backup export/import helpers (clipboard JSON and `.avet` files) extracted from [Engine].
 extension EngineBackup on Engine {
   /// Encodes a backup bundle (`avet_backup: 2`), optionally including subscriptions.
-  /// Passwords (`sharePass`) and WireGuard keys are never included; cached server bodies are omitted for URL subs.
+  /// Passwords (`sharePass`), automation keys (`automationKey`), and WireGuard keys are never included; cached server bodies are omitted for URL subs.
   String exportBackupJson({bool includeSubs = false}) {
     final rulesJson = Map<String, Object?>.of(_state.rules.toJson())
-      ..remove('sharePass');
+      ..remove('sharePass')
+      ..remove('automationKey');
     final bundle = <String, Object?>{
       'avet_backup': 2,
       'rules': rulesJson,
@@ -90,12 +91,22 @@ extension EngineBackup on Engine {
     } else if (nextRules.sharing && nextRules.sharePass.isEmpty) {
       nextRules = nextRules.copyWith(sharing: false);
     }
+    if (_state.rules.automationKey.isNotEmpty) {
+      nextRules = nextRules.copyWith(
+        automationKey: _state.rules.automationKey,
+      );
+    } else if (nextRules.automation && nextRules.automationKey.isEmpty) {
+      nextRules = nextRules.copyWith(automation: false);
+    }
     if (_state.homeServers == 0 && nextRules.homeServer) {
       nextRules = nextRules.copyWith(homeServer: false);
     }
+    final wasActive = _state.on || _state.phase == Phase.connecting;
     setRules(nextRules);
     if (!importSubs || parsed.subs.isEmpty) {
-      if (_state.on) unawaited(restart());
+      if (wasActive || _state.on || _state.phase == Phase.connecting) {
+        unawaited(restart());
+      }
       return 0;
     }
 
@@ -121,9 +132,11 @@ extension EngineBackup on Engine {
         for (final url in toRefresh) {
           await updateSubscription(url, notify: false);
         }
-        if (_state.on) await restart();
+        if (wasActive || _state.on || _state.phase == Phase.connecting) {
+          await restart();
+        }
       }());
-    } else if (_state.on) {
+    } else if (wasActive || _state.on || _state.phase == Phase.connecting) {
       unawaited(restart());
     }
     return added;

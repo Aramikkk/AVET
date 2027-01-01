@@ -10,6 +10,7 @@ import 'package:avet/ui/fit_blocks.dart';
 import 'package:avet/ui/home_page.dart';
 import 'package:avet/ui/motion.dart';
 import 'package:avet/ui/pull_ping.dart';
+import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -540,6 +541,8 @@ class _Servers extends ConsumerWidget {
       required String delay,
       required VoidCallback onTap,
       required bool chosen,
+      bool? starred,
+      VoidCallback? onToggleStar,
     }) {
       final fg = ink;
       final content = Row(
@@ -557,10 +560,37 @@ class _Servers extends ConsumerWidget {
               ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             delay,
             style: Studio.figure(chosen ? 20 : 16, chosen ? Palette.red : ink),
           ),
+          if (onToggleStar != null && starred != null) ...[
+            const SizedBox(width: 2),
+            Tooltip(
+              message: starred ? 'Убрать из избранного' : 'В избранное',
+              child: SoftPress(
+                pressedScale: 0.85,
+                onTap: onToggleStar,
+                onLongPress: onToggleStar,
+                child: SizedBox(
+                  width: 36,
+                  height: 40,
+                  child: Center(
+                    child: Icon(
+                      starred
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      size: 18,
+                      color: starred
+                          ? Palette.red
+                          : Palette.soft(dark).withValues(alpha: .55),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       );
       return Padding(
@@ -568,6 +598,7 @@ class _Servers extends ConsumerWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
+          onLongPress: onToggleStar,
           // the chosen row keeps the fill of the others; the accent outline marks it
           child: DecoratedBox(
             position: DecorationPosition.foreground,
@@ -580,7 +611,12 @@ class _Servers extends ConsumerWidget {
             child: Studio.box(
               context,
               Center(child: content),
-              padding: const EdgeInsets.fromLTRB(10, 0, 16, 0),
+              padding: EdgeInsets.fromLTRB(
+                10,
+                0,
+                onToggleStar != null ? 4 : 16,
+                0,
+              ),
               radius: 24,
             ),
           ),
@@ -620,6 +656,7 @@ class _Servers extends ConsumerWidget {
       onTap: () => unawaited(engine.choose(ConfigBuilder.autoFor(s.network))),
       chosen: s.selected?.startsWith('auto') ?? false,
     );
+    final pinnedSet = s.rules.pinned.toSet();
     final servers = [
       for (final e in sorted.take(12))
         line(
@@ -638,6 +675,8 @@ class _Servers extends ConsumerWidget {
           delay: e.delay == null ? '—' : '${e.delay}',
           onTap: () => unawaited(engine.choose(e.tag)),
           chosen: s.selected == e.tag,
+          starred: pinnedSet.contains(e.tag),
+          onToggleStar: () => engine.togglePin(e.tag),
         ),
     ];
     return SizedBox(

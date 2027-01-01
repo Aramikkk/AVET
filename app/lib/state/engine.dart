@@ -104,6 +104,9 @@ class RuleSettings {
     this.hiddenLte = const ['RU', 'KZ', 'BY'],
     this.hiddenSpare = const ['RU', 'BY', 'KZ'],
     this.pinned = const [],
+    this.onlyPinned = false,
+    this.automation = false,
+    this.automationKey = '',
     this.boot = true,
     // (a new install: Sand with Material 3 and no accent; the other looks keep the author's own)
     this.accent = 36,
@@ -287,8 +290,17 @@ class RuleSettings {
   /// whitelist server answers ([hiddenLte] is for the whitelist ones of a country, this for its ordinary ones)
   final List<String> hiddenSpare;
 
-  /// the servers the user pinned (a long press in the list): Auto keeps them awake and tested whatever the others do
+  /// the servers the user pinned/starred (long press or star in the list): Auto keeps them awake and tested
   final List<String> pinned;
+
+  /// restrict Auto groups strictly to starred servers (falls back to all network servers if none match)
+  final bool onlyPinned;
+
+  /// allow external broadcast intents (Samsung Modes & Routines, Tasker, MacroDroid) to control VPN
+  final bool automation;
+
+  /// per-install secret token checked in VpnAutomationReceiver (`extra "key"`)
+  final String automationKey;
 
   /// connect when the phone has started (the last config is kept for it)
   final bool boot;
@@ -632,6 +644,9 @@ class RuleSettings {
     List<String>? hiddenLte,
     List<String>? hiddenSpare,
     List<String>? pinned,
+    bool? onlyPinned,
+    bool? automation,
+    String? automationKey,
     bool? boot,
     int? accent,
     int? paperTone,
@@ -738,6 +753,9 @@ class RuleSettings {
     hiddenLte: hiddenLte ?? this.hiddenLte,
     hiddenSpare: hiddenSpare ?? this.hiddenSpare,
     pinned: pinned ?? this.pinned,
+    onlyPinned: onlyPinned ?? this.onlyPinned,
+    automation: automation ?? this.automation,
+    automationKey: automationKey ?? this.automationKey,
     boot: boot ?? this.boot,
     accent: accent ?? this.accent,
     paperTone: paperTone ?? this.paperTone,
@@ -880,6 +898,9 @@ class RuleSettings {
     'hiddenSpare': hiddenSpare,
     'regionV': 2,
     'pinned': pinned,
+    'onlyPinned': onlyPinned,
+    'automation': automation,
+    'automationKey': automationKey,
     'boot': boot,
     'accent': accent,
     'accentV': 4,
@@ -1015,6 +1036,9 @@ class RuleSettings {
         '$a',
     ],
     pinned: [for (final a in (r['pinned'] as List? ?? const [])) '$a'],
+    onlyPinned: r['onlyPinned'] == true,
+    automation: r['automation'] == true,
+    automationKey: '${r['automationKey'] ?? ''}',
     boot: r['boot'] == true,
     // the palette was changed twice ('accentV' 3 is the list now): a colour of an older list goes to the same or the
     // nearest of the new
@@ -1877,6 +1901,8 @@ class Engine extends Notifier<EngineState> {
     ref.onDispose(() {
       _autoTimer?.cancel();
       _homeTimer?.cancel();
+      _restartTimer?.cancel();
+      _pinnedRestartTimer?.cancel();
     });
     unawaited(_load());
     return const EngineState();
@@ -2552,6 +2578,10 @@ class Engine extends Notifier<EngineState> {
   /// or changed afterwards had its countries in the lists and not in the core, and they came only after a restart by hand
   Set<String>? _runningTags;
   Timer? _restartTimer;
+  Timer? _pinnedRestartTimer;
+  bool _restarting = false;
+  bool _restartQueued = false;
+  int _stopGen = 0;
 
   /// false while the subscriptions are refreshed by the timer: a restart of the tunnel is for what the user did
   bool _restartOnNewServers = true;
@@ -3089,8 +3119,37 @@ class Engine extends Notifier<EngineState> {
     _writePins(next);
     toast(
       now.contains(tag)
-          ? 'Сервер откреплён'
-          : 'Сервер закреплён: Авто держит его включённым',
+          ? 'Сервер убран из избранного'
+          : 'Сервер добавлен в избранное ★',
+    );
+  }
+
+  /// Stars all [tags] in a country group, or removes all of them if any are already starred.
+  void togglePinGroup(Iterable<String> tags) {
+    final set = tags.toSet();
+    if (set.isEmpty) return;
+    if (set.length == 1) {
+      togglePin(set.first);
+      return;
+    }
+    final now = state.rules.pinned;
+    final anyPinned = now.any(set.contains);
+    final next = anyPinned
+        ? [
+            for (final t in now)
+              if (!set.contains(t)) t,
+          ]
+        : [
+            ...now,
+            for (final t in set)
+              if (!now.contains(t)) t,
+          ];
+    setRules(state.rules.copyWith(pinned: next));
+    _writePins(next);
+    toast(
+      anyPinned
+          ? 'Страна убрана из избранного'
+          : 'Страна добавлена в избранное ★',
     );
   }
 
@@ -3216,11 +3275,38 @@ class Engine extends Notifier<EngineState> {
         rules.theme != prev.theme ||
         rules.paperTone != prev.paperTone ||
         rules.sandM3 != prev.sandM3;
+    final activeTags = {for (final s in state.servers) '${s['tag']}'};
+    final prevPinned = prev.pinned.where(activeTags.contains).toSet();
+    final nextPinned = rules.pinned.where(activeTags.contains).toSet();
+    final toggleOnlyPinned =
+        rules.onlyPinned != prev.onlyPinned &&
+        (prevPinned.isNotEmpty || nextPinned.isNotEmpty);
+    final pinnedChanged =
+        rules.onlyPinned && !setEquals(nextPinned, prevPinned);
     if (limitChanged) _apply(state.subs);
     _rulesFile.writeAsStringSync(jsonEncode(rules.toJson()));
     unawaited(syncIcon());
     if (widgetLookChanged && !onComputer) {
       unawaited(_vpn.invokeMethod<void>('refreshWidget').catchError((_) {}));
+    }
+    if (rules.automation != prev.automation && !onComputer) {
+      unawaited(
+        _vpn
+            .invokeMethod<void>('setAutomation', {'enabled': rules.automation})
+            .catchError((_) {}),
+      );
+    }
+    final activeOrConnecting = state.on || state.phase == Phase.connecting;
+    if (toggleOnlyPinned && activeOrConnecting && _dir != null) {
+      _pinnedRestartTimer?.cancel();
+      unawaited(restart());
+    } else if (pinnedChanged && activeOrConnecting && _dir != null) {
+      _pinnedRestartTimer?.cancel();
+      _pinnedRestartTimer = Timer(const Duration(milliseconds: 1200), () {
+        if ((state.on || state.phase == Phase.connecting) && _dir != null) {
+          unawaited(restart());
+        }
+      });
     }
   }
 
@@ -3440,6 +3526,10 @@ class Engine extends Notifier<EngineState> {
   }
 
   Future<void> stop() async {
+    _stopGen++;
+    _pinnedRestartTimer?.cancel();
+    _restartTimer?.cancel();
+    _restartQueued = false;
     _stoppedAt = DateTime.now();
     _temp = null;
     _aiFailed.clear();
@@ -3574,20 +3664,38 @@ class Engine extends Notifier<EngineState> {
   /// The core started again with a changed config (a mode, the site groups), without the screen going dark: the
   /// readings stay as they were until the new ones come, and the phase goes from on to connecting, never to off.
   Future<void> restart() async {
+    if (_restarting) {
+      _restartQueued = true;
+      return;
+    }
     if (state.phase == Phase.off) return start();
+    final sg = _stopGen;
+    _restarting = true;
+    _pinnedRestartTimer?.cancel();
     _temp = null;
     _writeTemp();
-    await _vpn.invokeMethod('stop');
-    _stopLive();
-    history?.save(force: true);
+    // Transition state BEFORE awaiting stop so concurrent callers see Phase.connecting immediately,
+    // while keeping previous `states` so open server sheets do not blank out during reload.
     state = state.copyWith(
       phase: Phase.connecting,
-      states: const [],
       selected: null,
       autoNow: null,
       sitesMeasured: false,
     );
-    await start();
+    try {
+      await _vpn.invokeMethod('stop');
+      _stopLive();
+      history?.save(force: true);
+      if (sg != _stopGen) return;
+      await start();
+    } finally {
+      _restarting = false;
+      final queued = _restartQueued;
+      _restartQueued = false;
+      if (queued && sg == _stopGen && state.phase != Phase.off) {
+        unawaited(restart());
+      }
+    }
   }
 
   /// IPv6, the DNS of the direct traffic and multiplexing, put into a config.
@@ -3691,7 +3799,10 @@ class Engine extends Notifier<EngineState> {
 
   Future<void> _start() async {
     if (state.servers.isEmpty) {
-      state = state.copyWith(error: 'Сначала загрузите подписку');
+      state = state.copyWith(
+        phase: Phase.off,
+        error: 'Сначала загрузите подписку',
+      );
       return;
     }
     state = state.copyWith(phase: Phase.connecting, error: null);
@@ -3828,11 +3939,40 @@ class Engine extends Notifier<EngineState> {
       _dir!,
       Rules.blockLists(rules.options),
     ).timeout(const Duration(seconds: 15), onTimeout: () => const {});
+    final pinnedSet = rules.pinned.toSet();
+    final autoWifi = rules.onlyPinned && pinnedSet.isNotEmpty
+        ? [
+            for (final s in wifi)
+              if (pinnedSet.contains(s['tag'])) s,
+          ]
+        : null;
+    // Require at least one primary mobile (БС whitelist when present) server to be starred before
+    // narrowing `auto-mobile`, so starring Wi-Fi servers never evicts all БС servers via spares.
+    final primaryMobile = whitelistTags.isNotEmpty
+        ? whitelistTags.toSet()
+        : {for (final s in mobile) s['tag']! as String};
+    final autoMobile =
+        rules.onlyPinned && primaryMobile.any(pinnedSet.contains)
+        ? [
+            for (final s in mobile)
+              if (pinnedSet.contains(s['tag'])) s,
+          ]
+        : null;
+    final allWifiTags = [for (final s in wifi) s['tag']! as String];
+    final allMobileTags = [for (final s in mobile) s['tag']! as String];
+    final effWifiTags = (autoWifi != null && autoWifi.isNotEmpty)
+        ? [for (final s in autoWifi) s['tag']! as String]
+        : allWifiTags;
+    final effMobileTags = (autoMobile != null && autoMobile.isNotEmpty)
+        ? [for (final s in autoMobile) s['tag']! as String]
+        : allMobileTags;
     final built = Routing.apply(
       Rules.apply(
         ConfigBuilder.buildForNetworks(
           wifi: wifi,
           mobile: mobile,
+          autoWifi: autoWifi,
+          autoMobile: autoMobile,
           controlSecret: secret,
           logFile: '$_dir/box.log',
           logLevel: rules.logLevel,
@@ -3859,8 +3999,10 @@ class Engine extends Notifier<EngineState> {
           priorityMobileTags: lteTags,
         ),
         rules.options,
-        wifi: [for (final s in wifi) s['tag']! as String],
-        mobile: [for (final s in mobile) s['tag']! as String],
+        wifi: effWifiTags,
+        mobile: effMobileTags,
+        aiWifiFallback: allWifiTags,
+        aiMobileFallback: allMobileTags,
         localLists: localLists,
         priority: mainTags,
         priorityWifi: rules.priorityWifi,
@@ -4141,6 +4283,14 @@ class Engine extends Notifier<EngineState> {
           '${s['tag']}': ServerName.of('${s['tag']}').label,
       }),
     );
+    // Persist per-network server pools atomically so AvetService.switchNextServer never cross-contaminates Wi-Fi/LTE.
+    try {
+      final ntTmp = File('$_dir/network_tags.json.tmp');
+      ntTmp.writeAsStringSync(
+        jsonEncode({'wifi': allWifiTags, 'mobile': allMobileTags}),
+      );
+      ntTmp.renameSync('$_dir/network_tags.json');
+    } catch (_) {}
     _dumpForAudit(built);
     // below this the core is restarted by its own memory guard again and again (the tunnel never comes up)
     final memoryMb = rules.memoryMb > 0 && rules.memoryMb < 200
@@ -4148,9 +4298,15 @@ class Engine extends Notifier<EngineState> {
         : rules.memoryMb;
     // kept for the start after the phone's boot (the receiver has no Dart to build it); always, so that turning the
     // setting on later finds a config to start with
-    File('$_dir/last_start.json').writeAsStringSync(
-      jsonEncode({'config': config, 'secret': secret, 'memoryMb': memoryMb}),
-    );
+    // On Android, MainActivity.kt writes `last_start.json` atomically via `.tmp` + rename.
+    // Only write directly from Dart on Windows (no competing native writer).
+    if (onComputer) {
+      final tmp = File('$_dir/last_start.json.tmp');
+      tmp.writeAsStringSync(
+        jsonEncode({'config': config, 'secret': secret, 'memoryMb': memoryMb}),
+      );
+      tmp.renameSync('$_dir/last_start.json');
+    }
     await _vpn.invokeMethod('start', {
       'config': config,
       'secret': secret,
@@ -4159,6 +4315,7 @@ class Engine extends Notifier<EngineState> {
     _control = Control(secret);
     _sessionSecret = secret;
     diag('start: servers=${state.servers.length}');
+    var up = false;
     for (var i = 0; i < 24; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       final st = await _vpn.invokeMapMethod<String, Object?>('status');
@@ -4166,7 +4323,17 @@ class Engine extends Notifier<EngineState> {
         state = state.copyWith(phase: Phase.off, error: '${st!['error']}');
         return;
       }
-      if (st?['running'] == true) break;
+      if (st?['running'] == true) {
+        up = true;
+        break;
+      }
+    }
+    if (!up) {
+      state = state.copyWith(
+        phase: Phase.off,
+        error: 'Превышено время запуска ядра',
+      );
+      return;
     }
     _answered = false;
     flows.reset();
@@ -4342,7 +4509,12 @@ class Engine extends Notifier<EngineState> {
     _answerAt = DateTime.now();
     // the live look starts at once: it waited for the service's answer (the collector saving and stopping), and when
     // that answer was late or did not come the screen stood still until the app was opened anew
-    if (state.on) _startLive();
+    if (state.on) {
+      _startLive();
+    } else {
+      // Pick up background CONNECT (e.g., from Tasker/Routines/Tile/Widget) immediately instead of waiting for _homeTick.
+      unawaited(_checkRunning());
+    }
     // what the background service did meanwhile (a server taken for a while in Auto's place) is known at once: the
     // screen said "Вручную" until its first look ten seconds later
     _readTemp();
@@ -5430,6 +5602,12 @@ class Engine extends Notifier<EngineState> {
     final pick = _fastest(except: silent);
     if (pick == null || !state.on) {
       diag('ping: $silent carries nothing, no other server answers');
+      final real = {for (final x in state.servers) '${x['tag']}'};
+      final mobile = state.network == 'mobile';
+      final given = state.networkTags[mobile ? 'mobile' : 'wifi'];
+      if (_isPinnedRestricted(mobile, given, real)) {
+        toast('Избранные серверы не отвечают — проверьте список избранных');
+      }
       await _giveUpRussia();
       return;
     }
@@ -5468,16 +5646,27 @@ class Engine extends Notifier<EngineState> {
         _resolveApps();
       }
       final m = raw is Map ? raw : const {};
-      state = state.copyWith(
-        open: list.length,
-        vpnBytes: flows.vpnBytes,
-        directBytes: flows.directBytes,
-        vpnConnections: list.where((e) => !e.direct).length,
-        directConnections: list.where((e) => e.direct).length,
-        totalUp: (m['uploadTotal'] as num?)?.toInt() ?? state.totalUp,
-        totalDown: (m['downloadTotal'] as num?)?.toInt() ?? state.totalDown,
-        rev: state.rev + 1,
-      );
+      final nextUp = (m['uploadTotal'] as num?)?.toInt() ?? state.totalUp;
+      final nextDown = (m['downloadTotal'] as num?)?.toInt() ?? state.totalDown;
+      final changed =
+          list.isNotEmpty ||
+          state.open > 0 ||
+          state.vpnBytes != flows.vpnBytes ||
+          state.directBytes != flows.directBytes ||
+          state.totalUp != nextUp ||
+          state.totalDown != nextDown;
+      if (changed) {
+        state = state.copyWith(
+          open: list.length,
+          vpnBytes: flows.vpnBytes,
+          directBytes: flows.directBytes,
+          vpnConnections: list.where((e) => !e.direct).length,
+          directConnections: list.where((e) => e.direct).length,
+          totalUp: nextUp,
+          totalDown: nextDown,
+          rev: state.rev + 1,
+        );
+      }
       _liveAt = DateTime.now();
     } catch (e) {
       _liveErr = 'connections: $e';
@@ -5485,6 +5674,7 @@ class Engine extends Notifier<EngineState> {
   }
 
   /// Measures every server of the network's Auto now.
+  /// Always targets `auto-<net>` so nested `urltest` groups aren't probed twice or cross-networked.
   Future<void> testAll() async {
     try {
       await _control?.testAll(auto: ConfigBuilder.autoFor(state.network));
@@ -5898,11 +6088,43 @@ class Engine extends Notifier<EngineState> {
   /// The bolt: every server is measured anew and the one with the lowest delay is chosen by hand. After it the choice is
   /// watched: when the connection through that server stops answering or gets slow three checks running, the choice
   /// goes back to Auto.
+  /// Whether `onlyPinned` actually restricts the active network pool (deriving a Wi-Fi fallback pool when
+  /// `networkTags` is empty after attaching to a headless service start).
+  bool _isPinnedRestricted(bool mobile, Set<String>? given, Set<String> real) {
+    final pinnedSet = state.rules.pinned.toSet();
+    if (!state.rules.onlyPinned || pinnedSet.isEmpty) return false;
+    final Set<String> basePool;
+    if (given != null && given.isNotEmpty) {
+      basePool = given;
+    } else if (!mobile && state.rules.byNetwork) {
+      final wifiOnly = {
+        for (final t in real)
+          if (!Networks.isMobileOnly(t)) t,
+      };
+      basePool = wifiOnly.isNotEmpty ? wifiOnly : real;
+    } else {
+      basePool = real;
+    }
+    if (mobile) {
+      final primary = [
+        for (final t in basePool)
+          if (Networks.isMobileOnly(t)) t,
+      ];
+      return primary.isNotEmpty
+          ? primary.any(pinnedSet.contains)
+          : basePool.any(pinnedSet.contains);
+    }
+    return basePool.any(pinnedSet.contains);
+  }
+
   /// The fastest server of the network's own that answered its last test ([except] left out); on mobile data, when no
   /// whitelist server answers, the fastest spare one (an ordinary server). Null: none answered.
   ServerState? _fastest({String? except}) {
     final real = {for (final x in state.servers) '${x['tag']}'};
     final mobile = state.network == 'mobile';
+    final given = state.networkTags[mobile ? 'mobile' : 'wifi'];
+    final pinnedSet = state.rules.pinned.toSet();
+    final restrictPinned = _isPinnedRestricted(mobile, given, real);
     ServerState? pick;
     for (final spare in mobile ? [false, true] : [false]) {
       for (final e in state.states) {
@@ -5911,6 +6133,7 @@ class Engine extends Notifier<EngineState> {
         if (!real.contains(e.tag) || d == null || d <= 0 || d >= 65000) {
           continue;
         }
+        if (restrictPinned && !pinnedSet.contains(e.tag)) continue;
         if (state.rules.byNetwork &&
             Networks.isMobileOnly(e.tag) != (mobile && !spare)) {
           continue;
@@ -5918,7 +6141,6 @@ class Engine extends Notifier<EngineState> {
         // (a spare one only from a subscription whose spare servers are on)
         if (spare && !sparesOf(state.providers[e.tag])) continue;
         // (only what the network's Auto was given: a country switched off is not taken by the bolt either)
-        final given = state.networkTags[mobile ? 'mobile' : 'wifi'];
         if (given != null && given.isNotEmpty && !given.contains(e.tag)) {
           continue;
         }

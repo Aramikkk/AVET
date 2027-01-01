@@ -165,6 +165,8 @@ abstract final class ConfigBuilder {
   static Map<String, Object?> buildForNetworks({
     required List<Map<String, Object?>> wifi,
     required List<Map<String, Object?>> mobile,
+    List<Map<String, Object?>>? autoWifi,
+    List<Map<String, Object?>>? autoMobile,
     int tolerance = 50,
     int? mobileTolerance,
     String interval = '3m',
@@ -236,7 +238,13 @@ abstract final class ConfigBuilder {
     select['default'] = autoFor('wifi');
     outbounds
       ..removeWhere((o) => o['tag'] == autoTag)
-      ..insertAll(1, [auto('wifi', wifi), auto('mobile', mobile)]);
+      ..insertAll(1, [
+        auto('wifi', (autoWifi != null && autoWifi.isNotEmpty) ? autoWifi : wifi),
+        auto(
+          'mobile',
+          (autoMobile != null && autoMobile.isNotEmpty) ? autoMobile : mobile,
+        ),
+      ]);
     // Home LAN scans (e.g. 192.168.31.1 router probes) hang for 5s when dialed over cellular interfaces; reject them
     // cleanly right before the private-direct rule so Wi-Fi LAN access and explicit user rules above stay untouched.
     final routeRules = (config['route']! as Map)['rules']! as List;

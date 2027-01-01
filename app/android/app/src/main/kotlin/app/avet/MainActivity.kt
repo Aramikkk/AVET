@@ -31,6 +31,44 @@ class MainActivity : FlutterActivity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
         }
+        syncAutomationReceiverFromRules()
+    }
+
+    private fun syncAutomationReceiverFromRules() {
+        val enabled = try {
+            val f = java.io.File(filesDir, "rules.json")
+            f.exists() && org.json.JSONObject(f.readText()).optBoolean("automation", false)
+        } catch (_: Exception) {
+            false
+        }
+        setAutomationReceiverEnabled(enabled)
+    }
+
+    private fun setAutomationReceiverEnabled(enabled: Boolean) {
+        try {
+            val comp = android.content.ComponentName(this, VpnAutomationReceiver::class.java)
+            // AVET Mini omits VpnAutomationReceiver from its manifest: skip silently when absent.
+            try {
+                packageManager.getReceiverInfo(comp, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS)
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                return
+            }
+            val cur = packageManager.getComponentEnabledSetting(comp)
+            val isEnabled = cur == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            if (isEnabled == enabled) return
+            val desired = if (enabled) {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            packageManager.setComponentEnabledSetting(
+                comp,
+                desired,
+                android.content.pm.PackageManager.DONT_KILL_APP,
+            )
+        } catch (e: Exception) {
+            Diag.log("W automation: setComponentEnabledSetting failed: ${e.javaClass.simpleName}")
+        }
     }
 
     override fun onDestroy() {
@@ -105,7 +143,11 @@ class MainActivity : FlutterActivity() {
                 "version" -> {
                     val info = packageManager.getPackageInfo(packageName, 0)
                     val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-                    result.success(mapOf("name" to (info.versionName ?: ""), "code" to code))
+                    result.success(mapOf("name" to (info.versionName ?: ""), "code" to code, "packageName" to packageName))
+                }
+                "setAutomation" -> {
+                    setAutomationReceiverEnabled(call.argument<Boolean>("enabled") == true)
+                    result.success(true)
                 }
                 "sha256" -> {
                     val path = call.argument<String>("path")
@@ -393,18 +435,40 @@ class MainActivity : FlutterActivity() {
                 // whether the app works with no battery limits, and the system's window asking for that
                 "batteryFree" -> {
                     val power = getSystemService(android.os.PowerManager::class.java)
-                    result.success(power.isIgnoringBatteryOptimizations(packageName))
+                    val am = getSystemService(android.app.ActivityManager::class.java)
+                    val restricted = android.os.Build.VERSION.SDK_INT >= 28 && am?.isBackgroundRestricted == true
+                    result.success((power?.isIgnoringBatteryOptimizations(packageName) ?: true) && !restricted)
                 }
                 "askBattery" -> {
-                    try {
-                        startActivity(
-                            Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                                .setData(android.net.Uri.parse("package:$packageName")),
-                        )
-                    } catch (e: Exception) {
-                        startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    val am = getSystemService(android.app.ActivityManager::class.java)
+                    val restricted = android.os.Build.VERSION.SDK_INT >= 28 && am?.isBackgroundRestricted == true
+                    val pkgUri = android.net.Uri.parse("package:$packageName")
+                    val opened = if (restricted) {
+                        try {
+                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(pkgUri))
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    } else {
+                        try {
+                            startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(pkgUri))
+                            true
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                true
+                            } catch (_: Exception) {
+                                try {
+                                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(pkgUri))
+                                    true
+                                } catch (_: Exception) {
+                                    false
+                                }
+                            }
+                        }
                     }
-                    result.success(true)
+                    result.success(opened)
                 }
                 "openVpnSettings" -> {
                     try {
@@ -707,7 +771,11 @@ class MainActivity : FlutterActivity() {
                         tmp.writeText(
                             JSONObject().put("config", config).put("secret", secret).put("memoryMb", memory).toString(),
                         )
-                        if (!tmp.renameTo(file)) file.writeText(tmp.readText())
+                        if (!tmp.renameTo(file)) {
+                            tmp.copyTo(file, overwrite = true)
+                            tmp.delete()
+                        }
+                        AvetService.lastError = null
                         val intent = Intent(this, AvetService::class.java)
                             .setAction(AvetService.ACTION_START)
                             .putExtra(AvetService.EXTRA_CONFIG_FILE, "last_start.json")

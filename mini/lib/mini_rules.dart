@@ -11,4 +11,6 @@ RuleSettings miniRules(RuleSettings r) => r.copyWith(
   sharing: false,
   homeServer: false,
   homePause: false,
+  onlyPinned: false,
+  automation: false,
 );

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show Random;
 
 import 'package:avet/update/update.dart';
 import 'package:avet/config/networks.dart';
@@ -472,6 +473,7 @@ class SettingsPage extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(26, 0, 26, 16),
               children: [
+                if (!onComputer) const _BatteryStatusCard(bannerOnly: true),
                 row(
                   Icons.view_list_rounded,
                   'Подписки',
@@ -732,13 +734,7 @@ class _General extends ConsumerWidget {
       ),
     ],
     after: [
-      if (!onComputer)
-        _MenuRow(
-          icon: Icons.battery_charging_full_rounded,
-          title: 'Работа в фоне',
-          subtitle: 'Без ограничений батареи: VPN и статистика без пауз',
-          onTap: () => unawaited(showBatterySheet(context, ref)),
-        ),
+      if (!onComputer) const _BatteryStatusCard(bannerOnly: false),
       _MenuRow(
         icon: Icons.translate_rounded,
         title: 'Язык',
@@ -747,6 +743,164 @@ class _General extends ConsumerWidget {
       ),
     ],
   );
+}
+
+/// Live Android battery-optimization status card. Re-checks on app resume so it clears immediately after returning
+/// from system settings. In [bannerOnly] mode, renders nothing when unrestricted (or loading).
+class _BatteryStatusCard extends ConsumerStatefulWidget {
+  const _BatteryStatusCard({required this.bannerOnly});
+
+  final bool bannerOnly;
+
+  @override
+  ConsumerState<_BatteryStatusCard> createState() => _BatteryStatusCardState();
+}
+
+class _BatteryStatusCardState extends ConsumerState<_BatteryStatusCard>
+    with WidgetsBindingObserver {
+  bool? _free;
+  int _checkGen = 0;
+  Timer? _recheckTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_check());
+  }
+
+  @override
+  void dispose() {
+    _recheckTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_check(retryIfRestricted: true));
+    }
+  }
+
+  Future<void> _check({bool retryIfRestricted = false}) async {
+    final gen = ++_checkGen;
+    try {
+      final v = await ref.read(engineProvider.notifier).batteryFree();
+      if (!mounted || gen != _checkGen) return;
+      if (v != _free) setState(() => _free = v);
+      if (retryIfRestricted && !v) {
+        _recheckTimer?.cancel();
+        _recheckTimer = Timer(const Duration(milliseconds: 450), () {
+          if (mounted) unawaited(_check());
+        });
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.bannerOnly) {
+      if (_free != false) return const SizedBox.shrink();
+      final dark = isDark(context);
+      const amber = Color(0xFFE6A23C);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: SoftPress(
+          pressedScale: 0.98,
+          onTap: () async {
+            await showBatterySheet(context, ref);
+            _recheckTimer?.cancel();
+            _recheckTimer = Timer(const Duration(milliseconds: 450), () {
+              if (mounted) unawaited(_check());
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+            decoration: Palette.style == 4
+                ? SoftTokens.raisedDeco(
+                    dark,
+                    radius: 24,
+                    borderColor: amber.withValues(alpha: dark ? .45 : .55),
+                    borderWidth: 1.2,
+                  )
+                : BoxDecoration(
+                    color: amber.withValues(alpha: dark ? .14 : .12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: amber.withValues(alpha: dark ? .5 : .6),
+                      width: 1.2,
+                    ),
+                  ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: amber.withValues(alpha: dark ? .20 : .16),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.battery_alert_rounded,
+                    color: amber,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Оптимизация батареи включена',
+                        style: mono(context, 13.5, weight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Android может ограничивать VPN в фоне — нажмите, чтобы отключить',
+                        style: desc(context, 11.2),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 22,
+                  color: Palette.soft(dark),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final subtitle = switch (_free) {
+      true => 'Без ограничений · VPN и статистика без пауз',
+      false => 'Ограничена · нажмите, чтобы разрешить',
+      null => 'Проверка статуса…',
+    };
+    return _MenuRow(
+      icon: _free == false
+          ? Icons.battery_alert_rounded
+          : Icons.battery_charging_full_rounded,
+      title: 'Работа в фоне',
+      subtitle: subtitle,
+      onTap: () async {
+        if (_free == true) {
+          toast('Ограничения батареи уже сняты');
+          return;
+        }
+        await showBatterySheet(context, ref);
+        _recheckTimer?.cancel();
+        _recheckTimer = Timer(const Duration(milliseconds: 450), () {
+          if (mounted) unawaited(_check());
+        });
+      },
+    );
+  }
 }
 
 /// A page that is a menu of further pages (the settings' second level).
@@ -1221,8 +1375,255 @@ class _Launch extends ConsumerWidget {
           'Системная блокировка трафика без VPN',
           const _KillSwitch(),
         ),
+      if (!onComputer)
+        (
+          Icons.auto_fix_high_rounded,
+          'Автоматизация',
+          'Samsung Routines, Tasker, MacroDroid',
+          const _Automation(),
+        ),
     ],
   );
+}
+
+class _Automation extends ConsumerStatefulWidget {
+  const _Automation();
+
+  @override
+  ConsumerState<_Automation> createState() => _AutomationState();
+}
+
+class _AutomationState extends ConsumerState<_Automation>
+    with WidgetsBindingObserver {
+  static const _actions = [
+    ('Включить VPN', 'CONNECT', Icons.power_settings_new_rounded),
+    ('Выключить VPN', 'DISCONNECT', Icons.power_off_rounded),
+    ('Переключить VPN', 'TOGGLE', Icons.sync_rounded),
+  ];
+
+  bool? _batteryFree;
+  int _checkGen = 0;
+  Timer? _recheckTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_checkBattery());
+  }
+
+  @override
+  void dispose() {
+    _recheckTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_checkBattery(retryIfRestricted: true));
+    }
+  }
+
+  Future<void> _checkBattery({bool retryIfRestricted = false}) async {
+    final gen = ++_checkGen;
+    try {
+      final v = await ref.read(engineProvider.notifier).batteryFree();
+      if (!mounted || gen != _checkGen) return;
+      if (v != _batteryFree) setState(() => _batteryFree = v);
+      if (retryIfRestricted && !v) {
+        _recheckTimer?.cancel();
+        _recheckTimer = Timer(const Duration(milliseconds: 450), () {
+          if (mounted) unawaited(_checkBattery());
+        });
+      }
+    } catch (_) {}
+  }
+
+  static String _newKey() {
+    final rng = Random.secure();
+    return List.generate(
+      8,
+      (_) => rng.nextInt(16).toRadixString(16),
+    ).join();
+  }
+
+  Widget _copyCard(
+    BuildContext context, {
+    required IconData icon,
+    required Color accent,
+    required Color soft,
+    required String label,
+    required String value,
+    Widget? trailing,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: SoftPress(
+      pressedScale: 0.98,
+      onTap: () {
+        unawaited(Clipboard.setData(ClipboardData(text: value)));
+        toast('Скопировано');
+      },
+      child: Paper(
+        radius: 20,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: mono(context, 13, weight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: desc(context, 11.2),
+                  ),
+                ],
+              ),
+            ),
+            ?trailing,
+            const SizedBox(width: 8),
+            Icon(Icons.copy_rounded, size: 17, color: soft),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final r = ref.watch(engineProvider.select((e) => e.rules));
+    final engine = ref.read(engineProvider.notifier);
+    final dark = isDark(context);
+    final soft = Palette.soft(dark);
+    final accent = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.mark(dark);
+    const pkg = 'app.avet';
+    final key = r.automationKey;
+
+    return _Sub(
+      title: 'Автоматизация',
+      children: [
+        _switch(
+          context,
+          'Внешнее управление (Broadcast)',
+          r.automation,
+          (v) {
+            final nextKey = v && r.automationKey.isEmpty
+                ? _newKey()
+                : r.automationKey;
+            engine.setRules(r.copyWith(automation: v, automationKey: nextKey));
+          },
+          hint:
+              'Разрешает Samsung Modes & Routines, Tasker и MacroDroid включать и выключать VPN по сценарию.',
+        ),
+        _Reveal(
+          show: r.automation,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_batteryFree == false) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: SoftPress(
+                      pressedScale: 0.98,
+                      onTap: () async {
+                        await showBatterySheet(context, ref);
+                        _recheckTimer?.cancel();
+                        _recheckTimer = Timer(
+                          const Duration(milliseconds: 450),
+                          () {
+                            if (mounted) unawaited(_checkBattery());
+                          },
+                        );
+                      },
+                      child: Paper(
+                        radius: 20,
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.battery_alert_rounded,
+                              size: 20,
+                              color: Color(0xFFE6A23C),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Android 12+ требует «Без ограничений батареи», чтобы запускать VPN из фоновых сценариев.',
+                                style: desc(context, 11.2),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: soft,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                _copyCard(
+                  context,
+                  icon: Icons.apps_rounded,
+                  accent: accent,
+                  soft: soft,
+                  label: 'Пакет (Package)',
+                  value: pkg,
+                ),
+                if (key.isNotEmpty)
+                  _copyCard(
+                    context,
+                    icon: Icons.key_rounded,
+                    accent: accent,
+                    soft: soft,
+                    label: 'Ключ (Extra)',
+                    value: 'key:$key',
+                    trailing: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Обновить ключ',
+                      icon: Icon(Icons.refresh_rounded, size: 18, color: soft),
+                      onPressed: () {
+                        engine.setRules(r.copyWith(automationKey: _newKey()));
+                        toast('Ключ обновлён');
+                      },
+                    ),
+                  ),
+                for (final (label, suffix, icon) in _actions)
+                  _copyCard(
+                    context,
+                    icon: icon,
+                    accent: accent,
+                    soft: soft,
+                    label: label,
+                    value: '$pkg.action.$suffix',
+                  ),
+                const SizedBox(height: 4),
+                _hint(
+                  context,
+                  'В Tasker / MacroDroid выберите «Send Intent», Target: Broadcast Receiver, обязательно укажите Package: $pkg, нужный Action${key.isNotEmpty ? ' и Extra: key:$key' : ''}. Без Package Android 8+ отбрасывает запрос.',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _KillSwitch extends ConsumerWidget {
@@ -3790,9 +4191,28 @@ class _AutoChoice extends ConsumerWidget {
       );
     }
 
+    final servers = ref.watch(engineProvider.select((e) => e.servers));
+    final activeTags = {
+      for (final x in servers)
+        if (!onComputer || !Networks.isMobileOnly('${x['tag']}')) '${x['tag']}',
+    };
+    final activePinned = r.pinned.where(activeTags.contains).toSet().length;
+    final starredHint = activePinned == 0
+        ? (r.pinned.isEmpty
+              ? 'Отметьте нужные серверы звёздочкой ★ в списке серверов'
+              : 'Ни один из сохранённых избранных не найден в текущих подписках — берутся все серверы')
+        : 'Автовыбор работает среди $activePinned избранных (при отсутствии в сети — берутся все)';
     return _Sub(
       title: 'Автовыбор',
       children: [
+        _switch(
+          context,
+          'Только избранные серверы',
+          r.onlyPinned,
+          (v) => engine.setRules(r.copyWith(onlyPinned: v)),
+          hint: starredHint,
+        ),
+        const SizedBox(height: 4),
         network(false),
         if (!(defaultTargetPlatform == TargetPlatform.windows)) network(true),
       ],

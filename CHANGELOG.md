@@ -3,6 +3,24 @@
 Все заметные изменения в **AVET** фиксируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версионирование следует [SemVer](https://semver.org/).
 
+## [2.3.87] — 2027-01-01
+
+### Добавлено и обновлено
+- **Ядро `sing-box v1.14.13` + `grpcnotrace` (Android arm64/v7a, Windows, Mini):** обновление с `v1.14.12` (фикс дедлока `libbox` при переключении сетей Wi-Fi ↔ LTE на Android, фиксы Hysteria2/yamux/UDP-сниффера/Clash API) и уменьшение размера бинарников.
+- **Избранные серверы (`★`) и «Только избранные серверы»:** отметка серверов и стран звёздочкой во всех стилях (`Sand`, `Atlas`, `Matrix`, `Mosaic`, `Studio`), фильтр `Все / Избранные (N)` и строгий автовыбор в «Автовыборе» с защитой БС-серверов на LTE, AI fallback и безопасным откатом к полному пулу.
+- **Причина маршрута в «Соединениях» и «Топологии»:** отображение сработавшего правила (`Google FCM`, `ИИ-группа`, `Свой сервер сайта/прил.`, `Российские сайты/прил.`, `Список программ` на Windows и т. д.) с поддержкой реальных строк `sing-box 1.14`.
+- **Живой статус оптимизации батареи:** баннер в Настройках и live-подпись в `Общие → Работа в фоне` (`Без ограничений` / `Ограничена`), перепроверка при возврате в приложение и поддержка `ActivityManager.isBackgroundRestricted` (Samsung One UI).
+- **Внешняя автоматизация (Broadcast):** управление VPN из Samsung Modes & Routines, Tasker и MacroDroid (`CONNECT` / `DISCONNECT` / `TOGGLE`); компонент выключен по умолчанию и включается через `PackageManager`, защищён `automationKey` (`Extra: key:...`) и 500 мс debounce, в UI добавлены копируемый `Package: app.avet` и проверка батареи.
+- **Домены Claude/Anthropic и импорт ссылок:** добавлены 14 новых доменов в `Service('claude')` и `aiProxy`; в `links.dart` добавлены снятие суффикса `:abcd` (`vlessRoute`) в VLESS/VMess UUID и fallback `password` для REALITY `pbk`.
+- **AVET Mini 1.0.6:** ядро `sing-box v1.14.13` + `grpcnotrace` (arm64 & v7a), синхронизированы все фиксы маршрутизации, импорта и `AvetService`, удалён неиспользуемый BroadcastReceiver.
+
+### Исправлено (два прохода глубокого аудита Gemini Carbon High)
+- **Wi-Fi FCM `5228–5230`:** правило ограничено Google ASN 15169 (`ip_cidr`) и опущено после `socialProxy` (fallback-порт WhatsApp `5228` не перехватывается), остаётся перед `chinaProxy`/`foreignProxy` даже при выключенном `googleProxy`; добавлено локальное Wi-Fi DNS-правило для `fcmDomains`.
+- **`AvetService` и `Engine`:** вызов `startForeground()` до парсинга конфига, вынос `withMemoryLimit` и атомарного `saveResume` на `reloads`, `@Volatile` + сброс `lastError`/`running` при рестарте, изоляция пулов Wi-Fi/LTE в `switchNextServer()` (`network_tags.json`), строгий AI fallback при `onlyPinned`, отказ от кросс-сетевого `/group/select/delay` в `testAll()`, защита от дедлока `Phase.connecting`, сериализация/debounce `restart()` с сохранением `states`, отсечка лишних `rev + 1` в простое и синхронизация `_comeBack()`.
+- **Безопасность автоматизации и бэкапов:** `automationKey` исключён из экспорта бэкапа, `VpnAutomationReceiver` работает по fail-closed при пустом ключе и принимает `<key>` и `key:<key>` (Tasker/MacroDroid/Samsung Routines), debounce разделён по операциям и выполняется после проверки ключа; тихая проверка наличия ресивера в AVET Mini.
+- **`FlowTracker`, импорт и UI:** строгий regex `vlessRoute` в `Links._mend()` (покрывает `Links`, `Clash`, `JsonConfig` без порчи XEP-3 паролей), REALITY `password` fallback в `JsonConfig`, сохранение хвоста `=> route(...)` с защитой суррогатов UTF-16, `Блокировка QUIC` и прямой обход AI, безопасный 6-польный `restore()`, хит-бокс `44×48 dp` для `★` вне ripple карточки, просмотр/выбор серверов в `_Countries` до подключения, сброс залипающего фильтра `Избранные`, контраст `SoftTokens.accentTint` в Sand M3, `Авто` внутри списка в шторке стран, иконка `allowInsecure` в `_Countries`, `SystemMouseCursors.click` в `SoftPress`.
+- Удалён неотслеживаемый дамп `app/android/java_pid32172.hprof` (`*.hprof` добавлен в `.gitignore`); автотесты расширены до **610/610** (`app`) и **29/29** (`mini`).
+
 ## [2.3.86] — 2026-12-30
 
 ### Обновлено и улучшено

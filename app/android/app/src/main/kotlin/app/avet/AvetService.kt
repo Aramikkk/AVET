@@ -129,8 +129,8 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
         /** How long the new network has to hold before the servers follow it (a short drop doesn't switch). */
         private const val SETTLE_MS = 300L
-        private var setUp = false
-        private var memoryMb = 450
+        @Volatile private var setUp = false
+        @Volatile private var memoryMb = 450
     }
 
     private var server: CommandServer? = null
@@ -244,9 +244,14 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private fun saveResume(config: String, secret: String, memory: Int) {
         try {
-            resumeFile.writeText(
+            val tmp = File(filesDir, "resume.json.tmp")
+            tmp.writeText(
                 org.json.JSONObject().put("config", config).put("secret", secret).put("memoryMb", memory).toString(),
             )
+            if (!tmp.renameTo(resumeFile)) {
+                tmp.copyTo(resumeFile, overwrite = true)
+                tmp.delete()
+            }
         } catch (_: Exception) {}
     }
 
@@ -379,46 +384,79 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         } else if (explicitUserStart) {
             homeManualOverrideGw = ""
         }
-        var cfg = intent?.getStringExtra(EXTRA_CONFIG)
-        var key = intent?.getStringExtra(EXTRA_SECRET) ?: ""
-        var memory = intent?.getIntExtra("memoryMb", 450) ?: 450
-        // the config in a file (an intent cannot carry a big one)
-        val fromFile = intent?.getStringExtra(EXTRA_CONFIG_FILE)
-        if (cfg == null && fromFile != null) {
-            try {
-                val last = org.json.JSONObject(File(filesDir, fromFile).readText())
-                cfg = last.getString("config")
-                key = last.optString("secret", "")
-                memory = last.optInt("memoryMb", 450)
-            } catch (e: Exception) {
-                note("E", "the config file could not be read: ${e.message}")
-            }
-        }
-        if (cfg == null) {
-            // started again by the system after it ended the process: the last start, if the VPN was still wanted
-            try {
-                val last = org.json.JSONObject(resumeFile.readText())
-                cfg = last.getString("config")
-                key = last.optString("secret", "")
-                memory = last.optInt("memoryMb", 450)
-                note("W", "started again by the system: resuming the VPN")
-            } catch (_: Exception) {
-                return START_NOT_STICKY
-            }
-        } else {
-            saveResume(cfg, key, memory)
-        }
-        memoryMb = memory
-        config = withMemoryLimit(cfg!!)
-        secret = key
-        switches = 0
-        connecting = true
+        // Call startForeground() immediately before reading/parsing multi-MB configs on the main thread
+        // so Android 8-16's 5-second FGS deadline is never missed.
         val kind = kindOf(currentUnderlying())
         noticeExtra = null
         showNotice(kind)
+        val rawCfg = intent?.getStringExtra(EXTRA_CONFIG)
+        val rawKey = intent?.getStringExtra(EXTRA_SECRET) ?: ""
+        val rawMemory = intent?.getIntExtra("memoryMb", 450) ?: 450
+        val fromFile = intent?.getStringExtra(EXTRA_CONFIG_FILE)
+        val hasCandidate = rawCfg != null ||
+            (fromFile != null && File(filesDir, fromFile).exists()) ||
+            resumeFile.exists()
+        if (!hasCandidate) {
+            note("E", "no config available to start VPN")
+            lastError = "Нет сохранённого конфига VPN"
+            running = false
+            connecting = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        lastError = null
+        running = false
+        switches = 0
+        connecting = true
         AvetTile.requestUpdate(this)
         val gen = startGen.incrementAndGet()
-        reloads.execute { startCore(kind, gen) }
+        reloads.execute {
+            var cfg = rawCfg
+            var key = rawKey
+            var memory = rawMemory
+            if (cfg == null && fromFile != null) {
+                try {
+                    val last = org.json.JSONObject(File(filesDir, fromFile).readText())
+                    cfg = last.getString("config")
+                    key = last.optString("secret", "")
+                    memory = last.optInt("memoryMb", 450)
+                } catch (e: Exception) {
+                    note("E", "the config file could not be read: ${e.message}")
+                }
+            }
+            if (cfg == null) {
+                try {
+                    val last = org.json.JSONObject(resumeFile.readText())
+                    cfg = last.getString("config")
+                    key = last.optString("secret", "")
+                    memory = last.optInt("memoryMb", 450)
+                    note("W", "started again by the system: resuming the VPN")
+                } catch (e: Exception) {
+                    note("E", "resume config could not be read: ${e.message}")
+                    if (gen == startGen.get()) {
+                        lastError = "Не удалось прочитать конфиг VPN"
+                        main.post {
+                            if (gen == startGen.get()) {
+                                running = false
+                                connecting = false
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                AvetTile.requestUpdate(this)
+                                stopSelf()
+                            }
+                        }
+                    }
+                    return@execute
+                }
+            } else {
+                saveResume(cfg, key, memory)
+            }
+            if (userStop || gen != startGen.get()) return@execute
+            memoryMb = memory
+            secret = key
+            config = withMemoryLimit(cfg)
+            startCore(kind, gen)
+        }
         return START_STICKY
     }
 
@@ -440,6 +478,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
         Diag.log("I service: onDestroy (userStop=$userStop)")
         startGen.incrementAndGet()
         instance = null
+        pausedHome = false
         unregisterHomeWatch()
         stopCore()
         try { reloads.shutdownNow() } catch (_: Exception) {}
@@ -723,11 +762,55 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             val proxies = org.json.JSONObject(body).optJSONObject("proxies") ?: return
             val groupName = "auto-" + network.ifEmpty { "wifi" }
-            val allArr = proxies.optJSONObject(groupName)?.optJSONArray("all") ?: return
-            val tags = ArrayList<String>(allArr.length())
-            for (i in 0 until allArr.length()) {
-                val t = allArr.optString(i, "")
-                if (t.isNotEmpty()) tags.add(t)
+            var allArr = proxies.optJSONObject(groupName)?.optJSONArray("all")
+            var tags = ArrayList<String>(allArr?.length() ?: 0)
+            if (allArr != null) {
+                for (i in 0 until allArr.length()) {
+                    val t = allArr.optString(i, "")
+                    if (t.isNotEmpty() && !t.startsWith("auto-")) tags.add(t)
+                }
+            }
+            // Only expand beyond auto-<net> when onlyPinned is enabled, and strictly within the active network's pool
+            // so LTE БС and Wi-Fi servers never cross-contaminate.
+            if (tags.size <= 1) {
+                val rulesJson = try {
+                    val rf = File(filesDir, "rules.json")
+                    if (rf.exists()) org.json.JSONObject(rf.readText()) else null
+                } catch (_: Exception) { null }
+                val onlyPinned = rulesJson?.optBoolean("onlyPinned", false) == true
+                if (onlyPinned) {
+                    val netKey = network.ifEmpty { "wifi" }
+                    val allowed: Set<String>? = try {
+                        val nf = File(filesDir, "network_tags.json")
+                        val arr = if (nf.exists()) org.json.JSONObject(nf.readText()).optJSONArray(netKey) else null
+                        if (arr != null && arr.length() > 0) {
+                            HashSet<String>(arr.length()).apply {
+                                for (i in 0 until arr.length()) {
+                                    val s = arr.optString(i, "")
+                                    if (s.isNotEmpty()) add(s)
+                                }
+                            }
+                        } else null
+                    } catch (_: Exception) { null }
+                    val byNetwork = rulesJson?.optBoolean("byNetwork", true) ?: true
+                    val mobileOnlyRe = Regex("(?i)LTE[\\s\\-]*Only|(?<![А-Яа-яA-Za-z])(БС|обход|антиглушилка)(?![А-Яа-яA-Za-z])|бел(ый|ые)\\s*спис")
+                    allArr = proxies.optJSONObject("select")?.optJSONArray("all")
+                    if (allArr != null) {
+                        val expanded = ArrayList<String>(allArr.length())
+                        for (i in 0 until allArr.length()) {
+                            val t = allArr.optString(i, "")
+                            if (t.isEmpty() || t.startsWith("auto-")) continue
+                            val ok = if (allowed != null) {
+                                allowed.contains(t)
+                            } else if (byNetwork) {
+                                val isMob = mobileOnlyRe.containsMatchIn(t)
+                                if (netKey == "mobile") isMob else !isMob
+                            } else true
+                            if (ok) expanded.add(t)
+                        }
+                        if (expanded.size > tags.size) tags = expanded
+                    }
+                }
             }
             if (tags.isEmpty()) return
             val now = serverNow()
@@ -1674,6 +1757,7 @@ class AvetService : VpnService(), PlatformInterface, CommandServerHandler {
                 return
             }
         }
+        pausedHome = false
         clearResume()
         stopCore()
         stopSelf()

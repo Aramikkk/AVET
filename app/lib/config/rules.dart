@@ -212,7 +212,24 @@ const services = [
     'claude',
     'https://claude.ai/',
     [
-      'claude.ai', 'claude.com', 'anthropic.com', 'claudeusercontent.com', //
+      'claude.ai',
+      'claude.com',
+      'anthropic.com',
+      'claudeusercontent.com',
+      'clau.de',
+      'claude.app',
+      'claude.dev',
+      'claude.new',
+      'claude.site',
+      'claudeacademy.com',
+      'claudemcpclient.com',
+      'claudemcpcontent.com',
+      'claudepages.dev',
+      'claudestudio.com',
+      'ant.dev',
+      'antspace.dev',
+      'anthropic.team',
+      'servd-anthropic-website.b-cdn.net', //
     ],
     packages: ['com.anthropic.claude'],
     ai: true,
@@ -260,6 +277,12 @@ abstract final class Rules {
     ];
     return out.isEmpty ? servers : out;
   }
+
+  /// Strict AI-region filter without fallback (returns empty if every server is blocked).
+  static List<String> _strictForAi(List<String> servers) => [
+    for (final s in servers)
+      if (!_aiBlockedThere.hasMatch(s)) s,
+  ];
 
   /// The servers AI services can be reached through: excludes Russia, Belarus and regions where Gemini/OpenAI/Claude
   /// are officially unsupported (Hong Kong, China, Macau, Iran, North Korea, Antarctica). Falls back to [abroad] if none left.
@@ -399,6 +422,9 @@ abstract final class Rules {
     int priorityMobile = 0,
     // mobile data's own preferred servers (the whitelist ones, over the spare ones); null: [priority]
     List<String>? priorityMobileTags,
+    // optional full pools for AI fallback when effective (onlyPinned) pools contain no AI-capable servers
+    List<String>? aiWifiFallback,
+    List<String>? aiMobileFallback,
   }) {
     final route = config['route']! as Map<String, Object?>;
     // the lists as they are (not typed views of them): what is put in must fit whatever type the builder gave them
@@ -500,11 +526,22 @@ abstract final class Rules {
       bool wifiOn = true,
       bool mobileOn = true,
     }) {
-      for (final (network, raw, types) in [
-        ('wifi', wifi, const ['wifi', 'ethernet', 'other']),
-        ('mobile', mobile, const ['cellular']),
+      for (final (network, raw, fallbackRaw, types) in [
+        ('wifi', wifi, aiWifiFallback, const ['wifi', 'ethernet', 'other']),
+        ('mobile', mobile, aiMobileFallback, const ['cellular']),
       ]) {
-        final found = tagPrefix == 'ai' ? forAi(raw) : abroad(raw);
+        List<String> found;
+        if (tagPrefix == 'ai') {
+          found = _strictForAi(raw);
+          if (found.isEmpty && fallbackRaw != null) {
+            found = _strictForAi(fallbackRaw);
+          }
+          if (found.isEmpty) {
+            found = forAi(fallbackRaw ?? raw);
+          }
+        } else {
+          found = abroad(raw);
+        }
         final prefs = tagPrefix == 'ai'
             ? (network == 'wifi' ? o.aiWifi : o.aiMobile)
             : const <String>[];

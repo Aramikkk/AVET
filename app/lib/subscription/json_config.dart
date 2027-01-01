@@ -285,7 +285,9 @@ abstract final class JsonConfig {
           'utls': {'enabled': true, 'fingerprint': fp.isEmpty ? 'chrome' : fp},
           'reality': {
             'enabled': true,
-            'public_key': '${r['publicKey'] ?? ''}',
+            'public_key': '${r['publicKey'] ?? ''}'.isNotEmpty
+                ? '${r['publicKey']}'
+                : '${r['password'] ?? ''}',
             'short_id': '${r['shortId'] ?? ''}',
           },
         },

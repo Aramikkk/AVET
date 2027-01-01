@@ -25,7 +25,7 @@ fi
 export ANDROID_NDK_HOME
 export GOFLAGS="${GOFLAGS:--mod=mod}"
 export CGO_LDFLAGS="-O2 -g -s -w -Wl,-z,max-page-size=16384"
-TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0
+TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,grpcnotrace
 cd "$(dirname "$0")"
 # bin/avcore.aar is for arm64; "ABI=arm bash build-android.sh" makes bin/avcore-arm.aar for 32-bit phones (AVET Mini).
 ABI="${ABI:-arm64}"

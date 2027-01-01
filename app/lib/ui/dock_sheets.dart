@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:avet/platform/window_chrome.dart';
 import 'package:avet/config/config_builder.dart';
+import 'package:avet/config/networks.dart';
+import 'package:avet/core/control.dart' show ServerState;
 import 'package:avet/data/server_groups.dart';
 import 'package:avet/data/server_name.dart';
 import 'package:avet/data/sub_name.dart';
@@ -13,6 +15,7 @@ import 'package:avet/ui/pixel_flag.dart';
 import 'package:avet/ui/soft_ui.dart';
 import 'package:avet/ui/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Future<void> _sheet(BuildContext context, Widget child) => showSheet<void>(
@@ -77,7 +80,7 @@ class _Popup extends StatelessWidget {
   );
 }
 
-class _Panel extends ConsumerWidget {
+class _Panel extends ConsumerStatefulWidget {
   const _Panel({required this.session, this.all = false, this.popup = false});
 
   final bool session;
@@ -87,7 +90,17 @@ class _Panel extends ConsumerWidget {
   final bool popup;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Panel> createState() => _PanelState();
+}
+
+class _PanelState extends ConsumerState<_Panel> {
+  bool _onlyStarred = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final all = widget.all;
+    final popup = widget.popup;
     ref.watch(
       engineProvider.select(
         (e) => (
@@ -100,6 +113,7 @@ class _Panel extends ConsumerWidget {
           e.servers,
           e.subs,
           e.rules.pinned,
+          e.rules.onlyPinned,
           e.rules.style,
           session ? e.vpnBytes ~/ 65536 : 0,
         ),
@@ -109,6 +123,7 @@ class _Panel extends ConsumerWidget {
     final engine = ref.read(engineProvider.notifier);
     final dark = isDark(context);
     final soft = Palette.soft(dark);
+    final pinnedSet = s.rules.pinned.toSet();
     final type = {
       for (final x in s.servers) '${x['tag']}': '${x['type']}'.toUpperCase(),
     };
@@ -119,6 +134,8 @@ class _Panel extends ConsumerWidget {
     final delays = {for (final e in s.states) e.tag: e.delay};
     final rows = <({String tag, int? delay, int bytes})>[];
     var total = 0;
+    var starredCount = 0;
+    var showStarFilter = false;
     if (session) {
       for (final e in engine.flows.byServer.entries) {
         if (e.key == 'direct' || e.value <= 0) continue;
@@ -130,7 +147,11 @@ class _Panel extends ConsumerWidget {
       int key(int? d) => d == null || d <= 0 || d >= 65000 ? 1 << 30 : d;
       final list = [...s.shown]
         ..sort((a, b) => key(a.delay).compareTo(key(b.delay)));
+      starredCount = list.where((e) => pinnedSet.contains(e.tag)).length;
+      if (_onlyStarred && starredCount == 0) _onlyStarred = false;
+      showStarFilter = _onlyStarred && starredCount > 0;
       for (final e in list) {
+        if (showStarFilter && !pinnedSet.contains(e.tag)) continue;
         rows.add((tag: e.tag, delay: e.delay, bytes: 0));
       }
     } else {
@@ -231,6 +252,23 @@ class _Panel extends ConsumerWidget {
                 ],
               ),
             ),
+            if (all && starredCount > 0)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  popup ? 12 : 16,
+                  0,
+                  popup ? 12 : 16,
+                  8,
+                ),
+                child: SegmentedChoice(
+                  height: 36,
+                  compact: true,
+                  labels: ['Все', 'Избранные ($starredCount)'],
+                  icons: const [Icons.dns_outlined, Icons.star_rounded],
+                  selected: showStarFilter ? 1 : 0,
+                  onChanged: (i) => setState(() => _onlyStarred = i == 1),
+                ),
+              ),
             if (rows.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 36),
@@ -257,9 +295,13 @@ class _Panel extends ConsumerWidget {
                           tag: s.autoNow ?? '',
                           name: 'Авто',
                           lead: Icons.auto_awesome_rounded,
-                          type: s.autoNow == null
-                              ? 'выбирает лучший сервер'
-                              : 'сейчас ${ServerName.of(s.autoNow!).label}',
+                          type: [
+                            s.autoNow == null
+                                ? 'выбирает лучший сервер'
+                                : 'сейчас ${ServerName.of(s.autoNow!).label}',
+                            if (s.rules.onlyPinned && starredCount > 0)
+                              'избранные ($starredCount)',
+                          ].join(' · '),
                           delay: s.autoNow == null ? null : delays[s.autoNow],
                           bytes: null,
                           share: null,
@@ -289,10 +331,18 @@ class _Panel extends ConsumerWidget {
                             ? s.selected == r.tag
                             : r.tag == s.current,
                         now: r.tag == s.current,
-                        pinned: all && s.rules.pinned.contains(r.tag),
+                        pinned: pinnedSet.contains(r.tag),
                         insecure: insecureTags.contains(r.tag),
-                        onLongPress: all
+                        onToggleStar: all
                             ? () => engine.togglePin(r.tag)
+                            : null,
+                        onLongPress: all
+                            ? () {
+                                if (hapticsNow && !reduceMotionNow) {
+                                  unawaited(HapticFeedback.mediumImpact());
+                                }
+                                engine.togglePin(r.tag);
+                              }
                             : null,
                         slowAt: s.slowAt,
                         onTap: session
@@ -394,6 +444,7 @@ class _Row extends StatelessWidget {
     this.lead,
     this.pinned = false,
     this.insecure = false,
+    this.onToggleStar,
     this.onLongPress,
     this.compact = false,
   });
@@ -408,9 +459,10 @@ class _Row extends StatelessWidget {
   final String? name;
   final IconData? lead;
 
-  /// pinned by a long press: Auto keeps it awake
+  /// pinned by a star tap or long press: Auto keeps it awake
   final bool pinned;
   final bool insecure;
+  final VoidCallback? onToggleStar;
   final VoidCallback? onLongPress;
 
   final String tag;
@@ -427,6 +479,9 @@ class _Row extends StatelessWidget {
     final dark = isDark(context);
     final ink = Palette.ink(dark);
     final soft = Palette.soft(dark);
+    final accent = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.red;
     final server = ServerName.of(tag);
     final title = server.title.contains(' - ')
         ? server.title.split(' - ').last.trim()
@@ -441,29 +496,29 @@ class _Row extends StatelessWidget {
         onSecondaryTap: onLongPress,
         child: Container(
           padding: compact
-              ? const EdgeInsets.fromLTRB(11, 7, 13, 7)
-              : const EdgeInsets.fromLTRB(14, 10, 16, 10),
+              ? EdgeInsets.fromLTRB(11, 7, onToggleStar != null ? 3 : 13, 7)
+              : EdgeInsets.fromLTRB(14, 10, onToggleStar != null ? 4 : 16, 10),
           decoration: Palette.style == 4
               ? SoftTokens.raisedDeco(
                   dark,
                   radius: 20,
                   color: chosen
                       ? Color.alphaBlend(
-                          Palette.red.withValues(alpha: .09),
+                          accent.withValues(alpha: .09),
                           SoftTokens.slab(dark),
                         )
                       : SoftTokens.slab(dark),
-                  borderColor: chosen ? Palette.red : null,
+                  borderColor: chosen ? accent : null,
                   borderWidth: 1.5,
                 )
               : BoxDecoration(
                   // (a calm row: a faint fill and a hairline, not a heavy outline; the chosen one in the accent)
                   color: chosen
-                      ? Palette.red.withValues(alpha: .12)
+                      ? accent.withValues(alpha: .12)
                       : ink.withValues(alpha: dark ? .06 : .04),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: chosen ? Palette.red : ink.withValues(alpha: .08),
+                    color: chosen ? accent : ink.withValues(alpha: .08),
                     width: chosen ? 1.6 : 1,
                   ),
                 ),
@@ -503,6 +558,8 @@ class _Row extends StatelessWidget {
                             if (type.isNotEmpty) type,
                             if (now ?? chosen) 'сейчас',
                           ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: mono(
                             context,
                             compact ? 9.5 : 11,
@@ -525,8 +582,8 @@ class _Row extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                   ],
-                  if (pinned) ...[
-                    Icon(Icons.push_pin_rounded, size: 16, color: Palette.red),
+                  if (pinned && onToggleStar == null) ...[
+                    Icon(Icons.star_rounded, size: 15, color: accent),
                     const SizedBox(width: 6),
                   ],
                   if (bytes != null)
@@ -543,6 +600,47 @@ class _Row extends StatelessWidget {
                           ? Palette.alert
                           : ink,
                     ),
+                  if (onToggleStar != null) ...[
+                    const SizedBox(width: 2),
+                    Tooltip(
+                      message: pinned ? 'Убрать из избранного' : 'В избранное',
+                      child: Semantics(
+                        button: true,
+                        label: pinned ? 'Убрать из избранного' : 'В избранное',
+                        child: SoftPress(
+                          pressedScale: 0.85,
+                          haptic: false,
+                          onTap: () {
+                            if (hapticsNow && !reduceMotionNow) {
+                              unawaited(HapticFeedback.selectionClick());
+                            }
+                            onToggleStar!();
+                          },
+                          onLongPress: () {
+                            if (hapticsNow && !reduceMotionNow) {
+                              unawaited(HapticFeedback.mediumImpact());
+                            }
+                            onToggleStar!();
+                          },
+                          child: SizedBox(
+                            width: 40,
+                            height: 44,
+                            child: Center(
+                              child: Icon(
+                                pinned
+                                    ? Icons.star_rounded
+                                    : Icons.star_outline_rounded,
+                                size: compact ? 17 : 19,
+                                color: pinned
+                                    ? accent
+                                    : soft.withValues(alpha: .55),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               if (share != null) ...[
@@ -612,6 +710,7 @@ class _Countries extends ConsumerStatefulWidget {
 
 class _CountriesState extends ConsumerState<_Countries> {
   final _open = <String>{};
+  bool _onlyStarred = false;
 
   @override
   Widget build(BuildContext context) {
@@ -620,7 +719,7 @@ class _CountriesState extends ConsumerState<_Countries> {
     ref.watch(
       engineProvider.select(
         (e) =>
-            '${e.selected}|${e.current}|${e.autoNow}|${e.network}|${e.rules.pinned.join(',')}|'
+            '${e.selected}|${e.current}|${e.autoNow}|${e.network}|${e.rules.pinned.join(',')}|${e.rules.onlyPinned}|'
             '${e.shown.map((x) => '${x.tag}=${x.delay}').join(';')}',
       ),
     );
@@ -639,18 +738,91 @@ class _CountriesState extends ConsumerState<_Countries> {
         ? Colors.transparent
         : (dark ? const Color(0xFF343A46) : const Color(0xFFDEE3ED));
     final line = softStyle ? soft.withValues(alpha: .35) : edge;
-    final accent = Palette.mark(dark);
+    final accent = (Palette.style == 4 && SoftTokens.m3)
+        ? SoftTokens.accentTint(dark, Palette.mark(dark))
+        : Palette.mark(dark);
     final plate = Color.alphaBlend(accent.withValues(alpha: .1), card);
     final auto = ConfigBuilder.autoFor(s.network);
     final delays = {for (final e in s.states) e.tag: e.delay};
+    final pinnedSet = s.rules.pinned.toSet();
+    final insecureTags = {
+      for (final x in s.servers)
+        if (Engine.isInsecureServer(x)) '${x['tag']}',
+    };
+    // When disconnected (`s.shown` empty), synthesize offline entries from `s.servers` so users can
+    // still browse and star servers before connecting.
+    final pool = s.shown.isNotEmpty
+        ? s.shown
+        : [
+            for (final x in s.servers)
+              if (!s.rules.byNetwork ||
+                  Networks.isMobileOnly('${x['tag']}') ==
+                      (s.network == 'mobile'))
+                ServerState('${x['tag']}', null),
+          ];
+    final starredCount =
+        pool.where((e) => pinnedSet.contains(e.tag)).length;
+    if (_onlyStarred && starredCount == 0) _onlyStarred = false;
+    final showStarFilter = _onlyStarred && starredCount > 0;
+    final visible = showStarFilter
+        ? [
+            for (final e in pool)
+              if (pinnedSet.contains(e.tag)) e,
+          ]
+        : pool;
     final groups = groupServers([
-      for (final e in s.shown) (tag: e.tag, delay: e.delay),
+      for (final e in visible) (tag: e.tag, delay: e.delay),
     ]);
     final type = {
       for (final x in s.servers) '${x['tag']}': '${x['type']}'.toUpperCase(),
     };
-    final white = s.shown.any((e) => ServerName.of(e.tag).whitelist);
+    final white = pool.any((e) => ServerName.of(e.tag).whitelist);
     final manySubs = s.subs.where((x) => x.enabled).length > 1;
+
+    Widget starButton({
+      required bool starred,
+      bool partial = false,
+      required VoidCallback onToggle,
+    }) => Tooltip(
+      message: starred || partial ? 'Убрать из избранного' : 'В избранное',
+      child: Semantics(
+        button: true,
+        label: starred || partial ? 'Убрать из избранного' : 'В избранное',
+        child: SoftPress(
+          pressedScale: 0.85,
+          haptic: false,
+          onTap: () {
+            if (hapticsNow && !reduceMotionNow) {
+              unawaited(HapticFeedback.selectionClick());
+            }
+            onToggle();
+          },
+          onLongPress: () {
+            if (hapticsNow && !reduceMotionNow) {
+              unawaited(HapticFeedback.mediumImpact());
+            }
+            onToggle();
+          },
+          child: SizedBox(
+            width: 44,
+            height: 48,
+            child: Center(
+              child: Icon(
+                starred
+                    ? Icons.star_rounded
+                    : partial
+                    ? Icons.star_half_rounded
+                    : Icons.star_outline_rounded,
+                size: 19,
+                color: (starred || partial)
+                    ? accent
+                    : soft.withValues(alpha: .55),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
 
     Color pingColour(int? d) => d == null || d <= 0 || d >= 65000
         ? soft
@@ -671,12 +843,14 @@ class _CountriesState extends ConsumerState<_Countries> {
       Navigator.of(context).pop();
     }
 
-    // a row is a card of its own, tall enough for a finger
+    // a row is a card of its own, tall enough for a finger. When [trailingStar] is provided, it sits
+    // outside the InkWell so tapping ★ never ripples the card or accidentally selects the row.
     Widget row({
       required Widget lead,
       required String title,
       required String under,
       required Widget end,
+      Widget? trailingStar,
       required VoidCallback onTap,
       VoidCallback? onLongPress,
       bool marked = false,
@@ -706,62 +880,97 @@ class _CountriesState extends ConsumerState<_Countries> {
                   ),
           ),
           // (no clip of its own on every card: the press is rounded by the ink well)
-          child: InkWell(
-            borderRadius: BorderRadius.circular(softStyle ? 20 : 17),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          onSecondaryTap: onLongPress,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: small ? 50 : 56),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              child: Row(
-                children: [
-                  SizedBox(width: 34, child: Center(child: lead)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: mono(
-                            context,
-                            small ? 14 : 15.5,
-                            weight: FontWeight.w800,
-                            spacing: 0,
-                          ),
-                        ),
-                        if (under.isNotEmpty)
-                          Text(
-                            under,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: mono(
-                              context,
-                              11,
-                              colour: marked ? accent : soft,
-                              spacing: 0,
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: trailingStar != null
+                      ? BorderRadius.horizontal(
+                          left: Radius.circular(softStyle ? 20 : 17),
+                        )
+                      : BorderRadius.circular(softStyle ? 20 : 17),
+                  splashColor: softStyle ? Colors.transparent : null,
+                  highlightColor: softStyle ? Colors.transparent : null,
+                  hoverColor: softStyle ? Colors.transparent : null,
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                  onSecondaryTap: onLongPress,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: small ? 50 : 56),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        14,
+                        7,
+                        trailingStar != null ? 6 : 14,
+                        7,
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 34, child: Center(child: lead)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: mono(
+                                    context,
+                                    small ? 14 : 15.5,
+                                    weight: FontWeight.w800,
+                                    spacing: 0,
+                                  ),
+                                ),
+                                if (under.isNotEmpty)
+                                  Text(
+                                    under,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: mono(
+                                      context,
+                                      11,
+                                      colour: marked ? accent : soft,
+                                      spacing: 0,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                      ],
+                          const SizedBox(width: 8),
+                          end,
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  end,
-                ],
+                ),
               ),
-            ),
-            ),
+              ?trailingStar,
+            ],
           ),
         ),
       ),
     );
 
     final list = <Widget>[];
+    // Auto is inside the scrollable list so landscape/split-screen never overflows the Column.
+    list.add(
+      row(
+        filled: s.selected == auto,
+        lead: Icon(Icons.auto_awesome_rounded, size: 24, color: accent),
+        title: 'Авто',
+        under: [
+          if (s.rules.onlyPinned && starredCount > 0) '★ $starredCount',
+          s.autoNow == null
+              ? 'выбирает лучший сервер'
+              : 'сейчас ${ServerName.of(s.autoNow!).label}',
+        ].join(' · '),
+        end: ping(s.autoNow == null ? null : delays[s.autoNow], 19),
+        onTap: () => pick(auto),
+      ),
+    );
     for (final g in groups) {
       final key = '${g.name}|${g.flag}';
       final one = g.servers.length == 1;
@@ -774,6 +983,9 @@ class _CountriesState extends ConsumerState<_Countries> {
                   shortSub(s.providers[x.tag]!),
             }.where((e) => e.isNotEmpty).take(3).join(', ')
           : '';
+      final anyStarred = g.servers.any((x) => pinnedSet.contains(x.tag));
+      final allStarred = g.servers.every((x) => pinnedSet.contains(x.tag));
+      final hasInsecure = g.servers.any((x) => insecureTags.contains(x.tag));
       list.add(
         row(
           lead: flagMark(g.flag, width: 32),
@@ -784,11 +996,43 @@ class _CountriesState extends ConsumerState<_Countries> {
             if (here) 'сейчас здесь',
           ].join(' · '),
           marked: here,
-          end: ping(g.best, 19),
+          end: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasInsecure) ...[
+                const Tooltip(
+                  message: 'TLS без проверки сертификата (allowInsecure)',
+                  child: Icon(
+                    Icons.gpp_maybe_rounded,
+                    size: 15,
+                    color: Color(0xFFE6A23C),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+              ping(g.best, 19),
+            ],
+          ),
+          trailingStar: starButton(
+            starred: one ? pinnedSet.contains(g.servers.first.tag) : allStarred,
+            partial: !one && anyStarred && !allStarred,
+            onToggle: one
+                ? () => engine.togglePin(g.servers.first.tag)
+                : () => engine.togglePinGroup(g.servers.map((x) => x.tag)),
+          ),
           onTap: one
               ? () => pick(g.servers.first.tag)
               : () => setState(() => open ? _open.remove(key) : _open.add(key)),
-          onLongPress: one ? () => engine.togglePin(g.servers.first.tag) : null,
+          onLongPress: () {
+            if (hapticsNow && !reduceMotionNow) {
+              unawaited(HapticFeedback.mediumImpact());
+            }
+            if (one) {
+              engine.togglePin(g.servers.first.tag);
+            } else {
+              engine.togglePinGroup(g.servers.map((x) => x.tag));
+            }
+          },
         ),
       );
       if (!open) continue;
@@ -797,9 +1041,7 @@ class _CountriesState extends ConsumerState<_Countries> {
         list.add(
           row(
             small: true,
-            lead: s.rules.pinned.contains(x.tag)
-                ? Icon(Icons.push_pin_rounded, size: 16, color: accent)
-                : flagMark(g.flag, width: 22),
+            lead: flagMark(g.flag, width: 22),
             title: ServerName.of(x.tag).title,
             under: [
               if (manySubs) shortSub(s.providers[x.tag] ?? ''),
@@ -807,9 +1049,34 @@ class _CountriesState extends ConsumerState<_Countries> {
               if (x.tag == s.current) 'сейчас',
             ].where((e) => e.isNotEmpty).join(' · '),
             marked: x.tag == s.current,
-            end: ping(x.delay, 16),
+            end: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (insecureTags.contains(x.tag)) ...[
+                  const Tooltip(
+                    message: 'TLS без проверки сертификата (allowInsecure)',
+                    child: Icon(
+                      Icons.gpp_maybe_rounded,
+                      size: 14,
+                      color: Color(0xFFE6A23C),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                ping(x.delay, 16),
+              ],
+            ),
+            trailingStar: starButton(
+              starred: pinnedSet.contains(x.tag),
+              onToggle: () => engine.togglePin(x.tag),
+            ),
             onTap: () => pick(x.tag),
-            onLongPress: () => engine.togglePin(x.tag),
+            onLongPress: () {
+              if (hapticsNow && !reduceMotionNow) {
+                unawaited(HapticFeedback.mediumImpact());
+              }
+              engine.togglePin(x.tag);
+            },
           ),
         );
       }
@@ -851,7 +1118,7 @@ class _CountriesState extends ConsumerState<_Countries> {
                             style: mono(context, 19, weight: FontWeight.w800),
                           ),
                           Text(
-                            '${networkName(s.network)} · ${serversWord(s.shown.length)}${white ? ' · через БС' : ''}',
+                            '${networkName(s.network)} · ${serversWord(pool.length)}${white ? ' · через БС' : ''}',
                             style: mono(
                               context,
                               11.5,
@@ -907,36 +1174,36 @@ class _CountriesState extends ConsumerState<_Countries> {
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: row(
-                  filled: s.selected == auto,
-                  lead: Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 24,
-                    color: accent,
+              if (starredCount > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: SegmentedChoice(
+                    height: 36,
+                    compact: true,
+                    labels: ['Все', 'Избранные ($starredCount)'],
+                    icons: const [Icons.dns_outlined, Icons.star_rounded],
+                    selected: showStarFilter ? 1 : 0,
+                    onChanged: (i) => setState(() => _onlyStarred = i == 1),
                   ),
-                  title: 'Авто',
-                  under: s.autoNow == null
-                      ? 'выбирает лучший сервер'
-                      : 'сейчас ${ServerName.of(s.autoNow!).label}',
-                  end: ping(s.autoNow == null ? null : delays[s.autoNow], 19),
-                  onTap: () => pick(auto),
                 ),
-              ),
-              // exactly five cards of countries in sight, none cut by the foot; the others are scrolled to. The height is
-              // given, so only the cards in sight are laid out (a list as tall as its contents laid out every one)
+              // Auto plus up to five cards of countries in sight, none cut by the foot; shadows stay unclipped.
               Flexible(
                 child: SizedBox(
                   height:
-                      math.min(5, list.length) *
-                      (math.max(
-                            56.0,
-                            14 + 38 * MediaQuery.textScalerOf(context).scale(1),
-                          ) +
-                          6),
+                      math.min(6, list.length) *
+                          (math.max(
+                                56.0,
+                                14 +
+                                    38 *
+                                        MediaQuery.textScalerOf(context).scale(1),
+                              ) +
+                              (softStyle ? 8 : 6)) +
+                      8,
                   child: ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
                     itemCount: list.length,
                     itemBuilder: (context, i) => list[i],
                   ),

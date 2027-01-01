@@ -44,10 +44,18 @@ abstract final class Links {
 
   static final _realityKey = RegExp(r'^[A-Za-z0-9_\-]{43}=?$');
 
+  static final _vlessRouteUuid = RegExp(
+    r'^([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}):[0-9a-fA-F]{1,4}$',
+  );
+
   /// A server the core can take: an unknown fingerprint becomes Chrome, a packet encoding of "none" is no encoding, the
   /// Vision flow's "-udp443" variant is the Vision flow; a server whose Reality key cannot be a key is left out (null).
   static Map<String, Object?>? _mend(Map<String, Object?> s) {
     final out = Map<String, Object?>.of(s);
+    if ((out['type'] == 'vless' || out['type'] == 'vmess') &&
+        out['uuid'] is String) {
+      out['uuid'] = _cleanUuid(out['uuid']! as String);
+    }
     final tls = out['tls'];
     if (tls is Map) {
       final t = Map<String, Object?>.of(tls.cast<String, Object?>());
@@ -170,6 +178,13 @@ abstract final class Links {
 
   // ---------------------------------------------------------------------------------------------------- protocols
 
+  /// Strips Xray-core v26.12.31+ `vlessRoute` `:abcd` 1–4 hex suffix from a valid UUID without touching XEP-3 passwords.
+  static String _cleanUuid(String raw) {
+    final trimmed = raw.trim();
+    final m = _vlessRouteUuid.firstMatch(trimmed);
+    return m != null ? m.group(1)! : trimmed;
+  }
+
   static Map<String, Object?>? _vless(Uri uri) {
     final q = uri.queryParameters;
     if (uri.userInfo.isEmpty || uri.host.isEmpty) return null;
@@ -178,7 +193,7 @@ abstract final class Links {
       'tag': _name(uri),
       'server': uri.host,
       'server_port': _port(uri),
-      'uuid': Uri.decodeComponent(uri.userInfo),
+      'uuid': _cleanUuid(Uri.decodeComponent(uri.userInfo)),
       if ((q['flow'] ?? '').isNotEmpty) 'flow': q['flow'],
       if ((q['packetEncoding'] ?? q['packet_encoding'] ?? 'xudp').isNotEmpty)
         'packet_encoding':
@@ -230,7 +245,7 @@ abstract final class Links {
       'tag': s('ps').isEmpty ? '$host:$port' : s('ps'),
       'server': host,
       'server_port': port,
-      'uuid': s('id'),
+      'uuid': _cleanUuid(s('id')),
       'security': s('scy').isEmpty ? 'auto' : s('scy'),
       'alter_id': int.tryParse(s('aid')) ?? 0,
       ...?_tls(q, host),
@@ -438,7 +453,9 @@ abstract final class Links {
         if (security == 'reality')
           'reality': {
             'enabled': true,
-            'public_key': q['pbk'] ?? '',
+            'public_key': (q['pbk'] ?? '').isNotEmpty
+                ? q['pbk']!
+                : (q['password'] ?? ''),
             'short_id': q['sid'] ?? '',
           }
         else

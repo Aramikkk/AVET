@@ -375,7 +375,7 @@ class _Card extends StatelessWidget {
               : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: expanded && topOthers.isNotEmpty
+          child: expanded && (topOthers.isNotEmpty || group.topRule != null)
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
@@ -388,6 +388,35 @@ class _Card extends StatelessWidget {
                           : Palette.ink(dark).withValues(alpha: .10),
                     ),
                     const SizedBox(height: 6),
+                    if (group.topRule != null)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: topOthers.isNotEmpty ? 4 : 0,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.alt_route_rounded,
+                              size: 12.5,
+                              color: soft,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                'Правило: ${group.topRule}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mono(
+                                  context,
+                                  11,
+                                  colour: soft,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     for (final e in topOthers)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 3),
@@ -395,7 +424,9 @@ class _Card extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                byApp ? e.key : AppNames.label(e.key),
+                                byApp
+                                    ? (e.key.isEmpty ? '—' : e.key)
+                                    : AppNames.label(e.key),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: mono(context, 11.5, colour: soft),
@@ -419,7 +450,7 @@ class _Card extends StatelessWidget {
         ),
       ],
     );
-    final canExpand = group.others.isNotEmpty;
+    final canExpand = group.others.isNotEmpty || group.topRule != null;
     if (Palette.style == 4) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),

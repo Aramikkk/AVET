@@ -398,16 +398,18 @@ class _SoftPressState extends State<SoftPress> {
   @override
   Widget build(BuildContext context) {
     if (widget.onTap == null && widget.onLongPress == null) return widget.child;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _down = true),
-      onTapCancel: () => setState(() => _down = false),
-      onTapUp: (_) {
-        setState(() => _down = false);
-      },
-      onTap: widget.onTap == null
-          ? null
-          : () {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) {
+          setState(() => _down = false);
+        },
+        onTap: widget.onTap == null
+            ? null
+            : () {
               if (widget.haptic && hapticsNow && !reduceMotionNow) {
                 HapticFeedback.selectionClick();
               }
@@ -429,6 +431,7 @@ class _SoftPressState extends State<SoftPress> {
             : const Duration(milliseconds: 115),
         curve: Curves.easeOutCubic,
         child: widget.child,
+      ),
       ),
     );
   }

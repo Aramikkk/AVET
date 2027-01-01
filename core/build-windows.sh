@@ -9,7 +9,7 @@ if [[ -f /c/dev/tools/env.sh ]]; then
   export GOTOOLCHAIN=go1.27.3
 fi
 export GOFLAGS="${GOFLAGS:--mod=mod}" CGO_ENABLED=0 GOOS=windows GOARCH=amd64
-TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0
+TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,grpcnotrace
 cd "$(dirname "$0")"
 bash ./patch-singbox.sh
 mkdir -p bin
